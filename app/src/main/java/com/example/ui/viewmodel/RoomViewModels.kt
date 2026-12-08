@@ -1,0 +1,241 @@
+package com.example.ui.viewmodel
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.AppContainer
+import com.example.data.local.ChatType
+import com.example.data.local.GroupMemberEntity
+import com.example.data.local.MemberRole
+import com.example.data.local.MessageEntity
+import com.example.data.local.PeerChatEntity
+import com.example.p2p.P2pPacket
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class CreateRoomViewModel(
+    private val isChannel: Boolean,
+    private val container: AppContainer
+) : ViewModel() {
+
+    private val _directPeers = MutableStateFlow<List<PeerChatEntity>>(emptyList())
+    val directPeers: StateFlow<List<PeerChatEntity>> = _directPeers.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            _directPeers.value = container.chatRepository.getDirectPeers()
+        }
+    }
+
+    fun createRoom(
+        title: String,
+        description: String,
+        isPublic: Boolean,
+        signMessages: Boolean,
+        slowModeSec: Int,
+        onlyAdminsCanPost: Boolean,
+        avatarUri: Uri?,
+        selectedPeers: List<PeerChatEntity>,
+        onCreated: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val settings = container.prefsRepository.settingsFlow.first()
+            val chatType = if (isChannel) ChatType.CHANNEL else ChatType.GROUP
+            val created = container.chatRepository.createGroupOrChannel(
+                chatType = chatType,
+                title = title,
+                description = description,
+                isPublic = isPublic,
+                signMessages = signMessages,
+                slowModeSec = slowModeSec,
+                onlyAdminsCanPost = onlyAdminsCanPost,
+                ownerDisplayName = settings.displayName,
+                ownerAvatarPath = settings.avatarPath,
+                avatarUri = avatarUri,
+                initialMembers = selectedPeers
+            )
+            val members = container.chatRepository.getMembers(created.peerId)
+            container.transportEngine.broadcastRoomSync(created, members)
+            onCreated(created.peerId)
+        }
+    }
+
+    class Factory(
+        private val isChannel: Boolean,
+        private val container: AppContainer
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            CreateRoomViewModel(isChannel, container) as T
+    }
+}
+
+data class ChatInfoUiState(
+    val chat: PeerChatEntity? = null,
+    val members: List<GroupMemberEntity> = emptyList(),
+    val messages: List<MessageEntity> = emptyList(),
+    val availableDirectPeers: List<PeerChatEntity> = emptyList()
+)
+
+class ChatInfoViewModel(
+    private val chatId: String,
+    private val container: AppContainer
+) : ViewModel() {
+
+    private val availablePeers = MutableStateFlow<List<PeerChatEntity>>(emptyList())
+
+    init {
+        viewModelScope.launch {
+            availablePeers.value = container.chatRepository.getDirectPeers()
+        }
+    }
+
+    val uiState: StateFlow<ChatInfoUiState> = combine(
+        container.chatRepository.observeChat(chatId),
+        container.chatRepository.observeMembers(chatId),
+        container.chatRepository.observeMessages(chatId),
+        availablePeers
+    ) { chat, members, messages, peers ->
+        ChatInfoUiState(
+            chat = chat,
+            members = members,
+            messages = messages,
+            availableDirectPeers = peers
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = ChatInfoUiState()
+    )
+
+    fun toggleMuted() {
+        val current = uiState.value.chat ?: return
+        viewModelScope.launch {
+            container.chatRepository.setMuted(chatId, !current.isMuted)
+        }
+    }
+
+    fun togglePinnedChat() {
+        val current = uiState.value.chat ?: return
+        viewModelScope.launch {
+            container.chatRepository.setChatPinned(chatId, !current.isPinned)
+        }
+    }
+
+    fun updateRoomSettings(
+        title: String,
+        description: String,
+        slowModeSec: Int,
+        onlyAdminsCanPost: Boolean,
+        signMessages: Boolean,
+        isPublic: Boolean,
+        newAvatarUri: Uri?
+    ) {
+        viewModelScope.launch {
+            val updated = container.chatRepository.updateRoomSettings(
+                chatId = chatId,
+                title = title,
+                description = description,
+                slowModeSec = slowModeSec,
+                onlyAdminsCanPost = onlyAdminsCanPost,
+                signMessages = signMessages,
+                isPublic = isPublic,
+                newAvatarUri = newAvatarUri
+            ) ?: return@launch
+            val members = container.chatRepository.getMembers(chatId)
+            container.transportEngine.broadcastRoomSync(updated, members)
+        }
+    }
+
+    fun addMember(peer: PeerChatEntity) {
+        viewModelScope.launch {
+            val member = GroupMemberEntity(
+                chatId = chatId,
+                memberId = peer.peerId,
+                displayName = peer.displayName,
+                avatarPath = peer.avatarPath,
+                role = MemberRole.MEMBER
+            )
+            container.chatRepository.addMemberToRoom(chatId, member)
+            container.transportEngine.sendPacket(
+                P2pPacket.GroupMemberAction(
+                    chatId = chatId,
+                    targetId = peer.peerId,
+                    targetName = peer.displayName,
+                    action = "ADD",
+                    senderPeerId = container.transportEngine.localDeviceId
+                )
+            )
+            val chat = container.chatRepository.getChat(chatId) ?: return@launch
+            val members = container.chatRepository.getMembers(chatId)
+            container.transportEngine.broadcastRoomSync(chat, members)
+        }
+    }
+
+    fun toggleMemberAdmin(member: GroupMemberEntity) {
+        val nextRole = if (member.role == MemberRole.ADMIN) MemberRole.MEMBER else MemberRole.ADMIN
+        val action = if (nextRole == MemberRole.ADMIN) "ROLE_ADMIN" else "ROLE_MEMBER"
+        viewModelScope.launch {
+            container.chatRepository.updateMemberRole(chatId, member.memberId, nextRole)
+            container.transportEngine.sendPacket(
+                P2pPacket.GroupMemberAction(chatId, member.memberId, member.displayName, action)
+            )
+        }
+    }
+
+    fun toggleMemberMute(member: GroupMemberEntity) {
+        val nextMuted = !member.isMuted
+        val action = if (nextMuted) "MUTE" else "UNMUTE"
+        viewModelScope.launch {
+            container.chatRepository.setMemberMuted(chatId, member.memberId, nextMuted)
+            container.transportEngine.sendPacket(
+                P2pPacket.GroupMemberAction(chatId, member.memberId, member.displayName, action)
+            )
+        }
+    }
+
+    fun removeMember(member: GroupMemberEntity) {
+        viewModelScope.launch {
+            container.chatRepository.removeMemberFromRoom(chatId, member.memberId)
+            container.transportEngine.sendPacket(
+                P2pPacket.GroupMemberAction(chatId, member.memberId, member.displayName, "REMOVE")
+            )
+        }
+    }
+
+    fun syncRoomToConnectedPeers() {
+        viewModelScope.launch {
+            val chat = container.chatRepository.getChat(chatId) ?: return@launch
+            val members = container.chatRepository.getMembers(chatId)
+            container.transportEngine.broadcastRoomSync(chat, members)
+        }
+    }
+
+    fun leaveOrDeleteRoom(onDone: () -> Unit) {
+        viewModelScope.launch {
+            container.chatRepository.deleteRoom(chatId)
+            onDone()
+        }
+    }
+
+    fun openFile(message: MessageEntity) {
+        val path = message.filePath ?: return
+        container.chatRepository.openFileWithSystem(path, message.mimeType)
+    }
+
+    class Factory(
+        private val chatId: String,
+        private val container: AppContainer
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            ChatInfoViewModel(chatId, container) as T
+    }
+}

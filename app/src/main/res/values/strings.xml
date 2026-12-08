@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">پیک</string>
+    <string name="saved_messages_title">پیام‌های ذخیره شده</string>
+    <string name="saved_messages_subtitle">یادداشت‌ها و فایل‌های شخصی آفلاین</string>
+    <string name="tab_chats">چت‌ها</string>
+    <string name="tab_nearby">دستگاه‌های نزدیک</string>
+    <string name="tab_calls">تماس‌ها</string>
+    <string name="type_message_hint">پیام بنویسید...</string>
+    <string name="wifi_direct_ready">آماده اتصال وای‌فای دایرکت</string>
+    <string name="wifi_direct_scanning">در حال جستجوی دستگاه‌ها...</string>
+    <string name="wifi_direct_connected">متصل از طریق Wi-Fi Direct</string>
+    <string name="slide_to_cancel">برای لغو بکشید ◀</string>
+</resources>

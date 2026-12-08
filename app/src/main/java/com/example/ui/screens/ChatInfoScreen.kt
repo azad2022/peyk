@@ -1,0 +1,820 @@
+package com.example.ui.screens
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.data.local.ChatType
+import com.example.data.local.GroupMemberEntity
+import com.example.data.local.MemberRole
+import com.example.data.local.MessageEntity
+import com.example.data.local.MessageType
+import com.example.data.local.PeykDatabase
+import com.example.data.repository.ChatRepository
+import com.example.ui.components.PeerAvatar
+import com.example.ui.theme.CallRejectRed
+import com.example.ui.theme.LocalChatPalette
+import com.example.ui.viewmodel.ChatInfoUiState
+import com.example.ui.viewmodel.ChatInfoViewModel
+import kotlinx.coroutines.launch
+import java.io.File
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun ChatInfoScreen(
+    uiState: ChatInfoUiState,
+    viewModel: ChatInfoViewModel,
+    onBack: () -> Unit,
+    onOpenMediaViewer: (filePath: String, title: String, isVideo: Boolean) -> Unit,
+    onRoomDeleted: () -> Unit
+) {
+    val palette = LocalChatPalette.current
+    val clipboard = LocalClipboardManager.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    val chat = uiState.chat
+    if (chat == null) {
+        Scaffold(
+            contentWindowInsets = WindowInsets.statusBars,
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = palette.topBarContainer,
+                        titleContentColor = palette.topBarContent,
+                        navigationIconContentColor = palette.topBarContent
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت")
+                        }
+                    },
+                    title = { Text("در حال بارگذاری...") }
+                )
+            }
+        ) { pad ->
+            Box(
+                modifier = Modifier.fillMaxSize().padding(pad),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.material3.CircularProgressIndicator()
+            }
+        }
+        return
+    }
+    val isRoom = chat.chatType == ChatType.GROUP || chat.chatType == ChatType.CHANNEL
+    val isChannel = chat.chatType == ChatType.CHANNEL
+    val isAdmin = chat.myRole == MemberRole.OWNER || chat.myRole == MemberRole.ADMIN
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var showEditDialog by remember { mutableStateOf(false) }
+    var showAddMemberDialog by remember { mutableStateOf(false) }
+    var selectedMemberForAction by remember { mutableStateOf<GroupMemberEntity?>(null) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    val mediaMessages = remember(uiState.messages) {
+        uiState.messages.filter { it.type == MessageType.IMAGE || it.type == MessageType.VIDEO }
+    }
+    val fileMessages = remember(uiState.messages) {
+        uiState.messages.filter { it.type == MessageType.FILE }
+    }
+    val voiceMessages = remember(uiState.messages) {
+        uiState.messages.filter { it.type == MessageType.VOICE }
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets.statusBars,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = palette.topBarContainer,
+                    titleContentColor = palette.topBarContent,
+                    navigationIconContentColor = palette.topBarContent,
+                    actionIconContentColor = palette.topBarContent
+                ),
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت")
+                    }
+                },
+                title = {
+                    Text(
+                        text = when (chat.chatType) {
+                            ChatType.CHANNEL -> "اطلاعات کانال"
+                            ChatType.GROUP -> "اطلاعات گروه"
+                            ChatType.SAVED_MESSAGES -> "پیام‌های ذخیره شده"
+                            ChatType.DIRECT -> "پروفایل مخاطب"
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                actions = {
+                    if (isRoom && isAdmin) {
+                        IconButton(
+                            onClick = { showEditDialog = true },
+                            modifier = Modifier.testTag("edit_room_button")
+                        ) {
+                            Icon(Icons.Filled.Edit, contentDescription = "ویرایش تنظیمات")
+                        }
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(bottom = 28.dp)
+        ) {
+            // Hero Header
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(palette.topBarContainer, palette.topBarContainer.copy(alpha = 0.85f))
+                            )
+                        )
+                        .padding(20.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PeerAvatar(
+                            name = chat.displayName,
+                            colorIndex = chat.avatarColorIndex,
+                            avatarPath = chat.avatarPath,
+                            isSavedMessages = chat.peerId == PeykDatabase.SAVED_MESSAGES_ID,
+                            size = 74.dp
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (isRoom) {
+                                    Icon(
+                                        imageVector = if (isChannel) Icons.Filled.Campaign else Icons.Filled.Groups,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+                                Text(
+                                    text = chat.displayName,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            val sub = when (chat.chatType) {
+                                ChatType.CHANNEL -> "${uiState.members.size.coerceAtLeast(chat.memberCount)} مشترک • ${if (chat.isPublic) "کانال عمومی" else "کانال خصوصی"}"
+                                ChatType.GROUP -> "${uiState.members.size.coerceAtLeast(chat.memberCount)} عضو • ${if (chat.slowModeSec > 0) "حالت کند ${chat.slowModeSec}ث" else "گروه"}"
+                                ChatType.SAVED_MESSAGES -> "فضای ابری آفلاین شما"
+                                ChatType.DIRECT -> "مخاطب Wi-Fi Direct"
+                            }
+                            Text(
+                                text = sub,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.86f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Action Chips Row
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    InfoActionPill(
+                        icon = if (chat.isMuted) Icons.Filled.NotificationsOff else Icons.Filled.Notifications,
+                        label = if (chat.isMuted) "با صدا" else "بی‌صدا",
+                        modifier = Modifier.weight(1f),
+                        onClick = viewModel::toggleMuted
+                    )
+                    InfoActionPill(
+                        icon = Icons.Filled.PushPin,
+                        label = if (chat.isPinned) "برداشتن پین" else "پین چت",
+                        modifier = Modifier.weight(1f),
+                        onClick = viewModel::togglePinnedChat
+                    )
+                    if (isRoom) {
+                        InfoActionPill(
+                            icon = Icons.Filled.Sync,
+                            label = "همگام‌سازی",
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                viewModel.syncRoomToConnectedPeers()
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("اطلاعات به دستگاه‌های متصل Wi-Fi Direct ارسال شد")
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Description & Invite Link
+            if (chat.description.isNotBlank() || chat.inviteLink.isNotBlank()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        tonalElevation = 1.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (chat.description.isNotBlank()) {
+                                Column {
+                                    Text(
+                                        text = "توضیحات",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.accent
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(text = chat.description, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                            if (chat.inviteLink.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            clipboard.setText(AnnotatedString(chat.inviteLink))
+                                            scope.launch { snackbarHostState.showSnackbar("لینک دعوت کپی شد") }
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "لینک دعوت آفلاین",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = palette.accent
+                                        )
+                                        Text(
+                                            text = chat.inviteLink,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Filled.ContentCopy,
+                                        contentDescription = "کپی لینک",
+                                        tint = palette.accent
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Tabs: Members (if Room) + Media + Files + Voice
+            item {
+                val tabs = buildList {
+                    if (isRoom) add("اعضا (${uiState.members.size})")
+                    add("رسانه (${mediaMessages.size})")
+                    add("فایل‌ها (${fileMessages.size})")
+                    add("صوت (${voiceMessages.size})")
+                }
+                val safeTab = selectedTab.coerceIn(0, tabs.lastIndex)
+                TabRow(selectedTabIndex = safeTab, modifier = Modifier.padding(top = 8.dp)) {
+                    tabs.forEachIndexed { idx, label ->
+                        Tab(
+                            selected = safeTab == idx,
+                            onClick = { selectedTab = idx },
+                            text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
+                    }
+                }
+            }
+
+            val effectiveTab = if (isRoom) selectedTab else selectedTab + 1
+
+            when (effectiveTab) {
+                0 -> {
+                    if (isAdmin) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showAddMemberDialog = true }
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.PersonAdd, contentDescription = null, tint = palette.accent)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = if (isChannel) "افزودن مشترک جدید" else "افزودن عضو جدید",
+                                    color = palette.accent,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            HorizontalDivider(thickness = 0.5.dp)
+                        }
+                    }
+                    items(uiState.members, key = { it.memberId }) { member ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = isAdmin && member.memberId != "me") {
+                                    selectedMemberForAction = member
+                                }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PeerAvatar(
+                                name = member.displayName,
+                                colorIndex = member.memberId.hashCode(),
+                                avatarPath = member.avatarPath,
+                                size = 44.dp
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(member.displayName, fontWeight = FontWeight.SemiBold)
+                                if (member.isMuted) {
+                                    Text(
+                                        text = "بی‌صدا شده (محدودیت ارسال)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CallRejectRed
+                                    )
+                                }
+                            }
+                            val roleLabel = when (member.role) {
+                                MemberRole.OWNER -> "مالک"
+                                MemberRole.ADMIN -> "ادمین"
+                                MemberRole.MEMBER -> if (isChannel) "مشترک" else "عضو"
+                            }
+                            Surface(
+                                color = if (member.role != MemberRole.MEMBER) palette.accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(
+                                    text = roleLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (member.role != MemberRole.MEMBER) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                1 -> {
+                    if (mediaMessages.isEmpty()) {
+                        item { EmptyInfoTabHint("هنوز تصویر یا ویدیویی ارسال نشده است") }
+                    } else {
+                        items(mediaMessages, key = { it.id }) { msg ->
+                            SharedMediaRow(msg) {
+                                msg.filePath?.let { path ->
+                                    onOpenMediaViewer(path, msg.fileName ?: "رسانه", msg.type == MessageType.VIDEO)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                2 -> {
+                    if (fileMessages.isEmpty()) {
+                        item { EmptyInfoTabHint("هنوز فایلی ارسال نشده است") }
+                    } else {
+                        items(fileMessages, key = { it.id }) { msg ->
+                            SharedMediaRow(msg) { viewModel.openFile(msg) }
+                        }
+                    }
+                }
+
+                else -> {
+                    if (voiceMessages.isEmpty()) {
+                        item { EmptyInfoTabHint("هنوز پیام صوتی ارسال نشده است") }
+                    } else {
+                        items(voiceMessages, key = { it.id }) { msg ->
+                            SharedMediaRow(msg) { viewModel.openFile(msg) }
+                        }
+                    }
+                }
+            }
+
+            if (isRoom) {
+                item {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    OutlinedButton(
+                        onClick = { showDeleteConfirm = true },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = CallRejectRed),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (chat.myRole == MemberRole.OWNER) "حذف ${if (isChannel) "کانال" else "گروه"}" else "خروج")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEditDialog) {
+        var titleInput by remember(chat.displayName) { mutableStateOf(chat.displayName) }
+        var descInput by remember(chat.description) { mutableStateOf(chat.description) }
+        var slowInput by remember(chat.slowModeSec) { mutableIntStateOf(chat.slowModeSec) }
+        var onlyAdminInput by remember(chat.onlyAdminsCanPost) { mutableStateOf(chat.onlyAdminsCanPost) }
+        var signInput by remember(chat.signMessages) { mutableStateOf(chat.signMessages) }
+        var publicInput by remember(chat.isPublic) { mutableStateOf(chat.isPublic) }
+        var pickedAvatarUri by remember { mutableStateOf<Uri?>(null) }
+
+        val avatarPicker = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia()
+        ) { uri ->
+            if (uri != null) pickedAvatarUri = uri
+        }
+
+        AlertDialog(
+            onDismissRequest = { showEditDialog = false },
+            title = { Text("ویرایش تنظیمات") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                }
+                        ) {
+                            if (pickedAvatarUri != null) {
+                                AsyncImage(
+                                    model = pickedAvatarUri,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                PeerAvatar(chat.displayName, chat.avatarColorIndex, chat.avatarPath, size = 54.dp)
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        OutlinedTextField(
+                            value = titleInput,
+                            onValueChange = { titleInput = it },
+                            label = { Text("نام") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    OutlinedTextField(
+                        value = descInput,
+                        onValueChange = { descInput = it },
+                        label = { Text("توضیحات") },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("عمومی (Public)")
+                        Switch(checked = publicInput, onCheckedChange = { publicInput = it })
+                    }
+                    if (isChannel) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("امضای پیام‌ها")
+                            Switch(checked = signInput, onCheckedChange = { signInput = it })
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("فقط ادمین‌ها پیام دهند")
+                            Switch(checked = onlyAdminInput, onCheckedChange = { onlyAdminInput = it })
+                        }
+                        Text("حالت کند (Slow Mode)", style = MaterialTheme.typography.labelMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(0 to "خاموش", 10 to "۱۰ث", 30 to "۳۰ث", 60 to "۱د").forEach { (sec, label) ->
+                                FilterChip(
+                                    selected = slowInput == sec,
+                                    onClick = { slowInput = sec },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.updateRoomSettings(
+                        title = titleInput,
+                        description = descInput,
+                        slowModeSec = slowInput,
+                        onlyAdminsCanPost = onlyAdminInput,
+                        signMessages = signInput,
+                        isPublic = publicInput,
+                        newAvatarUri = pickedAvatarUri
+                    )
+                    showEditDialog = false
+                }) {
+                    Text("ذخیره")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditDialog = false }) { Text("انصراف") }
+            }
+        )
+    }
+
+    if (showAddMemberDialog) {
+        val existingIds = uiState.members.map { it.memberId }.toSet()
+        val candidates = uiState.availableDirectPeers.filter { !existingIds.contains(it.peerId) }
+        AlertDialog(
+            onDismissRequest = { showAddMemberDialog = false },
+            title = { Text("افزودن از دستگاه‌های شناخته‌شده") },
+            text = {
+                if (candidates.isEmpty()) {
+                    Text("همه مخاطبین Wi-Fi Direct قبلاً اضافه شده‌اند یا هنوز دستگاهی متصل نشده است.")
+                } else {
+                    Column {
+                        candidates.forEach { peer ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        viewModel.addMember(peer)
+                                        showAddMemberDialog = false
+                                    }
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                PeerAvatar(peer.displayName, peer.avatarColorIndex, peer.avatarPath, size = 38.dp)
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(peer.displayName, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAddMemberDialog = false }) { Text("بستن") }
+            }
+        )
+    }
+
+    selectedMemberForAction?.let { member ->
+        AlertDialog(
+            onDismissRequest = { selectedMemberForAction = null },
+            title = { Text(member.displayName) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.toggleMemberAdmin(member)
+                            selectedMemberForAction = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.AdminPanelSettings, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (member.role == MemberRole.ADMIN) "برکناری از ادمینی" else "ارتقا به ادمین")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.toggleMemberMute(member)
+                            selectedMemberForAction = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (member.isMuted) "رفع بی‌صدایی (اجازه ارسال پیام)" else "محدود کردن ارسال پیام (Mute)")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.removeMember(member)
+                            selectedMemberForAction = null
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = CallRejectRed),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("حذف از ${if (isChannel) "کانال" else "گروه"}")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedMemberForAction = null }) { Text("بستن") }
+            }
+        )
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("تأیید حذف / خروج") },
+            text = { Text("آیا مطمئن هستید می‌خواهید این ${if (isChannel) "کانال" else "گروه"} و تاریخچه آن را پاک کنید؟") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = CallRejectRed),
+                    onClick = {
+                        showDeleteConfirm = false
+                        viewModel.leaveOrDeleteRoom(onRoomDeleted)
+                    }
+                ) {
+                    Text("تأیید")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("انصراف") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun InfoActionPill(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        tonalElevation = 2.dp,
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(icon, contentDescription = label, tint = LocalChatPalette.current.accent)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun EmptyInfoTabHint(text: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(32.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun SharedMediaRow(message: MessageEntity, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val file = message.filePath?.let { File(it) }
+        if (message.type == MessageType.IMAGE && file != null && file.exists()) {
+            AsyncImage(
+                model = file,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(8.dp))
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(LocalChatPalette.current.accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.InsertDriveFile,
+                    contentDescription = null,
+                    tint = LocalChatPalette.current.accent
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = message.fileName ?: message.content.ifBlank { "رسانه" },
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${ChatRepository.formatFileSize(message.fileSizeBytes)} • ${message.senderName}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
