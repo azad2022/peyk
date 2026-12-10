@@ -4,6 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -13,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +32,7 @@ import com.example.p2p.CallSignalingEvent
 import com.example.p2p.P2pPacket
 import com.example.ui.components.IncomingCallBanner
 import com.example.ui.components.IncomingGameBanner
+import com.example.ui.components.PeykRocketSplashScreen
 import com.example.ui.navigation.CallRoute
 import com.example.ui.navigation.ChatInfoRoute
 import com.example.ui.navigation.ChatRoute
@@ -90,6 +95,7 @@ private fun PeykNavApp(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var incomingInvite by remember { mutableStateOf<CallSignalingEvent.IncomingInvite?>(null) }
     val incomingGameInvite by container.gameSessionManager.incomingInvite.collectAsStateWithLifecycle()
+    var showSplash by rememberSaveable { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
         container.transportEngine.callEvents.collect { event ->
@@ -143,31 +149,43 @@ private fun PeykNavApp(
                     onSetVisualStyle = vm::setVisualStyle,
                     onSetDarkMode = vm::setDarkMode,
                     onStartCallFromLog = { log ->
-                        val callId = UUID.randomUUID().toString()
-                        container.transportEngine.sendPacket(
-                            P2pPacket.CallInvite(
-                                callId = callId,
-                                callerName = state.settings.displayName,
-                                isVideo = log.isVideo
+                        val peerConnected = state.activeConnection.isSocketConnected &&
+                            (state.activeConnection.peerId == log.peerId ||
+                                container.transportEngine.getPeerIp(log.peerId) != null)
+                        if (!peerConnected) {
+                            vm.showFeedback("برای تماس با ${log.peerName} ابتدا از تب «دستگاه‌های نزدیک» متصل شوید.")
+                        } else {
+                            val callId = UUID.randomUUID().toString()
+                            container.transportEngine.sendPacketToPeer(
+                                log.peerId,
+                                P2pPacket.CallInvite(
+                                    callId = callId,
+                                    callerName = state.settings.displayName,
+                                    isVideo = log.isVideo
+                                )
                             )
-                        )
-                        navController.navigate(
-                            CallRoute(
-                                callId = callId,
-                                peerId = log.peerId,
-                                peerName = log.peerName,
-                                isVideo = log.isVideo,
-                                isIncoming = false
+                            navController.navigate(
+                                CallRoute(
+                                    callId = callId,
+                                    peerId = log.peerId,
+                                    peerName = log.peerName,
+                                    isVideo = log.isVideo,
+                                    isIncoming = false
+                                )
                             )
-                        )
+                        }
                     },
                     onClearCallLogs = vm::clearCallLogs,
+                    onClearFeedback = vm::clearFeedback,
                     onOpenUserGuide = {
                         navController.navigate(UserGuideRoute)
                     },
                     onOpenGamesHub = {
                         navController.navigate(GamesHubRoute())
-                    }
+                    },
+                    onCompleteSpotlightTour = vm::completeSpotlightTour,
+                    onRestartSpotlightTour = vm::restartSpotlightTour,
+                    suspendAutoSpotlightTour = showSplash
                 )
             }
 
@@ -385,5 +403,14 @@ private fun PeykNavApp(
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
         )
+
+        AnimatedVisibility(
+            visible = showSplash,
+            exit = fadeOut(animationSpec = tween(durationMillis = 220))
+        ) {
+            PeykRocketSplashScreen(
+                onFinished = { showSplash = false }
+            )
+        }
     }
 }

@@ -3,10 +3,14 @@ package com.example.data.prefs
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -25,7 +29,9 @@ data class UserSettings(
     val displayName: String = Build.MODEL.ifBlank { "کاربر پیک" },
     val avatarPath: String? = null,
     val chatVisualStyle: ChatVisualStyle = ChatVisualStyle.TELEGRAM,
-    val darkMode: AppDarkMode = AppDarkMode.SYSTEM
+    val darkMode: AppDarkMode = AppDarkMode.SYSTEM,
+    val hasCompletedSpotlightTour: Boolean = false,
+    val isPreferencesHydrated: Boolean = false
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -34,6 +40,7 @@ class UserPreferencesRepository(private val context: Context) {
         val AVATAR_PATH = stringPreferencesKey("avatar_path")
         val VISUAL_STYLE = stringPreferencesKey("visual_style")
         val DARK_MODE = stringPreferencesKey("dark_mode")
+        val SPOTLIGHT_TOUR_COMPLETED = booleanPreferencesKey("spotlight_tour_completed")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -47,35 +54,72 @@ class UserPreferencesRepository(private val context: Context) {
             } ?: ChatVisualStyle.TELEGRAM,
             darkMode = prefs[Keys.DARK_MODE]?.let {
                 runCatching { AppDarkMode.valueOf(it) }.getOrNull()
-            } ?: AppDarkMode.SYSTEM
+            } ?: AppDarkMode.SYSTEM,
+            hasCompletedSpotlightTour = prefs[Keys.SPOTLIGHT_TOUR_COMPLETED] ?: false,
+            isPreferencesHydrated = true
         )
     }
 
     suspend fun setDisplayName(name: String) {
         context.dataStore.edit { prefs ->
-            prefs[Keys.DISPLAY_NAME] = name.trim().ifEmpty { Build.MODEL }
+            prefs[Keys.DISPLAY_NAME] = name.trim().ifEmpty { Build.MODEL.ifBlank { "کاربر پیک" } }
         }
     }
 
     suspend fun saveProfileAvatarFromUri(uri: Uri): String? = withContext(Dispatchers.IO) {
+        val tempFile = File(context.cacheDir, "tmp_avatar_src_${System.currentTimeMillis()}")
+        try {
+            val copied = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        input.copyTo(output) > 0L
+                    }
+                } ?: false
+            }.getOrDefault(false)
+
+            if (!copied || !tempFile.exists() || tempFile.length() == 0L) {
+                return@withContext null
+            }
+            saveAvatarBitmapFromLocalFile(tempFile)
+        } finally {
+            runCatching { tempFile.delete() }
+        }
+    }
+
+    suspend fun saveProfileAvatarFromFile(sourceFile: File): String? = withContext(Dispatchers.IO) {
+        if (!sourceFile.exists() || sourceFile.length() == 0L) return@withContext null
+        saveAvatarBitmapFromLocalFile(sourceFile)
+    }
+
+    private suspend fun saveAvatarBitmapFromLocalFile(sourceFile: File): String? {
         val savedPath = runCatching {
-            val original = com.example.data.repository.ChatRepository.decodeSampledBitmapFromUri(context, uri, 512)
-                ?: return@runCatching null
-            val maxDim = 512
-            val scale = minOf(maxDim.toFloat() / original.width, maxDim.toFloat() / original.height, 1f)
-            val targetW = (original.width * scale).toInt().coerceAtLeast(1)
-            val targetH = (original.height * scale).toInt().coerceAtLeast(1)
-            val scaled = Bitmap.createScaledBitmap(original, targetW, targetH, true)
-            if (scaled != original) original.recycle()
+            val decoded = decodeOrientedBitmap(sourceFile, maxDim = 512) ?: return@runCatching null
+            val scale = minOf(512f / decoded.width, 512f / decoded.height, 1f)
+            val targetW = (decoded.width * scale).toInt().coerceAtLeast(1)
+            val targetH = (decoded.height * scale).toInt().coerceAtLeast(1)
+            val scaled = if (targetW != decoded.width || targetH != decoded.height) {
+                Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also {
+                    if (it != decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
 
             val dir = File(context.filesDir, "media").apply { mkdirs() }
             val outFile = File(dir, "my_profile_avatar_${System.currentTimeMillis()}.jpg")
-            dir.listFiles()?.filter { it.name.startsWith("my_profile_avatar_") }?.forEach { it.delete() }
-
             FileOutputStream(outFile).use { fos ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, 86, fos)
+                if (!scaled.compress(Bitmap.CompressFormat.JPEG, 88, fos)) {
+                    scaled.recycle()
+                    return@runCatching null
+                }
             }
             scaled.recycle()
+            if (!outFile.exists() || outFile.length() == 0L) return@runCatching null
+
+            dir.listFiles()?.filter {
+                it.name.startsWith("my_profile_avatar_") && it.absolutePath != outFile.absolutePath
+            }?.forEach { it.delete() }
+
             outFile.absolutePath
         }.getOrNull()
 
@@ -84,12 +128,62 @@ class UserPreferencesRepository(private val context: Context) {
                 prefs[Keys.AVATAR_PATH] = savedPath
             }
         }
-        savedPath
+        return savedPath
     }
 
-    suspend fun saveProfileAvatarFromFile(sourceFile: File): String? = withContext(Dispatchers.IO) {
-        if (!sourceFile.exists() || sourceFile.length() == 0L) return@withContext null
-        saveProfileAvatarFromUri(Uri.fromFile(sourceFile))
+    private fun decodeOrientedBitmap(file: File, maxDim: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val imageDecoderBitmap = runCatching {
+                val source = ImageDecoder.createSource(file)
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val w = info.size.width
+                    val h = info.size.height
+                    if (w > 0 && h > 0 && (w > maxDim * 2 || h > maxDim * 2)) {
+                        val ratio = maxOf(w.toFloat() / (maxDim * 2f), h.toFloat() / (maxDim * 2f))
+                        val sample = ratio.toInt().coerceAtLeast(1)
+                        decoder.setTargetSampleSize(sample)
+                    }
+                }
+            }.getOrNull()
+            if (imageDecoderBitmap != null) return imageDecoderBitmap
+        }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var inSampleSize = 1
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            while ((bounds.outWidth / inSampleSize) > maxDim * 2 ||
+                (bounds.outHeight / inSampleSize) > maxDim * 2
+            ) {
+                inSampleSize *= 2
+            }
+        }
+        val opts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+            this.inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val raw = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+        val exifOrientation = runCatching {
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+        val degrees = when (exifOrientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+        if (degrees == 0f) return raw
+        val matrix = Matrix().apply { postRotate(degrees) }
+        return runCatching {
+            Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true).also {
+                if (it != raw) raw.recycle()
+            }
+        }.getOrDefault(raw)
     }
 
     suspend fun clearProfileAvatar() {
@@ -111,6 +205,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setDarkMode(mode: AppDarkMode) {
         context.dataStore.edit { prefs ->
             prefs[Keys.DARK_MODE] = mode.name
+        }
+    }
+
+    suspend fun setSpotlightTourCompleted(completed: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SPOTLIGHT_TOUR_COMPLETED] = completed
         }
     }
 }

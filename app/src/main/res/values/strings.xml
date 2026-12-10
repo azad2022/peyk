@@ -10,4 +10,29 @@
     <string name="wifi_direct_scanning">در حال جستجوی دستگاه‌ها...</string>
     <string name="wifi_direct_connected">متصل از طریق Wi-Fi Direct</string>
     <string name="slide_to_cancel">برای لغو بکشید ◀</string>
+
+    <!-- Spotlight Onboarding Tour -->
+    <string name="spotlight_step_counter">%1$d از %2$d</string>
+    <string name="spotlight_next">بعدی</string>
+    <string name="spotlight_previous">قبلی</string>
+    <string name="spotlight_skip">رد کردن</string>
+    <string name="spotlight_finish">پایان</string>
+    <string name="spotlight_overlay_cd">تور آشنایی تعاملی با برنامه</string>
+    <string name="spotlight_restart_menu">تور راهنمای صفحه اصلی</string>
+    <string name="spotlight_restart_feedback">تور آشنایی با بخش‌های اصلی برنامه مجدداً اجرا شد</string>
+
+    <string name="spotlight_home_menu_title">منو و تنظیمات پیک</string>
+    <string name="spotlight_home_menu_desc">از اینجا پروفایل خود را ویرایش کنید، گروه و کانال بسازید، بازی‌های چندنفره را باز کنید یا راهنمای برنامه را ببینید.</string>
+
+    <string name="spotlight_home_search_title">جستجوی فوری گفتگوها</string>
+    <string name="spotlight_home_search_desc">نام مخاطبان، گروه‌ها یا متن آخرین پیام‌ها را بدون نیاز به اینترنت در لحظه پیدا کنید.</string>
+
+    <string name="spotlight_home_folders_title">فیلتر پوشه‌های گفتگو</string>
+    <string name="spotlight_home_folders_desc">با یک لمس بین تمام گفتگوها، چت‌های شخصی، گروه‌ها و کانال‌های آفلاین جابه‌جا شوید.</string>
+
+    <string name="spotlight_home_nearby_title">رادار دستگاه‌های نزدیک</string>
+    <string name="spotlight_home_nearby_desc">برای یافتن گوشی‌های اطراف با Wi-Fi Direct و گفتگوی مستقیم بدون اینترنت وارد این بخش شوید.</string>
+
+    <string name="spotlight_home_fab_title">شروع سریع و ساخت اتاق</string>
+    <string name="spotlight_home_fab_desc">در تب چت‌ها گروه یا کانال جدید بسازید و در تب دستگاه‌های نزدیک اسکن سریع اطراف را اجرا کنید.</string>
 </resources>

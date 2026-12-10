@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +52,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.games.ActiveGameSession
@@ -205,8 +208,8 @@ fun TicTacToeGameView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ScoreBadge(
@@ -214,23 +217,30 @@ fun TicTacToeGameView(
                     symbol = "X",
                     score = boardState.xScore,
                     active = boardState.winnerSymbol.isEmpty() && boardState.currentTurnSymbol == "X",
-                    color = xColor
+                    color = xColor,
+                    modifier = Modifier.weight(1f)
                 )
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                ) {
                     Text(
                         text = "مساوی",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                     Text(
                         text = boardState.draws.toString(),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                     Text(
                         text = "راند ${boardState.roundNumber}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = palette.accent
+                        color = palette.accent,
+                        maxLines = 1
                     )
                 }
                 ScoreBadge(
@@ -238,7 +248,8 @@ fun TicTacToeGameView(
                     symbol = "O",
                     score = boardState.oScore,
                     active = boardState.winnerSymbol.isEmpty() && boardState.currentTurnSymbol == "O",
-                    color = oColor
+                    color = oColor,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -290,6 +301,9 @@ fun TicTacToeGameView(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("ttt_status_banner")
                 )
             }
@@ -309,7 +323,7 @@ fun TicTacToeGameView(
                             publishState(TicTacToeEngine.changeGridSize(boardState, 3))
                         }
                     },
-                    label = { Text("جدول ۳×۳") },
+                    label = { Text("جدول ۳×۳", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.testTag("ttt_grid_3x3")
                 )
                 FilterChip(
@@ -320,7 +334,7 @@ fun TicTacToeGameView(
                             publishState(TicTacToeEngine.changeGridSize(boardState, 4))
                         }
                     },
-                    label = { Text("جدول ۴×۴ حرفه‌ای") },
+                    label = { Text("جدول ۴×۴ حرفه‌ای", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.testTag("ttt_grid_4x4")
                 )
             }
@@ -399,14 +413,16 @@ fun TicTacToeGameView(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 360.dp)
-                .height(48.dp)
+                .heightIn(min = 48.dp)
                 .testTag("ttt_next_round_button")
         ) {
             Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = if (boardState.winnerSymbol.isNotEmpty()) "راند بعدی" else "شروع مجدد صفحه",
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -418,13 +434,13 @@ private fun ScoreBadge(
     symbol: String,
     score: Int,
     active: Boolean,
-    color: Color
+    color: Color,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = if (active) color.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        modifier = Modifier
-            .widthIn(min = 104.dp, max = 148.dp)
+        modifier = modifier
             .border(
                 width = if (active) 1.5.dp else 0.5.dp,
                 color = if (active) color else MaterialTheme.colorScheme.outlineVariant,
@@ -439,12 +455,14 @@ private fun ScoreBadge(
                 text = "$symbol • $score",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = color
+                color = color,
+                maxLines = 1
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }

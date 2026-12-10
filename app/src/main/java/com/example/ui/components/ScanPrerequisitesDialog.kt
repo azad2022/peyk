@@ -5,30 +5,35 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VpnKeyOff
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,7 +49,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.p2p.ScanReadinessState
 import com.example.ui.theme.CallRejectRed
 import com.example.ui.theme.LocalChatPalette
@@ -65,173 +75,342 @@ fun ScanPrerequisitesDialog(
     val palette = LocalChatPalette.current
     val pendingColor = Color(0xFFF59E0B)
 
-    AlertDialog(
+    val stepStates = remember(
+        readiness.hasAllPermissions,
+        readiness.isGpsLocationEnabled,
+        readiness.isVpnActive,
+        readiness.isWifiEnabled
+    ) {
+        listOf(
+            readiness.hasAllPermissions,
+            readiness.isGpsLocationEnabled,
+            !readiness.isVpnActive,
+            readiness.isWifiEnabled
+        )
+    }
+    val readyCount = stepStates.count { it }
+    val statusBadgeColor = when {
+        readiness.isReadyToScan -> OnlineGreen
+        readiness.isVpnActive -> CallRejectRed
+        else -> pendingColor
+    }
+
+    Dialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("scan_prerequisites_dialog"),
-        icon = {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (readiness.isReadyToScan) OnlineGreen.copy(alpha = 0.16f)
-                        else palette.accent.copy(alpha = 0.14f)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (readiness.isReadyToScan) Icons.Filled.Radar else Icons.Filled.Security,
-                    contentDescription = null,
-                    tint = if (readiness.isReadyToScan) OnlineGreen else palette.accent,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-        },
-        title = {
-            Text(
-                text = "پیش‌نیازهای اسکن دستگاه‌های نزدیک",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "برای عملکرد دقیق و بدون خطای Wi-Fi Direct، تا زمانی که موارد زیر تکمیل نشوند امکان اسکن فعال نمی‌شود:",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                // 1. GPS Location + Nearby Wi-Fi Runtime Permissions
-                PrerequisiteCheckCard(
-                    title = "دسترسی موقعیت مکانی (GPS) و دستگاه‌های نزدیک",
-                    subtitle = if (readiness.hasAllPermissions) {
-                        "تایید شده"
-                    } else {
-                        "سیستم‌عامل اندروید برای شناسایی گوشی‌های اطراف به مجوز دقیق GPS و دستگاه‌های نزدیک نیاز دارد."
-                    },
-                    icon = Icons.Filled.LocationOn,
-                    passed = readiness.hasAllPermissions,
-                    isCriticalError = false,
-                    accentColor = palette.accent,
-                    pendingColor = pendingColor,
-                    rowTag = "scan_prereq_perm_row",
-                    actionLabel = if (!readiness.hasAllPermissions) {
-                        if (showAppSettingsHint) "باز کردن تنظیمات مجوزها" else "اعطای دسترسی"
-                    } else null,
-                    actionTag = if (showAppSettingsHint) "open_app_settings_button" else "grant_gps_perm_dialog_button",
-                    onAction = {
-                        if (showAppSettingsHint) onOpenAppSettings() else onRequestPermissions()
-                    },
-                    secondaryActionLabel = if (!readiness.hasAllPermissions && showAppSettingsHint) "تلاش مجدد پاپ‌آپ" else null,
-                    onSecondaryAction = onRequestPermissions
-                )
-
-                // 2. GPS Service Enabled
-                PrerequisiteCheckCard(
-                    title = "روشن بودن سرویس جی‌پی‌اس (GPS)",
-                    subtitle = if (readiness.isGpsLocationEnabled) {
-                        "سرویس مکان‌یاب روشن است"
-                    } else {
-                        "سرویس موقعیت مکانی گوشی خاموش است؛ بدون روشن کردن GPS دستگاه‌ها پیدا نمی‌شوند."
-                    },
-                    icon = Icons.Filled.GpsFixed,
-                    passed = readiness.isGpsLocationEnabled,
-                    isCriticalError = false,
-                    accentColor = palette.accent,
-                    pendingColor = pendingColor,
-                    rowTag = "scan_prereq_gps_row",
-                    actionLabel = if (!readiness.isGpsLocationEnabled) "روشن کردن GPS" else null,
-                    actionTag = "enable_gps_settings_button",
-                    onAction = onOpenLocationSettings
-                )
-
-                // 3. VPN Disabled
-                PrerequisiteCheckCard(
-                    title = "غیرفعال بودن وی‌پی‌ان (VPN)",
-                    subtitle = if (!readiness.isVpnActive) {
-                        "خاموش و ایمن برای ارتباط مستقیم"
-                    } else {
-                        "روشن بودن VPN مسیر شبکه را تغییر داده و باعث اختلال یا قطع اتصال Wi-Fi Direct می‌شود. لطفاً موقتاً آن را خاموش کنید."
-                    },
-                    icon = Icons.Filled.VpnKeyOff,
-                    passed = !readiness.isVpnActive,
-                    isCriticalError = readiness.isVpnActive,
-                    accentColor = palette.accent,
-                    pendingColor = pendingColor,
-                    rowTag = "scan_prereq_vpn_row",
-                    actionLabel = if (readiness.isVpnActive) "خاموش کردن VPN در تنظیمات" else null,
-                    actionTag = "disable_vpn_settings_button",
-                    onAction = onOpenVpnSettings
-                )
-
-                // 4. Wi-Fi Radio Enabled
-                PrerequisiteCheckCard(
-                    title = "روشن بودن وای‌فای (Wi-Fi)",
-                    subtitle = if (readiness.isWifiEnabled) {
-                        "وای‌فای دستگاه فعال است"
-                    } else {
-                        "برای اسکن و ایجاد پیوند مستقیم بدون اینترنت، Wi-Fi باید روشن باشد."
-                    },
-                    icon = Icons.Filled.Wifi,
-                    passed = readiness.isWifiEnabled,
-                    isCriticalError = false,
-                    accentColor = palette.accent,
-                    pendingColor = pendingColor,
-                    rowTag = "scan_prereq_wifi_row",
-                    actionLabel = if (!readiness.isWifiEnabled) "روشن کردن Wi-Fi" else null,
-                    actionTag = "enable_wifi_settings_button",
-                    onAction = onOpenWifiSettings
-                )
-
-                OutlinedButton(
-                    onClick = onRecheck,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 8.dp,
+            shadowElevation = 24.dp,
+            border = BorderStroke(
+                1.dp,
+                statusBadgeColor.copy(alpha = if (readiness.isReadyToScan) 0.45f else 0.24f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 20.dp)
+                .widthIn(max = 420.dp)
+                .testTag("scan_prerequisites_dialog")
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Hero 3D Mascot Pre-Flight Hangar Stage
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
-                        .testTag("scan_dialog_recheck_button")
+                        .height(172.dp)
+                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("بررسی مجدد وضعیت")
+                    PeykMascotHangar3DStage(
+                        stepStates = stepStates,
+                        hasCriticalError = readiness.isVpnActive,
+                        isReadyForTakeoff = readiness.isReadyToScan,
+                        accent = palette.accent,
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    // Top Floating Telemetry Pills
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.Black.copy(alpha = 0.36f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.RocketLaunch,
+                                    contentDescription = null,
+                                    tint = Color(0xFF38BDF8),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "آشیانه پرواز پیک",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = statusBadgeColor.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, statusBadgeColor.copy(alpha = 0.65f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(statusBadgeColor)
+                                )
+                                Text(
+                                    text = if (readiness.isReadyToScan) "آماده پرواز (۴/۴)" else "$readyCount از ۴ آماده",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    // Bottom Interactive Turntable Hint
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color.Black.copy(alpha = 0.28f),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.TouchApp,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "برای چرخش سه‌بعدی بکشید",
+                                color = Color.White.copy(alpha = 0.78f),
+                                fontSize = 10.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                // Header Summary
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 6.dp)
+                ) {
+                    Text(
+                        text = if (readiness.isReadyToScan) {
+                            "پیک آماده پرواز و اسکن اطراف است"
+                        } else {
+                            "پیش‌نیازهای اسکن دستگاه‌های نزدیک"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = if (readiness.isReadyToScan) {
+                            "تمام سیستم‌های ارتباطی تایید شدند؛ برای آغاز کشف دستگاه‌های نزدیک دکمه پرواز را بزنید."
+                        } else {
+                            "برای پرواز بی‌خطای Wi-Fi Direct، هر ۴ چراغ سکوی پرتاب باید سبز شوند:"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // Scrollable Pre-Flight Checklist
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    // 1. GPS Location + Nearby Wi-Fi Runtime Permissions
+                    PrerequisiteCheckCard(
+                        title = "دسترسی موقعیت مکانی (GPS) و دستگاه‌های نزدیک",
+                        subtitle = if (readiness.hasAllPermissions) {
+                            "تایید شده و فعال"
+                        } else {
+                            "سیستم‌عامل اندروید برای شناسایی گوشی‌های اطراف به مجوز دقیق GPS و دستگاه‌های نزدیک نیاز دارد."
+                        },
+                        icon = Icons.Filled.LocationOn,
+                        passed = readiness.hasAllPermissions,
+                        isCriticalError = false,
+                        accentColor = palette.accent,
+                        pendingColor = pendingColor,
+                        rowTag = "scan_prereq_perm_row",
+                        actionLabel = if (!readiness.hasAllPermissions) {
+                            if (showAppSettingsHint) "باز کردن تنظیمات مجوزها" else "اعطای دسترسی"
+                        } else null,
+                        actionTag = if (showAppSettingsHint) "open_app_settings_button" else "grant_gps_perm_dialog_button",
+                        onAction = {
+                            if (showAppSettingsHint) onOpenAppSettings() else onRequestPermissions()
+                        },
+                        secondaryActionLabel = if (!readiness.hasAllPermissions && showAppSettingsHint) "تلاش مجدد پاپ‌آپ" else null,
+                        onSecondaryAction = onRequestPermissions
+                    )
+
+                    // 2. GPS Service Enabled
+                    PrerequisiteCheckCard(
+                        title = "روشن بودن سرویس جی‌پی‌اس (GPS)",
+                        subtitle = if (readiness.isGpsLocationEnabled) {
+                            "سرویس مکان‌یاب روشن است"
+                        } else {
+                            "سرویس موقعیت مکانی گوشی خاموش است؛ بدون روشن کردن GPS دستگاه‌ها پیدا نمی‌شوند."
+                        },
+                        icon = Icons.Filled.GpsFixed,
+                        passed = readiness.isGpsLocationEnabled,
+                        isCriticalError = false,
+                        accentColor = palette.accent,
+                        pendingColor = pendingColor,
+                        rowTag = "scan_prereq_gps_row",
+                        actionLabel = if (!readiness.isGpsLocationEnabled) "روشن کردن GPS" else null,
+                        actionTag = "enable_gps_settings_button",
+                        onAction = onOpenLocationSettings
+                    )
+
+                    // 3. VPN Disabled
+                    PrerequisiteCheckCard(
+                        title = "غیرفعال بودن وی‌پی‌ان (VPN)",
+                        subtitle = if (!readiness.isVpnActive) {
+                            "خاموش و ایمن برای ارتباط مستقیم"
+                        } else {
+                            "روشن بودن VPN مسیر شبکه را تغییر داده و باعث اختلال یا قطع اتصال Wi-Fi Direct می‌شود. لطفاً موقتاً آن را خاموش کنید."
+                        },
+                        icon = Icons.Filled.VpnKeyOff,
+                        passed = !readiness.isVpnActive,
+                        isCriticalError = readiness.isVpnActive,
+                        accentColor = palette.accent,
+                        pendingColor = pendingColor,
+                        rowTag = "scan_prereq_vpn_row",
+                        actionLabel = if (readiness.isVpnActive) "خاموش کردن VPN در تنظیمات" else null,
+                        actionTag = "disable_vpn_settings_button",
+                        onAction = onOpenVpnSettings
+                    )
+
+                    // 4. Wi-Fi Radio Enabled
+                    PrerequisiteCheckCard(
+                        title = "روشن بودن وای‌فای (Wi-Fi)",
+                        subtitle = if (readiness.isWifiEnabled) {
+                            "وای‌فای دستگاه فعال است"
+                        } else {
+                            "برای اسکن و ایجاد پیوند مستقیم بدون اینترنت، Wi-Fi باید روشن باشد."
+                        },
+                        icon = Icons.Filled.Wifi,
+                        passed = readiness.isWifiEnabled,
+                        isCriticalError = false,
+                        accentColor = palette.accent,
+                        pendingColor = pendingColor,
+                        rowTag = "scan_prereq_wifi_row",
+                        actionLabel = if (!readiness.isWifiEnabled) "روشن کردن Wi-Fi" else null,
+                        actionTag = "enable_wifi_settings_button",
+                        onAction = onOpenWifiSettings
+                    )
+
+                    OutlinedButton(
+                        onClick = onRecheck,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("scan_dialog_recheck_button")
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("بررسی مجدد وضعیت", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                )
+
+                // Pinned Bottom Launch Controls
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("scan_dialog_close_button")
+                    ) {
+                        Text("بستن")
+                    }
+
+                    Button(
+                        onClick = onStartScan,
+                        enabled = readiness.isReadyToScan,
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (readiness.isReadyToScan) OnlineGreen else palette.accent
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 50.dp)
+                            .testTag("scan_dialog_start_button")
+                    ) {
+                        Icon(
+                            imageVector = if (readiness.isReadyToScan) {
+                                Icons.AutoMirrored.Filled.Send
+                            } else {
+                                Icons.Filled.RocketLaunch
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (readiness.isReadyToScan) "پرواز و شروع اسکن" else "تکمیل پیش‌نیازها ($readyCount/۴)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = onStartScan,
-                enabled = readiness.isReadyToScan,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (readiness.isReadyToScan) OnlineGreen else palette.accent
-                ),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("scan_dialog_start_button")
-            ) {
-                Icon(Icons.Filled.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (readiness.isReadyToScan) "شروع اسکن اطراف" else "ابتدا پیش‌نیازها را تکمیل کنید",
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("scan_dialog_close_button")
-            ) {
-                Text("بستن")
-            }
         }
-    )
+    }
 }
 
 @Composable
@@ -256,9 +435,9 @@ private fun PrerequisiteCheckCard(
         else -> pendingColor
     }
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = statusColor.copy(alpha = 0.09f),
-        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(16.dp),
+        color = statusColor.copy(alpha = if (passed) 0.08f else 0.10f),
+        border = BorderStroke(1.dp, statusColor.copy(alpha = if (passed) 0.30f else 0.42f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(rowTag)
@@ -270,7 +449,7 @@ private fun PrerequisiteCheckCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(statusColor.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
@@ -279,7 +458,7 @@ private fun PrerequisiteCheckCard(
                         imageVector = icon,
                         contentDescription = null,
                         tint = statusColor,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
@@ -311,22 +490,37 @@ private fun PrerequisiteCheckCard(
                 ) {
                     Button(
                         onClick = onAction,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (isCriticalError) CallRejectRed else accentColor
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(42.dp)
+                            .heightIn(min = 48.dp)
                             .testTag(actionTag)
                     ) {
-                        Text(actionLabel, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = actionLabel,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     if (secondaryActionLabel != null && onSecondaryAction != null) {
                         OutlinedButton(
                             onClick = onSecondaryAction,
-                            modifier = Modifier.height(42.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Text(secondaryActionLabel)
+                            Text(
+                                text = secondaryActionLabel,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

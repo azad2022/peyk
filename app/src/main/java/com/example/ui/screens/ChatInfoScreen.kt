@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,8 +27,10 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -81,6 +85,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -186,7 +191,9 @@ fun ChatInfoScreen(
                             ChatType.SAVED_MESSAGES -> "پیام‌های ذخیره شده"
                             ChatType.DIRECT -> "پروفایل مخاطب"
                         },
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 actions = {
@@ -245,7 +252,9 @@ fun ChatInfoScreen(
                                     text = chat.displayName,
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = Color.White,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
@@ -258,7 +267,9 @@ fun ChatInfoScreen(
                             Text(
                                 text = sub,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.86f)
+                                color = Color.White.copy(alpha = 0.86f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -275,13 +286,22 @@ fun ChatInfoScreen(
                 ) {
                     InfoActionPill(
                         icon = if (chat.isMuted) Icons.Filled.NotificationsOff else Icons.Filled.Notifications,
-                        label = if (chat.isMuted) "با صدا" else "بی‌صدا",
+                        label = if (chat.isMuted) "اعلان بی‌صدا" else "اعلان باصدا",
+                        isActive = chat.isMuted,
                         modifier = Modifier.weight(1f),
-                        onClick = viewModel::toggleMuted
+                        onClick = {
+                            viewModel.toggleMuted()
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    if (!chat.isMuted) "اعلان‌های این گفتگو بی‌صدا شد" else "اعلان‌های این گفتگو فعال شد"
+                                )
+                            }
+                        }
                     )
                     InfoActionPill(
                         icon = Icons.Filled.PushPin,
                         label = if (chat.isPinned) "برداشتن پین" else "پین چت",
+                        isActive = chat.isPinned,
                         modifier = Modifier.weight(1f),
                         onClick = viewModel::togglePinnedChat
                     )
@@ -289,6 +309,7 @@ fun ChatInfoScreen(
                         InfoActionPill(
                             icon = Icons.Filled.Sync,
                             label = "همگام‌سازی",
+                            isActive = false,
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 viewModel.syncRoomToConnectedPeers()
@@ -346,7 +367,9 @@ fun ChatInfoScreen(
                                         )
                                         Text(
                                             text = chat.inviteLink,
-                                            style = MaterialTheme.typography.bodyMedium
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Icon(
@@ -423,7 +446,12 @@ fun ChatInfoScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(member.displayName, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = member.displayName,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 if (member.isMuted) {
                                     Text(
                                         text = "بی‌صدا شده (محدودیت ارسال)",
@@ -496,10 +524,15 @@ fun ChatInfoScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
+                            .heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (chat.myRole == MemberRole.OWNER) "حذف ${if (isChannel) "کانال" else "گروه"}" else "خروج")
+                        Text(
+                            text = if (chat.myRole == MemberRole.OWNER) "حذف ${if (isChannel) "کانال" else "گروه"}" else "خروج",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -525,7 +558,10 @@ fun ChatInfoScreen(
             onDismissRequest = { showEditDialog = false },
             title = { Text("ویرایش تنظیمات") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
@@ -633,7 +669,7 @@ fun ChatInfoScreen(
                 if (candidates.isEmpty()) {
                     Text("همه مخاطبین Wi-Fi Direct قبلاً اضافه شده‌اند یا هنوز دستگاهی متصل نشده است.")
                 } else {
-                    Column {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                         candidates.forEach { peer ->
                             Row(
                                 modifier = Modifier
@@ -648,7 +684,12 @@ fun ChatInfoScreen(
                             ) {
                                 PeerAvatar(peer.displayName, peer.avatarColorIndex, peer.avatarPath, size = 38.dp)
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Text(peer.displayName, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = peer.displayName,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -663,7 +704,13 @@ fun ChatInfoScreen(
     selectedMemberForAction?.let { member ->
         AlertDialog(
             onDismissRequest = { selectedMemberForAction = null },
-            title = { Text(member.displayName) },
+            title = {
+                Text(
+                    text = member.displayName,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
@@ -671,30 +718,51 @@ fun ChatInfoScreen(
                             viewModel.toggleMemberAdmin(member)
                             selectedMemberForAction = null
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Filled.AdminPanelSettings, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (member.role == MemberRole.ADMIN) "برکناری از ادمینی" else "ارتقا به ادمین")
+                        Text(
+                            text = if (member.role == MemberRole.ADMIN) "برکناری از ادمینی" else "ارتقا به ادمین",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     OutlinedButton(
                         onClick = {
                             viewModel.toggleMemberMute(member)
                             selectedMemberForAction = null
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                     ) {
-                        Text(if (member.isMuted) "رفع بی‌صدایی (اجازه ارسال پیام)" else "محدود کردن ارسال پیام (Mute)")
+                        Text(
+                            text = if (member.isMuted) "رفع بی‌صدایی (اجازه ارسال)" else "محدود کردن ارسال (Mute)",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     OutlinedButton(
                         onClick = {
                             viewModel.removeMember(member)
                             selectedMemberForAction = null
                         },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = CallRejectRed),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                     ) {
-                        Text("حذف از ${if (isChannel) "کانال" else "گروه"}")
+                        Text(
+                            text = "حذف از ${if (isChannel) "کانال" else "گروه"}",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             },
@@ -731,13 +799,18 @@ fun ChatInfoScreen(
 private fun InfoActionPill(
     icon: ImageVector,
     label: String,
+    isActive: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val accent = LocalChatPalette.current.accent
     Surface(
         shape = RoundedCornerShape(14.dp),
-        tonalElevation = 2.dp,
+        color = if (isActive) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+        tonalElevation = if (isActive) 4.dp else 2.dp,
+        border = if (isActive) BorderStroke(1.dp, accent.copy(alpha = 0.45f)) else null,
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
     ) {
@@ -745,9 +818,15 @@ private fun InfoActionPill(
             modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(icon, contentDescription = label, tint = LocalChatPalette.current.accent)
+            Icon(icon, contentDescription = label, tint = accent)
             Spacer(modifier = Modifier.height(4.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -763,7 +842,8 @@ private fun EmptyInfoTabHint(text: String) {
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
         )
     }
 }
@@ -813,7 +893,9 @@ private fun SharedMediaRow(message: MessageEntity, onClick: () -> Unit) {
             Text(
                 text = "${ChatRepository.formatFileSize(message.fileSizeBytes)} • ${message.senderName}",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

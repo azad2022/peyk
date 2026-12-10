@@ -431,8 +431,8 @@ private const val STARTER_EXAMPLE_GAME_HTML = """<!DOCTYPE html>
     color: #f8fafc; display: flex; flex-direction: column; gap: 14px;
   }
   .card {
-    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
-    border-radius: 18px; padding: 14px; backdrop-filter: blur(8px);
+    background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 18px; padding: 14px;
   }
   .top { display: flex; justify-content: space-between; align-items: center; }
   .badge {

@@ -2,7 +2,10 @@ package com.example.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,7 +35,6 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Grid3x3
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
@@ -42,11 +45,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -56,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,15 +70,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.local.InstalledGameEntity
 import com.example.games.PeykGameStandardSpec
@@ -84,6 +94,11 @@ import com.example.ui.viewmodel.GameLaunchMode
 import com.example.ui.viewmodel.GamesHubUiState
 import kotlinx.coroutines.launch
 import java.io.File
+
+private val ArcadeCardDarkTop = Color(0xFF0B1526)
+private val ArcadeCardDarkBottom = Color(0xFF13243E)
+private val ArcadeCyan = Color(0xFF38BDF8)
+private val AiStudioViolet = Color(0xFFA855F7)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,6 +120,7 @@ fun GamesHubScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var pendingDeleteGame by remember { mutableStateOf<InstalledGameEntity?>(null) }
+    var showAiCreatorSheet by remember { mutableStateOf(false) }
 
     val packagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -146,18 +162,36 @@ fun GamesHubScreen(
                         Text(
                             text = "مرکز بازی‌های آفلاین پیک",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        val connSub = if (uiState.connection.isSocketConnected) {
-                            "متصل به ${uiState.connection.peerName} (${uiState.connection.connectedPeerCount} دستگاه)"
-                        } else {
-                            "حالت تک‌گوشی یا آماده اتصال Wi-Fi Direct"
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (uiState.connection.isSocketConnected) OnlineGreen
+                                        else palette.topBarContent.copy(alpha = 0.55f)
+                                    )
+                            )
+                            val connSub = if (uiState.connection.isSocketConnected) {
+                                "متصل به ${uiState.connection.peerName} (${uiState.connection.connectedPeerCount})"
+                            } else {
+                                "آفلاین • تک‌گوشی یا Wi-Fi Direct"
+                            }
+                            Text(
+                                text = connSub,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.topBarContent.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Text(
-                            text = connSub,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.topBarContent.copy(alpha = 0.85f)
-                        )
                     }
                 },
                 actions = {
@@ -182,273 +216,80 @@ fun GamesHubScreen(
                 .padding(innerPadding)
                 .navigationBarsPadding()
                 .testTag("games_hub_list"),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (uiState.isImporting) {
                 item {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                    )
                 }
             }
 
-            // Hero Card: Built-in Default Tic-Tac-Toe
+            // 1. Featured Built-In Arcade Card (Clean, Scannable, Zero Clutter)
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 600.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFF0F172A), palette.topBarContainer, palette.accent)
-                            )
-                        )
-                        .padding(18.dp)
-                        .testTag("builtin_tictactoe_card")
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(Color.White.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Grid3x3,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "دوز حرفه‌ای (پیش‌فرض)",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = OnlineGreen.copy(alpha = 0.28f)
-                                    ) {
-                                        Text(
-                                            text = "۳×۳ و ۴×۴",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "رقابت دونفره مستقیم با Wi-Fi Direct، تمرین با ربات هوشمند یا دو نفر روی یک گوشی",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.88f)
-                                )
-                            }
-                        }
-
-                        Button(
-                            onClick = { onLaunchTicTacToe(GameLaunchMode.MULTIPLAYER_P2P) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = Color(0xFF0F172A)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("play_ttt_multiplayer_button")
-                        ) {
-                            Icon(Icons.Filled.WifiTethering, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("شروع بازی دونفره با Wi-Fi Direct", fontWeight = FontWeight.Bold)
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { onLaunchTicTacToe(GameLaunchMode.LOCAL_TWO_PLAYER) },
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("play_ttt_local_button")
-                            ) {
-                                Icon(Icons.Filled.Group, contentDescription = null, modifier = Modifier.size(17.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("دونفره روی یک گوشی", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            OutlinedButton(
-                                onClick = { onLaunchTicTacToe(GameLaunchMode.VS_BOT) },
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("play_ttt_bot_button")
-                            ) {
-                                Icon(Icons.Filled.SmartToy, contentDescription = null, modifier = Modifier.size(17.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("با ربات هوشمند", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
+                FeaturedTicTacToeCard(
+                    accent = palette.accent,
+                    onLaunchTicTacToe = onLaunchTicTacToe
+                )
             }
 
-            // Import & AI Creator Section (.peykgame standard)
+            // 2. Sleek 3-Action Studio Strip (Replaces cluttered wall of text)
             item {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    tonalElevation = 2.dp,
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 600.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.accent.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Extension,
-                                    contentDescription = null,
-                                    tint = palette.accent
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "افزودن بازی اختصاصی (.peykgame)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "بسته‌های بازی .peykgame یا .zip سازگار را وارد کنید؛ هنگام دعوت، فایل بازی خودکار برای دوستان ارسال می‌شود.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = { packagePickerLauncher.launch(arrayOf("*/*")) },
-                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("import_peykgame_button")
-                            ) {
-                                Icon(Icons.Filled.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("وارد کردن فایل بازی")
-                            }
-                            OutlinedButton(
-                                onClick = onInstallSampleGame,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("install_sample_game_button")
-                            ) {
-                                Icon(Icons.Filled.SportsEsports, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("نصب بازی نمونه")
-                            }
-                        }
-
-                        HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Filled.AutoAwesome,
-                                contentDescription = null,
-                                tint = palette.accent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "ساخت بازی جدید با ChatGPT، Claude یا Gemini",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Text(
-                            text = "پرامپت استاندارد زیر را کپی کنید و به هوش مصنوعی بدهید تا بازی دلخواه شما (مارپله، اسم‌فامیل، سنگ‌کاغذقیچی و...) را دقیقاً طبق استاندارد پیک بسازد.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    clipboard.setText(AnnotatedString(PeykGameStandardSpec.AI_PROMPT_TEMPLATE))
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("پرامپت استاندارد ساخت بازی کپی شد!")
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("games_copy_ai_prompt_button")
-                            ) {
-                                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("کپی پرامپت هوش مصنوعی")
-                            }
-                            TextButton(
-                                onClick = onShareSampleTemplate,
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("share_sample_template_button")
-                            ) {
-                                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("خروجی نمونه")
-                            }
-                        }
-                    }
-                }
+                QuickGameStudioBar(
+                    accent = palette.accent,
+                    onImportFile = { packagePickerLauncher.launch(arrayOf("*/*")) },
+                    onInstallSample = onInstallSampleGame,
+                    onOpenAiStudio = { showAiCreatorSheet = true }
+                )
             }
 
-            // Installed Custom Games Section Header
+            // 3. Installed Custom Games Library Header
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 600.dp)
-                        .padding(horizontal = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "بازی‌های نصب‌شده (${uiState.installedGames.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    TextButton(onClick = onOpenGuide) {
-                        Text("مستندات استاندارد")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "کتابخانه بازی‌های شما",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = palette.accent.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = "${uiState.installedGames.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    TextButton(
+                        onClick = onOpenGuide,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "استاندارد peykgame",
+                            fontSize = 12.sp,
+                            maxLines = 1
+                        )
                     }
                 }
             }
@@ -456,28 +297,51 @@ fun GamesHubScreen(
             if (uiState.installedGames.isEmpty()) {
                 item {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 600.dp)
                             .testTag("no_custom_games_card")
                     ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Text(
-                                text = "هنوز بازی اختصاصی (.peykgame) وارد نکرده‌اید",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "می‌توانید دکمه «نصب بازی نمونه» را بزنید یا فایل .peykgame ساخته‌شده با هوش مصنوعی را وارد کنید.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(palette.accent.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.SportsEsports,
+                                    contentDescription = null,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "هنوز بازی اختصاصی نصب نکرده‌اید",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "از نوار بالا «بازی نمونه» را نصب کنید یا فایل .peykgame وارد نمایید.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -493,6 +357,34 @@ fun GamesHubScreen(
                     )
                 }
             }
+        }
+    }
+
+    if (showAiCreatorSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showAiCreatorSheet = false },
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            AiGameCreatorSheetContent(
+                accent = palette.accent,
+                onCopyPrompt = {
+                    clipboard.setText(AnnotatedString(PeykGameStandardSpec.AI_PROMPT_TEMPLATE))
+                    showAiCreatorSheet = false
+                    scope.launch {
+                        snackbarHostState.showSnackbar("پرامپت استاندارد ساخت بازی کپی شد!")
+                    }
+                },
+                onShareSampleTemplate = {
+                    showAiCreatorSheet = false
+                    onShareSampleTemplate()
+                },
+                onImportPackage = {
+                    showAiCreatorSheet = false
+                    packagePickerLauncher.launch(arrayOf("*/*"))
+                }
+            )
         }
     }
 
@@ -522,6 +414,488 @@ fun GamesHubScreen(
 }
 
 @Composable
+private fun FeaturedTicTacToeCard(
+    accent: Color,
+    onLaunchTicTacToe: (GameLaunchMode) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, ArcadeCyan.copy(alpha = 0.24f)),
+        shadowElevation = 8.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 600.dp)
+            .testTag("builtin_tictactoe_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(ArcadeCardDarkTop, ArcadeCardDarkBottom)
+                    )
+                )
+                .padding(18.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    MiniTicTacToeBoardEmblem(accent = accent)
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "دوز حرفه‌ای",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = OnlineGreen.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, OnlineGreen.copy(alpha = 0.50f))
+                            ) {
+                                Text(
+                                    text = "۳×۳ • ۴×۴",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OnlineGreen,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "رقابت مستقیم با دوستان یا تمرین آفلاین با هوش مصنوعی",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.76f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // Primary Mode CTA
+                Button(
+                    onClick = { onLaunchTicTacToe(GameLaunchMode.MULTIPLAYER_P2P) },
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("play_ttt_multiplayer_button")
+                ) {
+                    Icon(Icons.Filled.WifiTethering, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "بازی دونفره با Wi-Fi Direct",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Secondary Quick Mode Tiles
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ArcadeSecondaryModeButton(
+                        icon = Icons.Filled.SmartToy,
+                        label = "با ربات هوشمند",
+                        iconTint = ArcadeCyan,
+                        onClick = { onLaunchTicTacToe(GameLaunchMode.VS_BOT) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("play_ttt_bot_button")
+                    )
+                    ArcadeSecondaryModeButton(
+                        icon = Icons.Filled.Group,
+                        label = "دونفره روی گوشی",
+                        iconTint = OnlineGreen,
+                        onClick = { onLaunchTicTacToe(GameLaunchMode.LOCAL_TWO_PLAYER) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("play_ttt_local_button")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArcadeSecondaryModeButton(
+    icon: ImageVector,
+    label: String,
+    iconTint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White.copy(alpha = 0.08f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+        modifier = modifier.heightIn(min = 48.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniTicTacToeBoardEmblem(accent: Color) {
+    Box(
+        modifier = Modifier
+            .size(54.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.08f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(34.dp)) {
+            val w = size.width
+            val h = size.height
+            val gridColor = Color.White.copy(alpha = 0.28f)
+            // 2x2 grid lines
+            drawLine(gridColor, Offset(w / 3f, 0f), Offset(w / 3f, h), strokeWidth = 2f, cap = StrokeCap.Round)
+            drawLine(gridColor, Offset(2f * w / 3f, 0f), Offset(2f * w / 3f, h), strokeWidth = 2f, cap = StrokeCap.Round)
+            drawLine(gridColor, Offset(0f, h / 3f), Offset(w, h / 3f), strokeWidth = 2f, cap = StrokeCap.Round)
+            drawLine(gridColor, Offset(0f, 2f * h / 3f), Offset(w, 2f * h / 3f), strokeWidth = 2f, cap = StrokeCap.Round)
+
+            // X mark at top-left cell
+            val pad = w * 0.08f
+            val cell = w / 3f
+            drawLine(
+                color = ArcadeCyan,
+                start = Offset(pad, pad),
+                end = Offset(cell - pad, cell - pad),
+                strokeWidth = 2.6f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = ArcadeCyan,
+                start = Offset(cell - pad, pad),
+                end = Offset(pad, cell - pad),
+                strokeWidth = 2.6f,
+                cap = StrokeCap.Round
+            )
+
+            // X mark at center cell
+            drawLine(
+                color = accent,
+                start = Offset(cell + pad, cell + pad),
+                end = Offset(2f * cell - pad, 2f * cell - pad),
+                strokeWidth = 2.6f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = accent,
+                start = Offset(2f * cell - pad, cell + pad),
+                end = Offset(cell + pad, 2f * cell - pad),
+                strokeWidth = 2.6f,
+                cap = StrokeCap.Round
+            )
+
+            // O mark at top-right cell
+            drawCircle(
+                color = OnlineGreen,
+                radius = cell * 0.28f,
+                center = Offset(2.5f * cell, 0.5f * cell),
+                style = Stroke(width = 2.6f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickGameStudioBar(
+    accent: Color,
+    onImportFile: () -> Unit,
+    onInstallSample: () -> Unit,
+    onOpenAiStudio: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        tonalElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 600.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Extension,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "افزودن یا ساخت بازی جدید",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = accent.copy(alpha = 0.12f)
+                ) {
+                    Text(
+                        text = ".peykgame",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StudioQuickActionTile(
+                    icon = Icons.Filled.AddCircleOutline,
+                    label = "وارد کردن فایل",
+                    tint = accent,
+                    onClick = onImportFile,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("import_peykgame_button")
+                )
+                StudioQuickActionTile(
+                    icon = Icons.Filled.SportsEsports,
+                    label = "بازی نمونه",
+                    tint = OnlineGreen,
+                    onClick = onInstallSample,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("install_sample_game_button")
+                )
+                StudioQuickActionTile(
+                    icon = Icons.Filled.AutoAwesome,
+                    label = "ساخت با AI",
+                    tint = AiStudioViolet,
+                    onClick = onOpenAiStudio,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("open_ai_game_studio_button")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioQuickActionTile(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = tint.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.28f)),
+        modifier = modifier
+            .heightIn(min = 66.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.height(5.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun AiGameCreatorSheetContent(
+    accent: Color,
+    onCopyPrompt: () -> Unit,
+    onShareSampleTemplate: () -> Unit,
+    onImportPackage: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(AiStudioViolet.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = AiStudioViolet,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "استودیو ساخت بازی با هوش مصنوعی",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "با ChatGPT، Claude یا Gemini بازی آفلاین بسازید",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "۱. پرامپت استاندارد را کپی کرده و نام بازی دلخواه (مثلاً مارپله، اسم‌فامیل یا سنگ‌کاغذقیچی) را به هوش مصنوعی بدهید.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = "۲. فایل خروجی ZIP را با پسوند .peykgame یا .zip ذخیره کنید.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = "۳. فایل را در پیک وارد کنید تا هنگام دعوت، به‌صورت خودکار برای دوستان هم ارسال شود.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        Button(
+            onClick = onCopyPrompt,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = accent),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+                .testTag("games_copy_ai_prompt_button")
+        ) {
+            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("کپی پرامپت استاندارد ساخت بازی", fontWeight = FontWeight.Bold)
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                onClick = onShareSampleTemplate,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("share_sample_template_button")
+            ) {
+                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("خروجی نمونه", fontSize = 12.sp, maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = onImportPackage,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+            ) {
+                Icon(Icons.Filled.AddCircleOutline, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("وارد کردن فایل", fontSize = 12.sp, maxLines = 1)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+@Composable
 private fun InstalledGameCard(
     game: InstalledGameEntity,
     accentColor: Color,
@@ -531,9 +905,10 @@ private fun InstalledGameCard(
     onDelete: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         tonalElevation = 2.dp,
         color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)),
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 600.dp)
@@ -547,7 +922,7 @@ private fun InstalledGameCard(
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .background(accentColor.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -581,7 +956,9 @@ private fun InstalledGameCard(
                     Text(
                         text = "${game.minPlayers} تا ${game.maxPlayers} نفره • $modeLabel • نسخه ${game.version}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = accentColor
+                        color = accentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 IconButton(
@@ -618,26 +995,41 @@ private fun InstalledGameCard(
             ) {
                 Button(
                     onClick = onPlayMultiplayer,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = accentColor),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("play_custom_multiplayer_${game.gameId}")
                 ) {
                     Icon(Icons.Filled.WifiTethering, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("چندنفره وای‌فای دایرکت", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = "بازی دونفره",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 OutlinedButton(
                     onClick = onPlayLocal,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("play_custom_local_${game.gameId}")
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("اجرای آزمایشی", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = "اجرای آزمایشی",
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

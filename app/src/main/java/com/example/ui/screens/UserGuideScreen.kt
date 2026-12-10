@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -78,6 +79,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.games.PeykGameStandardSpec
@@ -290,12 +292,16 @@ fun UserGuideScreen(
                         Text(
                             text = "راهنمای گام‌به‌گام پیک",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "آموزش جامع، اصولی و دقیق امکانات نرم‌افزار",
                             style = MaterialTheme.typography.labelSmall,
-                            color = palette.topBarContent.copy(alpha = 0.85f)
+                            color = palette.topBarContent.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -309,7 +315,8 @@ fun UserGuideScreen(
                 .navigationBarsPadding()
                 .testTag("guide_list"),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             item {
                 Box(
@@ -378,13 +385,25 @@ fun UserGuideScreen(
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
-                                        modifier = Modifier.testTag("guide_stepper_label")
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("guide_stepper_label")
                                     )
-                                    Text(
-                                        text = currentStep.category.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.85f)
-                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.White.copy(alpha = 0.18f)
+                                    ) {
+                                        Text(
+                                            text = currentStep.category.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
                                 }
                                 LinearProgressIndicator(
                                     progress = { (activeWalkthroughStep + 1).toFloat() / guideSections.size.toFloat() },
@@ -399,12 +418,16 @@ fun UserGuideScreen(
                                     text = currentStep.title,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = Color.White,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = currentStep.subSteps.first(),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.92f)
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -414,44 +437,58 @@ fun UserGuideScreen(
                                         onClick = {
                                             if (activeWalkthroughStep > 0) {
                                                 activeWalkthroughStep -= 1
-                                                expandedSectionId = guideSections[activeWalkthroughStep].id
+                                                val target = guideSections[activeWalkthroughStep]
+                                                expandedSectionId = target.id
+                                                if (selectedCategory != GuideCategory.ALL && target.category != selectedCategory) {
+                                                    selectedCategory = GuideCategory.ALL
+                                                }
                                             }
                                         },
                                         enabled = activeWalkthroughStep > 0,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = Color.White,
                                             disabledContentColor = Color.White.copy(alpha = 0.4f)
                                         ),
                                         modifier = Modifier
                                             .weight(1f)
+                                            .heightIn(min = 48.dp)
                                             .testTag("guide_prev_step_button")
                                     ) {
-                                        Text("گام قبلی")
+                                        Text("گام قبلی", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     Button(
                                         onClick = {
                                             if (activeWalkthroughStep < guideSections.lastIndex) {
                                                 activeWalkthroughStep += 1
-                                                expandedSectionId = guideSections[activeWalkthroughStep].id
+                                                val target = guideSections[activeWalkthroughStep]
+                                                expandedSectionId = target.id
+                                                if (selectedCategory != GuideCategory.ALL && target.category != selectedCategory) {
+                                                    selectedCategory = GuideCategory.ALL
+                                                }
                                             } else {
                                                 onGoToNearbyPeers()
                                             }
                                         },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = Color.White,
                                             contentColor = palette.topBarContainer
                                         ),
                                         modifier = Modifier
                                             .weight(1f)
+                                            .heightIn(min = 48.dp)
                                             .testTag("guide_next_step_button")
                                     ) {
                                         Text(
-                                            if (activeWalkthroughStep < guideSections.lastIndex) {
+                                            text = if (activeWalkthroughStep < guideSections.lastIndex) {
                                                 "گام بعدی"
                                             } else {
                                                 "شروع اسکن اتصال"
                                             },
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -464,7 +501,9 @@ fun UserGuideScreen(
             item {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
                 ) {
                     itemsIndexed(GuideCategory.entries, key = { _, item -> item.name }) { _, category ->
                         FilterChip(
@@ -480,7 +519,7 @@ fun UserGuideScreen(
                                     expandedSectionId = firstMatch.id
                                 }
                             },
-                            label = { Text(category.label) },
+                            label = { Text(category.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier.testTag("guide_filter_${category.name.lowercase()}")
                         )
                     }
@@ -496,6 +535,7 @@ fun UserGuideScreen(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .widthIn(max = 600.dp)
                         .animateContentSize(
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioNoBouncy,
@@ -556,12 +596,16 @@ fun UserGuideScreen(
                                 Text(
                                     text = section.title,
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = if (isExpanded) Int.MAX_VALUE else 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = section.summary,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = if (isExpanded) Int.MAX_VALUE else 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Icon(
@@ -667,10 +711,11 @@ fun UserGuideScreen(
                                                             snackbarHostState.showSnackbar("پرامپت استاندارد ساخت بازی کپی شد!")
                                                         }
                                                     },
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                                     colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
                                                     modifier = Modifier
                                                         .weight(1f)
-                                                        .height(48.dp)
+                                                        .heightIn(min = 48.dp)
                                                         .testTag("guide_copy_ai_prompt_button")
                                                 ) {
                                                     Icon(
@@ -679,15 +724,26 @@ fun UserGuideScreen(
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                     Spacer(modifier = Modifier.width(6.dp))
-                                                    Text("کپی پرامپت کامل")
+                                                    Text(
+                                                        text = "کپی پرامپت کامل",
+                                                        fontSize = 13.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                 }
                                                 OutlinedButton(
                                                     onClick = onOpenGamesHub,
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                                     modifier = Modifier
-                                                        .height(48.dp)
+                                                        .heightIn(min = 48.dp)
                                                         .testTag("guide_open_games_button")
                                                 ) {
-                                                    Text("مرکز بازی‌ها")
+                                                    Text(
+                                                        text = "مرکز بازی‌ها",
+                                                        fontSize = 13.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                 }
                                             }
                                         }
@@ -702,9 +758,11 @@ fun UserGuideScreen(
             item {
                 OutlinedButton(
                     onClick = onGoToNearbyPeers,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .widthIn(max = 600.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("guide_open_nearby_button")
                 ) {
                     Icon(
@@ -713,7 +771,11 @@ fun UserGuideScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("رفتن به بخش اتصال دستگاه‌های نزدیک")
+                    Text(
+                        text = "رفتن به بخش اتصال دستگاه‌های نزدیک",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

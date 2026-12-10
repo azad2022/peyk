@@ -1,0 +1,143 @@
+package com.example
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntSize
+import com.example.ui.spotlight.SpotlightArrowSide
+import com.example.ui.spotlight.SpotlightStep
+import com.example.ui.spotlight.SpotlightTargetInfo
+import com.example.ui.spotlight.SpotlightTourState
+import com.example.ui.spotlight.computeTooltipPlacement
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalFoundationApi::class)
+class SpotlightTourTest {
+
+    @Test
+    fun `computeTooltipPlacement places tooltip below top target and points arrow up`() {
+        val result = computeTooltipPlacement(
+            cutoutRect = Rect(40f, 80f, 160f, 160f),
+            tooltipSize = IntSize(500, 220),
+            viewportSize = IntSize(1080, 2200),
+            safeLeft = 0,
+            safeTop = 48,
+            safeRight = 0,
+            safeBottom = 48,
+            gapPx = 20f,
+            edgeMarginPx = 24f,
+            arrowInsetPx = 32f
+        )
+
+        assertEquals(SpotlightArrowSide.TOP, result.arrowSide)
+        assertTrue(result.cardOffset.y >= 180)
+        assertTrue(result.cardOffset.x >= 24)
+    }
+
+    @Test
+    fun `computeTooltipPlacement places tooltip above bottom target and points arrow down`() {
+        val result = computeTooltipPlacement(
+            cutoutRect = Rect(420f, 1940f, 660f, 2080f),
+            tooltipSize = IntSize(500, 240),
+            viewportSize = IntSize(1080, 2200),
+            safeLeft = 0,
+            safeTop = 48,
+            safeRight = 0,
+            safeBottom = 48,
+            gapPx = 20f,
+            edgeMarginPx = 24f,
+            arrowInsetPx = 32f
+        )
+
+        assertEquals(SpotlightArrowSide.BOTTOM, result.arrowSide)
+        assertTrue(result.cardOffset.y + 240 <= 1940)
+    }
+
+    @Test
+    fun `computeTooltipPlacement picks horizontal side when vertical space is constrained`() {
+        val result = computeTooltipPlacement(
+            cutoutRect = Rect(40f, 120f, 240f, 380f),
+            tooltipSize = IntSize(420, 240),
+            viewportSize = IntSize(1080, 460),
+            safeLeft = 0,
+            safeTop = 10,
+            safeRight = 0,
+            safeBottom = 10,
+            gapPx = 20f,
+            edgeMarginPx = 20f,
+            arrowInsetPx = 32f
+        )
+
+        assertEquals(SpotlightArrowSide.LEFT, result.arrowSide)
+        assertTrue(result.cardOffset.x >= 260)
+    }
+
+    @Test
+    fun `SpotlightTourState auto-skips unmounted targets and tracks step state cleanly`() = runTest {
+        var persistedCount = 0
+        val steps = listOf(
+            SpotlightStep(id = "s1", targetId = "t1", title = "Step 1", description = "Desc 1"),
+            SpotlightStep(id = "s2", targetId = "t2_missing", title = "Step 2", description = "Desc 2"),
+            SpotlightStep(id = "s3", targetId = "t3", title = "Step 3", description = "Desc 3")
+        )
+        val state = SpotlightTourState(steps = steps) { persistedCount++ }
+        state.viewportSize = IntSize(1080, 2200)
+        state.isRootLaidOut = true
+        state.registerTarget(SpotlightTargetInfo("t1", Rect(10f, 10f, 100f, 100f)))
+        state.registerTarget(SpotlightTargetInfo("t3", Rect(10f, 500f, 100f, 600f)))
+
+        assertTrue(state.startIfReady())
+        assertTrue(state.isActive)
+        assertEquals("s1", state.currentStep?.id)
+        assertEquals(1, state.currentDisplayStepNumber)
+        assertEquals(2, state.totalDisplaySteps)
+        assertFalse(state.canGoPrevious)
+        assertFalse(state.isLastStep)
+
+        // Advancing from s1 must skip unmounted s2 and land directly on s3
+        state.next()
+        assertEquals("s3", state.currentStep?.id)
+        assertEquals(2, state.currentDisplayStepNumber)
+        assertEquals(2, state.totalDisplaySteps)
+        assertTrue(state.canGoPrevious)
+        assertTrue(state.isLastStep)
+
+        // Going back from s3 must skip s2 back to s1
+        state.previous()
+        assertEquals("s1", state.currentStep?.id)
+
+        state.next()
+        state.finish()
+        assertFalse(state.isActive)
+        assertEquals(1, persistedCount)
+    }
+
+    @Test
+    fun `evaluateRocketArcPoint lifts in 3D Z-depth mid-flight and strikes exact target on impact`() {
+        val start = androidx.compose.ui.geometry.Offset(880f, 180f)
+        val target = androidx.compose.ui.geometry.Offset(140f, 180f)
+
+        val midFlight = com.example.ui.spotlight.evaluateRocketArcPoint(
+            start2D = start,
+            target2D = target,
+            viewportWidth = 1080f,
+            viewportHeight = 2200f,
+            flightU = 0.5f
+        )
+        assertTrue(midFlight.z > 220f)
+
+        val impact = com.example.ui.spotlight.evaluateRocketArcPoint(
+            start2D = start,
+            target2D = target,
+            viewportWidth = 1080f,
+            viewportHeight = 2200f,
+            flightU = 1.0f
+        )
+        assertEquals(target.x, impact.x, 0.01f)
+        assertEquals(target.y, impact.y, 0.01f)
+        assertEquals(0f, impact.z, 0.01f)
+    }
+}

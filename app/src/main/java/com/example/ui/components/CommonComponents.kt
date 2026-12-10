@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,12 +24,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Call
@@ -74,11 +78,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -86,6 +94,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.R
 import com.example.data.local.ChatType
 import com.example.data.local.MessageStatus
 import com.example.data.local.PeerChatEntity
@@ -110,17 +120,25 @@ fun PeerAvatar(
     colorIndex: Int,
     avatarPath: String? = null,
     isSavedMessages: Boolean = false,
+    useAppIconFallback: Boolean = false,
     isOnline: Boolean = false,
     size: Dp = 50.dp,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalChatPalette.current
+    val context = LocalContext.current
     val baseColor = if (isSavedMessages) {
         palette.accent
     } else {
         AvatarPalette[colorIndex.mod(AvatarPalette.size)]
     }
-    val hasValidAvatar = !isSavedMessages && !avatarPath.isNullOrBlank() && File(avatarPath).exists()
+    val avatarFile = remember(isSavedMessages, avatarPath) {
+        if (!isSavedMessages && !avatarPath.isNullOrBlank()) {
+            File(avatarPath).takeIf { it.exists() }
+        } else {
+            null
+        }
+    }
     Box(modifier = modifier.size(size)) {
         Box(
             modifier = Modifier
@@ -140,12 +158,30 @@ fun PeerAvatar(
                     tint = Color.White,
                     modifier = Modifier.size(size * 0.48f)
                 )
-            } else if (hasValidAvatar && avatarPath != null) {
+            } else if (avatarFile != null) {
+                val imageModel = remember(avatarFile.absolutePath) {
+                    ImageRequest.Builder(context)
+                        .data(avatarFile)
+                        .crossfade(true)
+                        .build()
+                }
                 AsyncImage(
-                    model = File(avatarPath),
+                    model = imageModel,
                     contentDescription = name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
+                )
+            } else if (useAppIconFallback) {
+                Image(
+                    painter = painterResource(id = R.drawable.peyk_icon_foreground),
+                    contentDescription = "آیکن رسمی پیام‌رسان پیک",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.24f
+                            scaleY = 1.24f
+                        }
                 )
             } else {
                 val initials = name.trim()
@@ -323,6 +359,7 @@ fun AttachmentBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 28.dp)
         ) {
@@ -402,12 +439,15 @@ fun CreatePollDialog(
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
             ) {
                 OutlinedTextField(
                     value = question,
                     onValueChange = { question = it },
                     label = { Text("پرسش نظرسنجی") },
+                    maxLines = 3,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("poll_question_input")
@@ -431,7 +471,14 @@ fun CreatePollDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("امکان انتخاب چند گزینه", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = "امکان انتخاب چند گزینه",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = allowMultiple,
                         onCheckedChange = { allowMultiple = it }
@@ -471,6 +518,7 @@ fun ForwardTargetSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp)
         ) {
@@ -491,8 +539,21 @@ fun ForwardTargetSheet(
                     }
                 }
             }
+            if (postableChats.isEmpty()) {
+                Text(
+                    text = "چت یا گروه قابل ارسالی یافت نشد",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp)
+                )
+            } else {
             LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 items(postableChats, key = { it.peerId }) { target ->
@@ -558,6 +619,7 @@ fun ForwardTargetSheet(
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 }
+            }
             }
         }
     }

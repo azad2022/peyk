@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.local.PeerChatEntity
@@ -134,7 +136,9 @@ fun CreateRoomScreen(
                 title = {
                     Text(
                         text = if (isChannel) "کانال جدید" else "گروه جدید",
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 actions = {
@@ -154,6 +158,7 @@ fun CreateRoomScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -255,6 +260,7 @@ fun CreateRoomScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            Spacer(modifier = Modifier.width(12.dp))
                             Switch(checked = isPublic, onCheckedChange = { isPublic = it })
                         }
 
@@ -272,6 +278,7 @@ fun CreateRoomScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Switch(checked = signMessages, onCheckedChange = { signMessages = it })
                             }
                         } else {
@@ -288,6 +295,7 @@ fun CreateRoomScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Switch(
                                     checked = onlyAdminsCanPost,
                                     onCheckedChange = { onlyAdminsCanPost = it }
@@ -359,6 +367,8 @@ fun CreateRoomScreen(
                         Text(
                             text = peer.displayName,
                             style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
                         Checkbox(

@@ -213,9 +213,9 @@ class ChatRepository(
             senderName = ownerDisplayName,
             type = MessageType.CALL_EVENT,
             content = if (chatType == ChatType.CHANNEL) {
-                "📢 کانال «${chat.displayName}» ایجاد شد"
+                "کانال «${chat.displayName}» ایجاد شد"
             } else {
-                "👥 گروه «${chat.displayName}» با $totalMembers عضو ساخته شد"
+                "گروه «${chat.displayName}» با $totalMembers عضو ساخته شد"
             },
             status = MessageStatus.READ,
             timestamp = now

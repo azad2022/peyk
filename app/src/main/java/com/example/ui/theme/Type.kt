@@ -8,67 +8,124 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-val VazirmatnFontFamily = FontFamily(
-    Font(R.font.vazirmatn, FontWeight.Light),
-    Font(R.font.vazirmatn, FontWeight.Normal),
-    Font(R.font.vazirmatn, FontWeight.Medium),
-    Font(R.font.vazirmatn, FontWeight.SemiBold),
-    Font(R.font.vazirmatn, FontWeight.Bold)
+val YekanBakhDisplayFontFamily = FontFamily(
+    Font(R.font.yekanbakhfanum_extrablack, FontWeight.Bold),
+    Font(R.font.yekanbakhfanum_extrablack, FontWeight.ExtraBold),
+    Font(R.font.yekanbakhfanum_extrablack, FontWeight.Black)
+)
+
+val IranYekanXFontFamily = FontFamily(
+    Font(R.font.iranyekanxfanum_medium, FontWeight.Thin),
+    Font(R.font.iranyekanxfanum_medium, FontWeight.ExtraLight),
+    Font(R.font.iranyekanxfanum_medium, FontWeight.Light),
+    Font(R.font.iranyekanxfanum_medium, FontWeight.Normal),
+    Font(R.font.iranyekanxfanum_medium, FontWeight.Medium),
+    Font(R.font.iranyekanxfanum_bold, FontWeight.SemiBold),
+    Font(R.font.iranyekanxfanum_bold, FontWeight.Bold),
+    Font(R.font.yekanbakhfanum_extrablack, FontWeight.ExtraBold),
+    Font(R.font.yekanbakhfanum_extrablack, FontWeight.Black)
+)
+
+val SfProDisplayFontFamily = FontFamily(
+    Font(R.font.sfprodisplay_bold, FontWeight.Medium),
+    Font(R.font.sfprodisplay_bold, FontWeight.SemiBold),
+    Font(R.font.sfprodisplay_bold, FontWeight.Bold)
+)
+
+val RobotoNumericFontFamily = FontFamily(
+    Font(R.font.roboto_medium, FontWeight.Normal),
+    Font(R.font.roboto_medium, FontWeight.Medium)
 )
 
 val Typography = Typography(
     displayLarge = TextStyle(
-        fontFamily = VazirmatnFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 40.sp
+        fontFamily = YekanBakhDisplayFontFamily,
+        fontWeight = FontWeight.Black,
+        fontSize = 34.sp,
+        lineHeight = 44.sp
+    ),
+    displayMedium = TextStyle(
+        fontFamily = YekanBakhDisplayFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 28.sp,
+        lineHeight = 36.sp
+    ),
+    displaySmall = TextStyle(
+        fontFamily = YekanBakhDisplayFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 24.sp,
+        lineHeight = 32.sp
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = YekanBakhDisplayFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 24.sp,
+        lineHeight = 32.sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = VazirmatnFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp,
+        fontFamily = YekanBakhDisplayFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 21.sp,
         lineHeight = 28.sp
     ),
-    titleLarge = TextStyle(
-        fontFamily = VazirmatnFontFamily,
-        fontWeight = FontWeight.SemiBold,
+    headlineSmall = TextStyle(
+        fontFamily = IranYekanXFontFamily,
+        fontWeight = FontWeight.Bold,
         fontSize = 19.sp,
-        lineHeight = 25.sp
+        lineHeight = 26.sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = IranYekanXFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 19.sp,
+        lineHeight = 26.sp
     ),
     titleMedium = TextStyle(
-        fontFamily = VazirmatnFontFamily,
-        fontWeight = FontWeight.Medium,
+        fontFamily = IranYekanXFontFamily,
+        fontWeight = FontWeight.Bold,
         fontSize = 16.sp,
-        lineHeight = 22.sp
+        lineHeight = 23.sp
     ),
-    bodyLarge = TextStyle(
-        fontFamily = VazirmatnFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = VazirmatnFontFamily,
-        fontWeight = FontWeight.Normal,
+    titleSmall = TextStyle(
+        fontFamily = IranYekanXFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp
     ),
+    bodyLarge = TextStyle(
+        fontFamily = IranYekanXFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 23.sp
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = IranYekanXFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 21.sp
+    ),
     bodySmall = TextStyle(
-        fontFamily = VazirmatnFontFamily,
+        fontFamily = IranYekanXFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 16.sp
+        lineHeight = 18.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = IranYekanXFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = VazirmatnFontFamily,
+        fontFamily = IranYekanXFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
-        lineHeight = 16.sp
+        lineHeight = 17.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = VazirmatnFontFamily,
+        fontFamily = IranYekanXFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        lineHeight = 14.sp
+        lineHeight = 15.sp
     )
 )

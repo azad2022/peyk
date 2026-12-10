@@ -39,7 +39,9 @@ data class HomeUiState(
     val settings: UserSettings = UserSettings(),
     val searchQuery: String = "",
     val selectedTab: Int = 0,
-    val folderFilter: ChatFolderFilter = ChatFolderFilter.ALL
+    val folderFilter: ChatFolderFilter = ChatFolderFilter.ALL,
+    val feedbackMessage: String? = null,
+    val spotlightRestartTrigger: Long = 0L
 )
 
 class HomeViewModel(private val container: AppContainer) : ViewModel() {
@@ -47,6 +49,26 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private val searchQuery = MutableStateFlow("")
     private val selectedTab = MutableStateFlow(0)
     private val folderFilter = MutableStateFlow(ChatFolderFilter.ALL)
+    private val feedbackMessage = MutableStateFlow<String?>(null)
+    private val spotlightRestartTrigger = MutableStateFlow(0L)
+
+    private val uiControlsFlow = combine(
+        searchQuery,
+        selectedTab,
+        folderFilter,
+        feedbackMessage,
+        spotlightRestartTrigger
+    ) { query, tab, folder, feedback, tourTrigger ->
+        ControlTuple(query, tab, folder, feedback, tourTrigger)
+    }
+
+    private data class ControlTuple(
+        val query: String,
+        val tab: Int,
+        val folder: ChatFolderFilter,
+        val feedback: String?,
+        val tourTrigger: Long
+    )
 
     val uiState: StateFlow<HomeUiState> = combine(
         container.chatRepository.allChats,
@@ -54,9 +76,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         container.wifiDirectManager.state,
         container.transportEngine.connection,
         container.prefsRepository.settingsFlow,
-        searchQuery,
-        selectedTab,
-        folderFilter,
+        uiControlsFlow,
         container.wifiDirectManager.scanReadiness
     ) { values ->
         @Suppress("UNCHECKED_CAST")
@@ -66,10 +86,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val wifi = values[2] as WifiDirectState
         val conn = values[3] as ActivePeerConnection
         val settings = values[4] as UserSettings
-        val query = values[5] as String
-        val tab = values[6] as Int
-        val folder = values[7] as ChatFolderFilter
-        val readiness = values[8] as ScanReadinessState
+        val controls = values[5] as ControlTuple
+        val query = controls.query
+        val tab = controls.tab
+        val folder = controls.folder
+        val feedback = controls.feedback
+        val tourTrigger = controls.tourTrigger
+        val readiness = values[6] as ScanReadinessState
 
         val folderFiltered = when (folder) {
             ChatFolderFilter.ALL -> allChats
@@ -97,13 +120,23 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             settings = settings,
             searchQuery = query,
             selectedTab = tab,
-            folderFilter = folder
+            folderFilter = folder,
+            feedbackMessage = feedback,
+            spotlightRestartTrigger = tourTrigger
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = HomeUiState()
     )
+
+    fun showFeedback(message: String) {
+        feedbackMessage.value = message
+    }
+
+    fun clearFeedback() {
+        feedbackMessage.value = null
+    }
 
     fun onSearchQueryChange(query: String) {
         searchQuery.value = query
@@ -147,15 +180,26 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     fun updateProfileAvatar(uri: Uri) {
         viewModelScope.launch {
-            container.prefsRepository.saveProfileAvatarFromUri(uri)
-            container.transportEngine.broadcastProfileUpdate()
+            val savedPath = container.prefsRepository.saveProfileAvatarFromUri(uri)
+            if (savedPath != null) {
+                container.transportEngine.broadcastProfileUpdate()
+                feedbackMessage.value = "تصویر پروفایل با موفقیت ذخیره شد"
+            } else {
+                feedbackMessage.value = "امکان خواندن تصویر انتخاب‌شده وجود نداشت؛ لطفاً فایل دیگری امتحان کنید"
+            }
         }
     }
 
     fun updateProfileAvatarFromFile(file: File) {
         viewModelScope.launch {
-            container.prefsRepository.saveProfileAvatarFromFile(file)
-            container.transportEngine.broadcastProfileUpdate()
+            val savedPath = container.prefsRepository.saveProfileAvatarFromFile(file)
+            runCatching { file.delete() }
+            if (savedPath != null) {
+                container.transportEngine.broadcastProfileUpdate()
+                feedbackMessage.value = "تصویر پروفایل از دوربین ذخیره شد"
+            } else {
+                feedbackMessage.value = "خطا در ذخیره تصویر دوربین"
+            }
         }
     }
 
@@ -163,6 +207,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             container.prefsRepository.clearProfileAvatar()
             container.transportEngine.broadcastProfileUpdate()
+            feedbackMessage.value = "تصویر پروفایل به آیکن رسمی پیک بازگردانده شد"
         }
     }
 
@@ -181,6 +226,20 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     fun clearCallLogs() {
         viewModelScope.launch { container.chatRepository.clearCallLogs() }
+    }
+
+    fun completeSpotlightTour() {
+        viewModelScope.launch {
+            container.prefsRepository.setSpotlightTourCompleted(true)
+        }
+    }
+
+    fun restartSpotlightTour() {
+        viewModelScope.launch {
+            container.prefsRepository.setSpotlightTourCompleted(false)
+            selectedTab.value = 0
+            spotlightRestartTrigger.value += 1L
+        }
     }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

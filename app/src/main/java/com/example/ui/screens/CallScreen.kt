@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -65,6 +66,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -131,6 +133,15 @@ fun CallScreen(
             kotlinx.coroutines.delay(900)
             onNavigateBack()
         }
+    }
+
+    BackHandler {
+        if (uiState.stage == CallStage.RINGING_INCOMING) {
+            viewModel.rejectIncomingCall()
+        } else {
+            viewModel.endCall()
+        }
+        onNavigateBack()
     }
 
     Box(
@@ -200,7 +211,10 @@ fun CallScreen(
                     text = uiState.peerName,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 24.dp)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 val sub = if (uiState.stage == CallStage.CONNECTED) {
@@ -211,7 +225,10 @@ fun CallScreen(
                 Text(
                     text = sub,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White.copy(alpha = 0.85f)
+                    color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 24.dp)
                 )
                 if (uiState.isRemoteMuted) {
                     Spacer(modifier = Modifier.height(8.dp))
@@ -229,18 +246,21 @@ fun CallScreen(
                 }
             }
         } else {
+            val pipEndPadding = if (uiState.isCameraOn && hasCameraPerm) 136.dp else 20.dp
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(top = 18.dp),
+                    .padding(top = 18.dp, start = 20.dp, end = pipEndPadding),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
                     text = uiState.peerName,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = if (uiState.stage == CallStage.CONNECTED) {
@@ -249,7 +269,9 @@ fun CallScreen(
                         uiState.statusText
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.85f)
+                    color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -381,7 +403,9 @@ private fun CallCircleControl(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.85f)
+            color = Color.White.copy(alpha = 0.85f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

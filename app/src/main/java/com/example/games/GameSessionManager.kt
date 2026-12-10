@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 data class GamePlayerInfo(
     val peerId: String,
@@ -99,7 +100,7 @@ class GameSessionManager(
     private val _bridgeEvents = MutableSharedFlow<GameBridgeEvent>(extraBufferCapacity = 64)
     val bridgeEvents: SharedFlow<GameBridgeEvent> = _bridgeEvents.asSharedFlow()
 
-    private var outgoingActionSeq = 0
+    private val outgoingActionSeq = AtomicInteger(0)
 
     init {
         transportEngine.onReceiveGamePackage = { sessionId, gameId, archiveFile ->
@@ -158,7 +159,7 @@ class GameSessionManager(
         val p2Id = if (isBotMode) "bot_ai" else "local_p2"
         val p2Name = if (isBotMode) "ربات هوشمند پیک" else "بازیکن ۲"
         val resolvedGame = installedGame ?: if (!isBuiltIn) packageManager.getGame(gameId) else null
-        outgoingActionSeq = 0
+        outgoingActionSeq.set(0)
         val session = ActiveGameSession(
             sessionId = "local_${UUID.randomUUID().toString().take(8)}",
             gameId = gameId,
@@ -199,7 +200,7 @@ class GameSessionManager(
         val myId = transportEngine.localDeviceId
         val sessionId = "game_${UUID.randomUUID().toString().take(10)}"
         val resolvedGame = installedGame ?: if (!isBuiltIn) packageManager.getGame(gameId) else null
-        outgoingActionSeq = 0
+        outgoingActionSeq.set(0)
         val session = ActiveGameSession(
             sessionId = sessionId,
             gameId = gameId,
@@ -257,7 +258,7 @@ class GameSessionManager(
         _incomingInvite.value = null
         val settings = prefsRepository.settingsFlow.first()
         val myId = transportEngine.localDeviceId
-        outgoingActionSeq = 0
+        outgoingActionSeq.set(0)
 
         val installed = if (!invite.isBuiltIn) packageManager.getGame(invite.gameId) else null
         val hasValidPackage = invite.isBuiltIn || (
@@ -342,8 +343,7 @@ class GameSessionManager(
 
     fun sendAction(payloadJson: String) {
         val session = _activeSession.value ?: return
-        outgoingActionSeq += 1
-        val seq = outgoingActionSeq
+        val seq = outgoingActionSeq.incrementAndGet()
         if (session.isLocalOnly || session.isHost) {
             scope.launch {
                 _bridgeEvents.emit(

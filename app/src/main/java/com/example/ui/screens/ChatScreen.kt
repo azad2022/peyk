@@ -12,8 +12,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -42,7 +45,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -57,9 +59,11 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +74,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
@@ -85,8 +90,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -94,8 +101,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.R
@@ -146,14 +155,19 @@ fun ChatScreen(
     var showAttachSheet by remember { mutableStateOf(false) }
     var showPollDialog by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showClearHistoryDialog by remember { mutableStateOf(false) }
     var actionTargetMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var forwardTargetMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var pendingVideoFile by remember { mutableStateOf<File?>(null) }
     var pendingCaptureIsVideo by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = showEmojiPanel) {
-        showEmojiPanel = false
+    BackHandler(enabled = showEmojiPanel || uiState.isSearchActive) {
+        if (uiState.isSearchActive) {
+            viewModel.toggleSearch(false)
+        } else {
+            showEmojiPanel = false
+        }
     }
 
     LaunchedEffect(uiState.editingMessage?.id) {
@@ -329,35 +343,41 @@ fun ChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable(enabled = !uiState.isSavedMessages) { onOpenChatInfo() }
-                                .padding(vertical = 2.dp)
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
                                 .testTag("chat_header_info_button")
                         ) {
-                            PeerAvatar(
-                                name = uiState.chat?.displayName ?: "پیک",
-                                colorIndex = uiState.chat?.avatarColorIndex ?: 0,
-                                avatarPath = uiState.chat?.avatarPath,
-                                isSavedMessages = uiState.isSavedMessages,
-                                isOnline = uiState.isPeerOnline && !uiState.isGroupOrChannel,
-                                size = 40.dp
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .border(1.2.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                                    .padding(1.5.dp)
+                            ) {
+                                PeerAvatar(
+                                    name = uiState.chat?.displayName ?: "پیک",
+                                    colorIndex = uiState.chat?.avatarColorIndex ?: 0,
+                                    avatarPath = uiState.chat?.avatarPath,
+                                    isSavedMessages = uiState.isSavedMessages,
+                                    isOnline = uiState.isPeerOnline && !uiState.isGroupOrChannel,
+                                    size = 40.dp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (uiState.isGroup) {
                                         Icon(
                                             Icons.Filled.Groups,
                                             contentDescription = null,
-                                            tint = palette.topBarContent,
-                                            modifier = Modifier.padding(end = 4.dp).size(17.dp)
+                                            tint = palette.topBarContent.copy(alpha = 0.9f),
+                                            modifier = Modifier.padding(end = 5.dp).size(16.dp)
                                         )
                                     } else if (uiState.isChannel) {
                                         Icon(
                                             Icons.Filled.Campaign,
                                             contentDescription = null,
-                                            tint = palette.topBarContent,
-                                            modifier = Modifier.padding(end = 4.dp).size(17.dp)
+                                            tint = palette.topBarContent.copy(alpha = 0.9f),
+                                            modifier = Modifier.padding(end = 5.dp).size(16.dp)
                                         )
                                     }
                                     Text(
@@ -379,16 +399,28 @@ fun ChatScreen(
                                     uiState.isPeerOnline -> "آنلاین • Wi-Fi Direct"
                                     else -> "آماده اتصال Wi-Fi Direct"
                                 }
-                                Text(
-                                    text = subtitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (uiState.isPeerOnline && !uiState.isSavedMessages) {
-                                        Color(0xFFC8F7C5)
-                                    } else {
-                                        palette.topBarContent.copy(alpha = 0.85f)
-                                    },
-                                    maxLines = 1
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (uiState.isPeerOnline && !uiState.isSavedMessages && !uiState.isGroupOrChannel) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(OnlineGreen)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                    }
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (uiState.isPeerOnline && !uiState.isSavedMessages) {
+                                            Color(0xFFC8F7C5)
+                                        } else {
+                                            palette.topBarContent.copy(alpha = 0.82f)
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -437,9 +469,9 @@ fun ChatScreen(
                                         text = {
                                             Text(
                                                 when {
-                                                    uiState.isChannel -> "مدیریت و اطلاعات کانال"
-                                                    uiState.isGroup -> "اطلاعات و اعضای گروه"
-                                                    else -> "اطلاعات مخاطب و فایل‌ها"
+                                                    uiState.isChannel -> "مدیریت و تنظیمات کانال"
+                                                    uiState.isGroup -> "تنظیمات و اعضای گروه"
+                                                    else -> "تنظیمات و فایل‌های مخاطب"
                                                 }
                                             )
                                         },
@@ -447,6 +479,35 @@ fun ChatScreen(
                                             showOverflowMenu = false
                                             onOpenChatInfo()
                                         }
+                                    )
+                                }
+                                if (uiState.isGroupOrChannel) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (uiState.isSilentMode) {
+                                                    "ارسال پیام بی‌صدا: فعال"
+                                                } else {
+                                                    "ارسال پیام بی‌صدا: غیرفعال"
+                                                }
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (uiState.isSilentMode) {
+                                                    Icons.Filled.NotificationsOff
+                                                } else {
+                                                    Icons.Outlined.Notifications
+                                                },
+                                                contentDescription = null,
+                                                tint = if (uiState.isSilentMode) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            viewModel.toggleSilentMode()
+                                        },
+                                        modifier = Modifier.testTag("menu_silent_mode_item")
                                     )
                                 }
                                 DropdownMenuItem(
@@ -475,7 +536,7 @@ fun ChatScreen(
                                     text = { Text("پاک کردن تاریخچه چت") },
                                     onClick = {
                                         showOverflowMenu = false
-                                        viewModel.clearHistory()
+                                        showClearHistoryDialog = true
                                     }
                                 )
                             }
@@ -572,6 +633,30 @@ fun ChatScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 10.dp)
                 ) {
+                    if (uiState.isSearchActive && uiState.searchQuery.isNotBlank() && uiState.messages.isEmpty()) {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    color = palette.datePillContainer,
+                                    contentColor = palette.datePillContent,
+                                    shape = RoundedCornerShape(16.dp)
+                                ) {
+                                    Text(
+                                        text = "پیامی با عبارت «${uiState.searchQuery}» یافت نشد",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     itemsIndexed(uiState.messages, key = { _, item -> item.id }) { index, msg ->
                         val showDateHeader = index == 0 ||
                             formatDateHeader(uiState.messages[index - 1].timestamp) != formatDateHeader(msg.timestamp)
@@ -727,7 +812,48 @@ fun ChatScreen(
                         Text(
                             text = "حالت آهسته فعال است • ${uiState.slowModeRemainingSec} ثانیه تا ارسال پیام بعدی",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = uiState.isGroupOrChannel && uiState.isSilentMode && uiState.canCurrentUserPost) {
+                Surface(
+                    color = palette.accent.copy(alpha = 0.14f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.toggleSilentMode() }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.NotificationsOff,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "حالت ارسال بی‌صدا فعال است (بدون اعلان برای اعضا)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.accent,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        Text(
+                            text = "لغو",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.accent,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -735,276 +861,280 @@ fun ChatScreen(
 
             Surface(
                 color = palette.inputBarContainer,
-                tonalElevation = 4.dp,
-                shadowElevation = 6.dp,
+                tonalElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (!showEmojiPanel) Modifier.navigationBarsPadding() else Modifier)
             ) {
-                if (uiState.isGroupOrChannel && !uiState.canCurrentUserPost) {
-                    val isMuted = uiState.chat?.isMuted == true
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { viewModel.toggleRoomMuted() }
-                            .padding(vertical = 15.dp)
-                            .testTag("room_mute_toggle_bar"),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (isMuted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff,
-                            contentDescription = null,
-                            tint = palette.accent
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = when {
-                                isMuted -> "باصدا کردن اعلان‌ها"
-                                uiState.isChannel -> "بی‌صدا کردن کانال"
-                                else -> "ارسال پیام فقط برای مدیران یا عضو بی‌صدا شده است"
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.accent
-                        )
-                    }
-                } else if (uiState.voiceRecorderState.isRecording) {
-                    val infinite = rememberInfiniteTransition(label = "recDot")
-                    val dotScale by infinite.animateFloat(
-                        initialValue = 0.75f,
-                        targetValue = 1.25f,
-                        animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse),
-                        label = "dotScale"
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        thickness = 0.6.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                     )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = { viewModel.cancelVoiceRecording() },
+                    if (uiState.isGroupOrChannel && !uiState.canCurrentUserPost) {
+                        val isMuted = uiState.chat?.isMuted == true
+                        Row(
                             modifier = Modifier
-                                .size(48.dp)
-                                .testTag("cancel_voice_button")
+                                .fillMaxWidth()
+                                .clickable { viewModel.toggleRoomMuted() }
+                                .padding(horizontal = 16.dp, vertical = 15.dp)
+                                .testTag("room_mute_toggle_bar"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Delete,
-                                contentDescription = "لغو ضبط صدا",
-                                tint = CallRejectRed
+                                imageVector = if (isMuted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff,
+                                contentDescription = null,
+                                tint = palette.accent
                             )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .scale(dotScale)
-                                .clip(CircleShape)
-                                .background(CallRejectRed)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = ChatRepository.formatDuration(uiState.voiceRecorderState.elapsedSeconds),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        VoiceWaveformView(
-                            amplitudes = uiState.voiceRecorderState.liveAmplitudes,
-                            progress = 1f,
-                            activeColor = palette.accent,
-                            inactiveColor = palette.accent.copy(alpha = 0.3f),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(28.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(palette.accent)
-                                .clickable {
-                                    val saved = viewModel.stopAndSendVoiceRecording()
-                                    if (!saved) {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("زمان ضبط صدا خیلی کوتاه بود")
-                                        }
-                                    }
-                                }
-                                .testTag("send_voice_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "ارسال پیام صوتی",
-                                tint = Color.White
-                            )
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        IconButton(
-                            onClick = { showEmojiPanel = !showEmojiPanel },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("emoji_toggle_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.EmojiEmotions,
-                                contentDescription = "ایموجی",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(vertical = 8.dp)
-                        ) {
-                            if (composeText.isEmpty()) {
-                                Text(
-                                    text = "پیام بنویسید...",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                )
-                            }
-                            BasicTextField(
-                                value = composeText,
-                                onValueChange = {
-                                    composeText = it
-                                    viewModel.onComposeTextChanged(it)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when {
+                                    isMuted -> "باصدا کردن اعلان‌ها"
+                                    uiState.isChannel -> "بی‌صدا کردن کانال"
+                                    else -> "ارسال پیام فقط برای مدیران یا عضو بی‌صدا شده است"
                                 },
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                    color = MaterialTheme.colorScheme.onSurface
-                                ),
-                                cursorBrush = SolidColor(palette.accent),
-                                maxLines = 5,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("chat_message_input")
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-
-                        if (uiState.isGroupOrChannel) {
+                    } else if (uiState.voiceRecorderState.isRecording) {
+                        val infinite = rememberInfiniteTransition(label = "recDot")
+                        val dotScale by infinite.animateFloat(
+                            initialValue = 0.75f,
+                            targetValue = 1.25f,
+                            animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse),
+                            label = "dotScale"
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             IconButton(
-                                onClick = { viewModel.toggleSilentMode() },
+                                onClick = { viewModel.cancelVoiceRecording() },
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .testTag("silent_mode_button")
+                                    .testTag("cancel_voice_button")
                             ) {
                                 Icon(
-                                    imageVector = if (uiState.isSilentMode) Icons.Filled.NotificationsOff else Icons.Outlined.Notifications,
-                                    contentDescription = if (uiState.isSilentMode) "ارسال بی‌صدا فعال است" else "ارسال بی‌صدا",
-                                    tint = if (uiState.isSilentMode) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = "لغو ضبط صدا",
+                                    tint = CallRejectRed
                                 )
                             }
-                        }
-
-                        IconButton(
-                            onClick = {
-                                if (uiState.slowModeRemainingSec > 0) {
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("حالت آهسته: ${uiState.slowModeRemainingSec} ثانیه صبر کنید")
-                                    }
-                                } else {
-                                    showAttachSheet = true
-                                }
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("attach_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.AttachFile,
-                                contentDescription = "پیوست فایل",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        if (composeText.isBlank()) {
-                            IconButton(
-                                onClick = {
-                                    if (uiState.slowModeRemainingSec > 0) {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("حالت آهسته: ${uiState.slowModeRemainingSec} ثانیه صبر کنید")
-                                        }
-                                    } else {
-                                        launchCameraCapture(isVideo = false)
-                                    }
-                                },
+                            Box(
                                 modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("quick_camera_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CameraAlt,
-                                    contentDescription = "دوربین",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(2.dp))
+                                    .size(12.dp)
+                                    .scale(dotScale)
+                                    .clip(CircleShape)
+                                    .background(CallRejectRed)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = ChatRepository.formatDuration(uiState.voiceRecorderState.elapsedSeconds),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            VoiceWaveformView(
+                                amplitudes = uiState.voiceRecorderState.liveAmplitudes,
+                                progress = 1f,
+                                activeColor = palette.accent,
+                                inactiveColor = palette.accent.copy(alpha = 0.3f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(28.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
+                                    .shadow(4.dp, CircleShape)
                                     .clip(CircleShape)
                                     .background(palette.accent)
                                     .clickable {
-                                        if (uiState.slowModeRemainingSec > 0) {
+                                        val saved = viewModel.stopAndSendVoiceRecording()
+                                        if (!saved) {
                                             scope.launch {
-                                                snackbarHostState.showSnackbar("حالت آهسته: ${uiState.slowModeRemainingSec} ثانیه صبر کنید")
-                                            }
-                                        } else {
-                                            val hasMic = ContextCompat.checkSelfPermission(
-                                                context,
-                                                Manifest.permission.RECORD_AUDIO
-                                            ) == PackageManager.PERMISSION_GRANTED
-                                            if (hasMic) {
-                                                viewModel.startVoiceRecording()
-                                            } else {
-                                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                snackbarHostState.showSnackbar("زمان ضبط صدا خیلی کوتاه بود")
                                             }
                                         }
                                     }
-                                    .testTag("mic_record_button"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Mic,
-                                    contentDescription = "ضبط پیام صوتی",
-                                    tint = Color.White
-                                )
-                            }
-                        } else {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(if (uiState.isPeerOnline || uiState.isSavedMessages) palette.accent else OnlineGreen)
-                                    .clickable {
-                                        if (uiState.slowModeRemainingSec > 0) {
-                                            scope.launch {
-                                                snackbarHostState.showSnackbar("حالت آهسته: ${uiState.slowModeRemainingSec} ثانیه صبر کنید")
-                                            }
-                                        } else {
-                                            viewModel.sendTextMessage(composeText)
-                                            composeText = ""
-                                        }
-                                    }
-                                    .testTag("send_message_button"),
+                                    .testTag("send_voice_button"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "ارسال پیام",
+                                    contentDescription = "ارسال پیام صوتی",
                                     tint = Color.White
                                 )
+                            }
+                        }
+                    } else {
+                        // Modern Spacious Capsule Message Composer (no inline camera or bell clutter)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(26.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(
+                                    alpha = if (palette.isDark) 0.56f else 0.50f
+                                ),
+                                border = BorderStroke(
+                                    0.8.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp),
+                                    verticalAlignment = Alignment.Bottom
+                                ) {
+                                    IconButton(
+                                        onClick = { showEmojiPanel = !showEmojiPanel },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("emoji_toggle_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.EmojiEmotions,
+                                            contentDescription = "ایموجی",
+                                            tint = if (showEmojiPanel) {
+                                                palette.accent
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .padding(vertical = 12.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (composeText.isEmpty()) {
+                                            Text(
+                                                text = "پیام بنویسید...",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = composeText,
+                                            onValueChange = {
+                                                composeText = it
+                                                viewModel.onComposeTextChanged(it)
+                                            },
+                                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            ),
+                                            cursorBrush = SolidColor(palette.accent),
+                                            maxLines = 5,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("chat_message_input")
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            if (uiState.slowModeRemainingSec > 0) {
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("حالت آهسته: ${uiState.slowModeRemainingSec} ثانیه صبر کنید")
+                                                }
+                                            } else {
+                                                showAttachSheet = true
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("attach_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.AttachFile,
+                                            contentDescription = "پیوست فایل، تصویر و دوربین",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.graphicsLayer { rotationZ = 35f }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (composeText.isBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .shadow(4.dp, CircleShape, ambientColor = palette.accent, spotColor = palette.accent)
+                                        .clip(CircleShape)
+                                        .background(palette.accent)
+                                        .clickable {
+                                            if (uiState.slowModeRemainingSec > 0) {
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("حالت آهسته: ${uiState.slowModeRemainingSec} ثانیه صبر کنید")
+                                                }
+                                            } else {
+                                                val hasMic = ContextCompat.checkSelfPermission(
+                                                    context,
+                                                    Manifest.permission.RECORD_AUDIO
+                                                ) == PackageManager.PERMISSION_GRANTED
+                                                if (hasMic) {
+                                                    viewModel.startVoiceRecording()
+                                                } else {
+                                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                }
+                                            }
+                                        }
+                                        .testTag("mic_record_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Mic,
+                                        contentDescription = "ضبط پیام صوتی",
+                                        tint = Color.White
+                                    )
+                                }
+                            } else {
+                                val sendBtnColor = if (uiState.isPeerOnline || uiState.isSavedMessages) palette.accent else OnlineGreen
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .shadow(4.dp, CircleShape, ambientColor = sendBtnColor, spotColor = sendBtnColor)
+                                        .clip(CircleShape)
+                                        .background(sendBtnColor)
+                                        .clickable {
+                                            if (uiState.slowModeRemainingSec > 0) {
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("حالت آهسته: ${uiState.slowModeRemainingSec} ثانیه صبر کنید")
+                                                }
+                                            } else {
+                                                viewModel.sendTextMessage(composeText)
+                                                composeText = ""
+                                            }
+                                        }
+                                        .testTag("send_message_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                        contentDescription = "ارسال پیام",
+                                        tint = Color.White
+                                    )
+                                }
                             }
                         }
                     }
@@ -1083,6 +1213,29 @@ fun ChatScreen(
             onEdit = { viewModel.setEditingMessage(target) },
             onShareFile = { viewModel.shareFile(target) },
             onDelete = { viewModel.deleteMessage(target) }
+        )
+    }
+
+    if (showClearHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryDialog = false },
+            title = { Text("پاک کردن تاریخچه چت") },
+            text = { Text("تمام پیام‌های این گفتگو از حافظه گوشی پاک خواهد شد. آیا ادامه می‌دهید؟") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.clearHistory()
+                        showClearHistoryDialog = false
+                    }
+                ) {
+                    Text("پاک کردن", color = CallRejectRed, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryDialog = false }) {
+                    Text("انصراف")
+                }
+            }
         )
     }
 }

@@ -7,14 +7,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -32,7 +36,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import java.io.File
@@ -46,6 +52,8 @@ fun MediaViewerScreen(
     onBack: () -> Unit,
     onShare: (String) -> Unit
 ) {
+    val mediaFile = remember(filePath) { File(filePath) }
+    val fileExists = mediaFile.exists()
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val transformableState = rememberTransformableState { zoomChange, panChange, _ ->
@@ -54,6 +62,7 @@ fun MediaViewerScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.statusBars,
         containerColor = Color.Black,
         topBar = {
             TopAppBar(
@@ -76,7 +85,10 @@ fun MediaViewerScreen(
                     )
                 },
                 actions = {
-                    IconButton(onClick = { onShare(filePath) }) {
+                    IconButton(
+                        onClick = { onShare(filePath) },
+                        enabled = fileExists
+                    ) {
                         Icon(Icons.Filled.Share, contentDescription = "اشتراک‌گذاری")
                     }
                 }
@@ -87,10 +99,19 @@ fun MediaViewerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .navigationBarsPadding(),
             contentAlignment = Alignment.Center
         ) {
-            if (isVideo) {
+            if (!fileExists) {
+                Text(
+                    text = "فایل رسانه در حافظه یافت نشد",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.8f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(24.dp)
+                )
+            } else if (isVideo) {
                 var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
                 DisposableEffect(filePath) {
                     onDispose {
@@ -103,7 +124,7 @@ fun MediaViewerScreen(
                             val controller = MediaController(ctx)
                             controller.setAnchorView(this)
                             setMediaController(controller)
-                            setVideoURI(Uri.fromFile(File(filePath)))
+                            setVideoURI(Uri.fromFile(mediaFile))
                             setOnPreparedListener { mp ->
                                 mp.isLooping = false
                                 start()
@@ -115,7 +136,7 @@ fun MediaViewerScreen(
                 )
             } else {
                 AsyncImage(
-                    model = File(filePath),
+                    model = mediaFile,
                     contentDescription = title,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier

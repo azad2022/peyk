@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,12 +32,15 @@ import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -72,6 +77,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -103,13 +109,14 @@ fun DateSeparatorPill(label: String) {
         Surface(
             color = palette.datePillContainer,
             contentColor = palette.datePillContent,
-            shape = RoundedCornerShape(14.dp)
+            shape = RoundedCornerShape(50),
+            border = BorderStroke(0.6.dp, Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.22f))
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
             )
         }
     }
@@ -141,30 +148,51 @@ fun TelegramMessageBubble(
     val haptics = LocalHapticFeedback.current
 
     if (message.type == MessageType.CALL_EVENT) {
+        val raw = message.content.trim()
+        val cleanText = raw
+            .removePrefix("👥 ")
+            .removePrefix("📢 ")
+            .removePrefix("👥")
+            .removePrefix("📢")
+            .trim()
+        val eventIcon = when {
+            raw.contains("کانال") || raw.contains("مشترک") || raw.contains("📢") -> Icons.Filled.Campaign
+            raw.contains("گروه") || raw.contains("عضو") || raw.contains("ساخته شد") ||
+                raw.contains("اضافه") || raw.contains("حذف") || raw.contains("ادمین") || raw.contains("👥") -> Icons.Filled.Groups
+            raw.contains("تصویری") -> Icons.Filled.Videocam
+            raw.contains("تماس") || raw.contains("پاسخ") || raw.contains("صوتی") || raw.contains("رد شد") -> Icons.Filled.Call
+            else -> Icons.Filled.Info
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 6.dp),
+                .padding(horizontal = 20.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             Surface(
                 color = palette.datePillContainer,
                 contentColor = palette.datePillContent,
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(0.6.dp, Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.24f))
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = if (message.content.contains("تصویری")) Icons.Filled.Videocam else Icons.Filled.Call,
+                        imageVector = eventIcon,
                         contentDescription = null,
+                        tint = palette.accent,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(7.dp))
                     Text(
-                        text = "${message.content} • ${formatTimeShort(message.timestamp)}",
-                        style = MaterialTheme.typography.labelSmall
+                        text = "$cleanText • ${formatTimeShort(message.timestamp)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -533,7 +561,9 @@ fun TelegramMessageBubble(
                                     Text(
                                         text = "${ChatRepository.formatFileSize(message.fileSizeBytes)} • ${ext.uppercase().ifBlank { "FILE" }}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = metaColor
+                                        color = metaColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Icon(
@@ -659,7 +689,10 @@ fun TelegramMessageBubble(
                                 text = message.authorSignature,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 10.sp,
-                                color = metaColor
+                                color = metaColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                         }
                         if (isChannel) {
@@ -673,7 +706,8 @@ fun TelegramMessageBubble(
                                 text = message.viewCount.toString(),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 10.sp,
-                                color = metaColor
+                                color = metaColor,
+                                maxLines = 1
                             )
                         }
                         if (message.isSilent) {
@@ -697,14 +731,16 @@ fun TelegramMessageBubble(
                                 text = "ویرایش شده",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 10.sp,
-                                color = metaColor
+                                color = metaColor,
+                                maxLines = 1
                             )
                         }
                         Text(
                             text = formatTimeShort(message.timestamp),
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 10.sp,
-                            color = metaColor
+                            color = metaColor,
+                            maxLines = 1
                         )
                         if (isOutgoing) {
                             MessageStatusTicks(status = message.status, tint = metaColor)
@@ -777,6 +813,7 @@ fun MessageActionsBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp)
         ) {
@@ -788,14 +825,16 @@ fun MessageActionsBottomSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     quickEmojis.forEach { emoji ->
                         val isMine = message.myReaction == emoji
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .weight(1f)
+                                .height(48.dp)
                                 .clip(CircleShape)
                                 .background(if (isMine) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
                                 .clickable {
@@ -804,7 +843,7 @@ fun MessageActionsBottomSheet(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(text = emoji, fontSize = 22.sp)
+                            Text(text = emoji, fontSize = 21.sp)
                         }
                     }
                 }
@@ -867,6 +906,12 @@ private fun ActionSheetRow(
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(14.dp))
-        Text(text = label, style = MaterialTheme.typography.bodyLarge, color = tint)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

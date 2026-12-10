@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,6 +50,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.games.GameSessionManager
@@ -102,7 +105,9 @@ fun GamePlayScreen(
                         Text(
                             text = session?.gameTitle ?: "اتاق بازی",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         val modeDesc = when {
                             session == null -> "جلسه بازی فعال نیست"
@@ -114,7 +119,9 @@ fun GamePlayScreen(
                         Text(
                             text = modeDesc,
                             style = MaterialTheme.typography.labelSmall,
-                            color = palette.topBarContent.copy(alpha = 0.85f)
+                            color = palette.topBarContent.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -127,14 +134,21 @@ fun GamePlayScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .navigationBarsPadding(),
+                    .navigationBarsPadding()
+                    .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("جلسه بازی به پایان رسیده است.")
+                    Text(
+                        text = "جلسه بازی به پایان رسیده است.",
+                        textAlign = TextAlign.Center
+                    )
                     Spacer(modifier = Modifier.height(12.dp))
-                    Button(onClick = onExit) {
-                        Text("بازگشت")
+                    Button(
+                        onClick = onExit,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("بازگشت", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -178,7 +192,9 @@ fun GamePlayScreen(
                             Text(
                                 text = if (player.isHost) "${player.name} (میزبان)" else player.name,
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -269,7 +285,8 @@ fun GamePlayScreen(
                                     text = currentSession.transferStatusMessage
                                         ?: "در حال دریافت و نصب خودکار بسته بازی...",
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Medium,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
@@ -297,20 +314,22 @@ fun GamePlayScreen(
                                         ?: "فایل بسته بازی روی دستگاه یافت نشد یا دریافت آن ناموفق بود.",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     if (!currentSession.hostHasLeft && !currentSession.isHost && !currentSession.isLocalOnly) {
                                         Button(
                                             onClick = { sessionManager.retryPackageRequest() },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
                                             modifier = Modifier
-                                                .height(48.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("retry_package_button")
                                         ) {
                                             Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("تلاش مجدد")
+                                            Text("تلاش مجدد", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                     OutlinedButton(
@@ -318,11 +337,12 @@ fun GamePlayScreen(
                                             sessionManager.leaveSession()
                                             onExit()
                                         },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         modifier = Modifier
-                                            .height(48.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("exit_failed_game_button")
                                     ) {
-                                        Text("خروج از اتاق")
+                                        Text("خروج از اتاق", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }

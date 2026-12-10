@@ -8,11 +8,14 @@ import android.net.Uri
 import android.net.wifi.p2p.WifiP2pDevice
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,13 +24,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,6 +46,7 @@ import androidx.compose.material.icons.automirrored.filled.CallMade
 import androidx.compose.material.icons.automirrored.filled.CallMissed
 import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CameraAlt
@@ -50,6 +57,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Palette
@@ -58,6 +66,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -69,6 +78,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -80,9 +90,12 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -93,19 +106,29 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -127,13 +150,22 @@ import com.example.ui.components.NearbyPeersRadarSection
 import com.example.ui.components.PeerAvatar
 import com.example.ui.components.ScanPrerequisitesDialog
 import com.example.ui.components.formatTimeShort
+import com.example.R
+import com.example.ui.spotlight.SpotlightStep
+import com.example.ui.spotlight.SpotlightTourOverlay
+import com.example.ui.spotlight.SpotlightTourState
+import com.example.ui.spotlight.rememberSpotlightTourState
+import com.example.ui.spotlight.spotlightOverlayRoot
+import com.example.ui.spotlight.spotlightTarget
 import com.example.ui.theme.AppDarkMode
 import com.example.ui.theme.CallRejectRed
 import com.example.ui.theme.ChatVisualStyle
 import com.example.ui.theme.LocalChatPalette
 import com.example.ui.theme.OnlineGreen
+import com.example.ui.theme.YekanBakhDisplayFontFamily
 import com.example.ui.viewmodel.ChatFolderFilter
 import com.example.ui.viewmodel.HomeUiState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -164,12 +196,17 @@ fun HomeScreen(
     onStartCallFromLog: (CallLogEntity) -> Unit,
     onClearCallLogs: () -> Unit,
     onOpenUserGuide: () -> Unit = {},
-    onOpenGamesHub: () -> Unit = {}
+    onOpenGamesHub: () -> Unit = {},
+    onClearFeedback: () -> Unit = {},
+    onCompleteSpotlightTour: () -> Unit = {},
+    onRestartSpotlightTour: () -> Unit = {},
+    suspendAutoSpotlightTour: Boolean = false
 ) {
     val palette = LocalChatPalette.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var isSearchVisible by remember { mutableStateOf(false) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
@@ -179,10 +216,125 @@ fun HomeScreen(
     var hasAttemptedPermissionPrompt by remember { mutableStateOf(false) }
     var pendingAvatarCameraFile by remember { mutableStateOf<File?>(null) }
 
+    val homeSpotlightSteps = listOf(
+        SpotlightStep(
+            id = "step_drawer_menu",
+            targetId = "drawer_menu_button",
+            title = stringResource(R.string.spotlight_home_menu_title),
+            description = stringResource(R.string.spotlight_home_menu_desc),
+            cutoutPadding = 6.dp,
+            cutoutCornerRadius = 24.dp
+        ),
+        SpotlightStep(
+            id = "step_search_chats",
+            targetId = "home_search_button",
+            title = stringResource(R.string.spotlight_home_search_title),
+            description = stringResource(R.string.spotlight_home_search_desc),
+            cutoutPadding = 6.dp,
+            cutoutCornerRadius = 24.dp
+        ),
+        SpotlightStep(
+            id = "step_chat_folders",
+            targetId = "home_folder_chips",
+            title = stringResource(R.string.spotlight_home_folders_title),
+            description = stringResource(R.string.spotlight_home_folders_desc),
+            cutoutPadding = 6.dp,
+            cutoutCornerRadius = 18.dp
+        ),
+        SpotlightStep(
+            id = "step_nearby_tab",
+            targetId = "tab_nearby",
+            title = stringResource(R.string.spotlight_home_nearby_title),
+            description = stringResource(R.string.spotlight_home_nearby_desc),
+            cutoutPadding = 6.dp,
+            cutoutCornerRadius = 20.dp
+        ),
+        SpotlightStep(
+            id = "step_quick_fab",
+            targetId = "scan_peers_fab",
+            title = stringResource(R.string.spotlight_home_fab_title),
+            description = stringResource(R.string.spotlight_home_fab_desc),
+            cutoutPadding = 8.dp,
+            cutoutCornerRadius = 28.dp
+        )
+    )
+    val spotlightState = rememberSpotlightTourState(
+        steps = homeSpotlightSteps,
+        onPersistCompleted = onCompleteSpotlightTour
+    )
+    var hasAutoStartedTour by rememberSaveable { mutableStateOf(false) }
+    var handledRestartTrigger by rememberSaveable { mutableLongStateOf(0L) }
+
+    LaunchedEffect(
+        uiState.settings.isPreferencesHydrated,
+        uiState.settings.hasCompletedSpotlightTour,
+        spotlightState.isRootLaidOut,
+        uiState.spotlightRestartTrigger,
+        suspendAutoSpotlightTour
+    ) {
+        if (!spotlightState.isRootLaidOut || suspendAutoSpotlightTour) return@LaunchedEffect
+        val restartRequested = uiState.spotlightRestartTrigger > handledRestartTrigger
+        val firstLaunchPending = uiState.settings.isPreferencesHydrated &&
+            !uiState.settings.hasCompletedSpotlightTour &&
+            !hasAutoStartedTour
+
+        if (restartRequested) {
+            handledRestartTrigger = uiState.spotlightRestartTrigger
+            // Allow drawer close & tab switch layout to finish cleanly before measuring
+            delay(220L)
+            withFrameNanos { }
+            spotlightState.startIfReady(force = true)
+        } else if (firstLaunchPending) {
+            withFrameNanos { }
+            if (spotlightState.startIfReady(force = false)) {
+                hasAutoStartedTour = true
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.feedbackMessage) {
+        val msg = uiState.feedbackMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        onClearFeedback()
+    }
+
+    BackHandler(enabled = drawerState.isOpen) {
+        scope.launch { drawerState.close() }
+    }
+
+    BackHandler(enabled = isSearchVisible) {
+        isSearchVisible = false
+        onSearchQueryChange("")
+    }
+
+    val avatarFallbackGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        uri?.let(onUpdateProfileAvatar)
+    }
+
     val avatarGalleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         uri?.let(onUpdateProfileAvatar)
+    }
+
+    fun launchAvatarGalleryPicker() {
+        val launchedPickVisualMedia = runCatching {
+            avatarGalleryLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+            true
+        }.getOrDefault(false)
+        if (!launchedPickVisualMedia) {
+            runCatching {
+                avatarFallbackGalleryLauncher.launch("image/*")
+            }.onFailure {
+                scope.launch {
+                    snackbarHostState.showSnackbar("گالری یا انتخابگر تصویر در دسترس نیست")
+                }
+            }
+        }
     }
 
     val avatarCameraLauncher = rememberLauncherForActivityResult(
@@ -191,6 +343,8 @@ fun HomeScreen(
         val file = pendingAvatarCameraFile
         if (success && file != null) {
             onUpdateProfileAvatarFile(file)
+        } else if (file != null) {
+            runCatching { file.delete() }
         }
         pendingAvatarCameraFile = null
     }
@@ -204,7 +358,11 @@ fun HomeScreen(
                 pendingAvatarCameraFile = file
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                 avatarCameraLauncher.launch(uri)
+            }.onFailure {
+                scope.launch { snackbarHostState.showSnackbar("خطا در آماده‌سازی دوربین") }
             }
+        } else {
+            scope.launch { snackbarHostState.showSnackbar("دسترسی دوربین برای عکس پروفایل داده نشد") }
         }
     }
 
@@ -217,6 +375,8 @@ fun HomeScreen(
                 pendingAvatarCameraFile = file
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                 avatarCameraLauncher.launch(uri)
+            }.onFailure {
+                scope.launch { snackbarHostState.showSnackbar("دوربین در دسترس نیست؛ از گالری استفاده کنید") }
             }
         } else {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
@@ -270,217 +430,391 @@ fun HomeScreen(
         }
     }
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .spotlightOverlayRoot(spotlightState)
+    ) {
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = !spotlightState.isActive,
+        modifier = Modifier.focusProperties { canFocus = !spotlightState.isActive },
         drawerContent = {
             ModalDrawerSheet(
+                windowInsets = WindowInsets(0),
+                drawerContainerColor = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
-                    .width(300.dp)
-                    .verticalScroll(rememberScrollState())
+                    .width(308.dp)
+                    .fillMaxHeight()
             ) {
-                // Telegram-style Drawer Profile Header
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(palette.topBarContainer, palette.topBarContainer.copy(alpha = 0.85f))
-                            )
-                        )
-                        .padding(horizontal = 20.dp, vertical = 24.dp)
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable { showEditProfileDialog = true }
-                                    .testTag("drawer_avatar_button")
-                            ) {
-                                PeerAvatar(
-                                    name = uiState.settings.displayName,
-                                    colorIndex = 3,
-                                    avatarPath = uiState.settings.avatarPath,
-                                    isOnline = uiState.wifiState.isWifiP2pEnabled,
-                                    size = 66.dp
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Full-bleed atmospheric Drawer Profile Header
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        palette.topBarContainer,
+                                        palette.topBarContainer.copy(alpha = 0.92f),
+                                        Color(0xFF102A43)
+                                    )
                                 )
+                            )
+                            .drawBehind {
+                                drawCircle(
+                                    color = palette.accent.copy(alpha = 0.16f),
+                                    radius = size.maxDimension * 0.52f,
+                                    center = Offset(size.width * 0.15f, size.height * 0.18f)
+                                )
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.08f),
+                                    radius = size.maxDimension * 0.34f,
+                                    center = Offset(size.width * 0.88f, size.height * 0.82f),
+                                    style = Stroke(width = 1.5f)
+                                )
+                            }
+                            .statusBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .size(22.dp)
                                         .clip(CircleShape)
-                                        .background(palette.accent),
-                                    contentAlignment = Alignment.Center
+                                        .clickable { showEditProfileDialog = true }
+                                        .testTag("drawer_avatar_button")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.CameraAlt,
-                                        contentDescription = "تغییر عکس پروفایل",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(13.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .border(2.dp, Color.White.copy(alpha = 0.72f), CircleShape)
+                                            .padding(2.dp)
+                                    ) {
+                                        PeerAvatar(
+                                            name = uiState.settings.displayName,
+                                            colorIndex = 3,
+                                            avatarPath = uiState.settings.avatarPath,
+                                            useAppIconFallback = true,
+                                            isOnline = uiState.wifiState.isWifiP2pEnabled,
+                                            size = 68.dp
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(palette.accent)
+                                            .border(1.5.dp, Color.White, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.CameraAlt,
+                                            contentDescription = "تغییر عکس پروفایل",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.White.copy(alpha = 0.14f),
+                                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.24f))
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            val nextDark = when (uiState.settings.darkMode) {
+                                                AppDarkMode.DARK -> AppDarkMode.LIGHT
+                                                else -> AppDarkMode.DARK
+                                            }
+                                            onSetDarkMode(nextDark)
+                                        },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (palette.isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                            contentDescription = "تغییر حالت شب و روز",
+                                            tint = Color.White
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showEditProfileDialog = true }
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = uiState.settings.displayName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Filled.Edit,
+                                    contentDescription = "ویرایش پروفایل",
+                                    tint = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.White.copy(alpha = 0.12f),
+                                border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.18f))
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (uiState.activeConnection.isSocketConnected || uiState.wifiState.isWifiP2pEnabled) {
+                                                    OnlineGreen
+                                                } else {
+                                                    Color(0xFFFFB74D)
+                                                }
+                                            )
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (uiState.activeConnection.isSocketConnected) {
+                                            "متصل به ${uiState.activeConnection.peerName}"
+                                        } else {
+                                            "شناسه دستگاه: ${uiState.wifiState.localDeviceName}"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            IconButton(
-                                onClick = {
-                                    val nextDark = when (uiState.settings.darkMode) {
-                                        AppDarkMode.DARK -> AppDarkMode.LIGHT
-                                        else -> AppDarkMode.DARK
-                                    }
-                                    onSetDarkMode(nextDark)
-                                },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.DarkMode,
-                                    contentDescription = "تغییر حالت شب و روز",
-                                    tint = Color.White
-                                )
-                            }
                         }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { showEditProfileDialog = true }
-                                .padding(vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = uiState.settings.displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.Filled.Edit,
-                                contentDescription = "ویرایش نام",
-                                tint = Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        Text(
-                            text = if (uiState.activeConnection.isSocketConnected) {
-                                "متصل به ${uiState.activeConnection.peerName}"
-                            } else {
-                                "دستگاه: ${uiState.wifiState.localDeviceName}"
+                    }
+
+                    // Scrollable Middle Navigation Menu
+                    val drawerItemColors = NavigationDrawerItemDefaults.colors(
+                        selectedContainerColor = palette.accent.copy(alpha = 0.15f),
+                        selectedIconColor = palette.accent,
+                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        NavigationDrawerItem(
+                            label = { Text("گروه جدید", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            selected = false,
+                            icon = { Icon(Icons.Filled.Groups, contentDescription = null) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = drawerItemColors,
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                onCreateGroup()
                             },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.8f)
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .testTag("drawer_new_group")
+                        )
+                        NavigationDrawerItem(
+                            label = { Text("کانال جدید", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            selected = false,
+                            icon = { Icon(Icons.Filled.Campaign, contentDescription = null) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = drawerItemColors,
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                onCreateChannel()
+                            },
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .testTag("drawer_new_channel")
+                        )
+                        NavigationDrawerItem(
+                            label = { Text("پیام‌های ذخیره شده", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            selected = false,
+                            icon = { Icon(Icons.Filled.Bookmark, contentDescription = null) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = drawerItemColors,
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                onOpenChat(PeykDatabase.SAVED_MESSAGES_ID)
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                        NavigationDrawerItem(
+                            label = { Text("دستگاه‌های نزدیک", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            selected = uiState.selectedTab == 1,
+                            icon = { Icon(Icons.Filled.Radar, contentDescription = null) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = drawerItemColors,
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                onSelectTab(1)
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        )
+
+                        NavigationDrawerItem(
+                            label = {
+                                val skinLabel = if (uiState.settings.chatVisualStyle == ChatVisualStyle.TELEGRAM) {
+                                    "ظاهر: تلگرام کلاسیک"
+                                } else {
+                                    "ظاهر: واتساپ"
+                                }
+                                Text(skinLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            selected = false,
+                            icon = { Icon(Icons.Filled.Palette, contentDescription = null) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = drawerItemColors,
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                showStyleDialog = true
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                        NavigationDrawerItem(
+                            label = { Text("بازی‌های دو و چندنفره", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            selected = false,
+                            icon = { Icon(Icons.Filled.SportsEsports, contentDescription = null) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = drawerItemColors,
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                onOpenGamesHub()
+                            },
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .testTag("drawer_games_hub")
+                        )
+                        NavigationDrawerItem(
+                            label = { Text("راهنمای گام‌به‌گام", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            selected = false,
+                            icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = drawerItemColors,
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                onOpenUserGuide()
+                            },
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .testTag("drawer_user_guide")
+                        )
+                        NavigationDrawerItem(
+                            label = { Text(stringResource(R.string.spotlight_restart_menu), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            selected = false,
+                            icon = { Icon(Icons.Filled.TipsAndUpdates, contentDescription = null) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = drawerItemColors,
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                onSelectTab(0)
+                                onRestartSpotlightTour()
+                            },
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .testTag("drawer_restart_spotlight_tour")
                         )
                     }
-                }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                NavigationDrawerItem(
-                    label = { Text("گروه جدید") },
-                    selected = false,
-                    icon = { Icon(Icons.Filled.Groups, contentDescription = null) },
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        onCreateGroup()
-                    },
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .testTag("drawer_new_group")
-                )
-                NavigationDrawerItem(
-                    label = { Text("کانال جدید") },
-                    selected = false,
-                    icon = { Icon(Icons.Filled.Campaign, contentDescription = null) },
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        onCreateChannel()
-                    },
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .testTag("drawer_new_channel")
-                )
-                NavigationDrawerItem(
-                    label = { Text("پیام‌های ذخیره شده") },
-                    selected = false,
-                    icon = { Icon(Icons.Filled.Bookmark, contentDescription = null) },
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        onOpenChat(PeykDatabase.SAVED_MESSAGES_ID)
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp)
-                )
-                NavigationDrawerItem(
-                    label = { Text("دستگاه‌های نزدیک (Wi-Fi Direct)") },
-                    selected = uiState.selectedTab == 1,
-                    icon = { Icon(Icons.Filled.Radar, contentDescription = null) },
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        onSelectTab(1)
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp)
-                )
-                NavigationDrawerItem(
-                    label = {
-                        val skinLabel = if (uiState.settings.chatVisualStyle == ChatVisualStyle.TELEGRAM) {
-                            "ظاهر: تلگرام کلاسیک"
-                        } else {
-                            "ظاهر: واتساپ"
-                        }
-                        Text(skinLabel)
-                    },
-                    selected = false,
-                    icon = { Icon(Icons.Filled.Palette, contentDescription = null) },
-                    onClick = { showStyleDialog = true },
-                    modifier = Modifier.padding(horizontal = 12.dp)
-                )
-                NavigationDrawerItem(
-                    label = { Text("بازی‌های دو و چندنفره") },
-                    selected = false,
-                    icon = { Icon(Icons.Filled.SportsEsports, contentDescription = null) },
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        onOpenGamesHub()
-                    },
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .testTag("drawer_games_hub")
-                )
-                NavigationDrawerItem(
-                    label = { Text("راهنمای گام‌به‌گام نرم‌افزار") },
-                    selected = false,
-                    icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        onOpenUserGuide()
-                    },
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .testTag("drawer_user_guide")
-                )
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
-
-                Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    Text(
-                        text = "وضعیت شبکه آفلاین",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = uiState.wifiState.statusMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (uiState.wifiState.isConnected) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = onDisconnectWifiDirect,
+                    // Pinned Full-Width Footer at Bottom of Drawer
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (palette.isDark) 0.55f else 0.72f),
+                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("قطع اتصال وای‌فای دایرکت")
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (uiState.wifiState.isWifiP2pEnabled) OnlineGreen else Color(0xFFFFB74D)
+                                                )
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "شبکه آفلاین Wi-Fi Direct",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.accent
+                                        )
+                                    }
+                                    Text(
+                                        text = if (uiState.wifiState.isConnected) "متصل" else if (uiState.wifiState.isWifiP2pEnabled) "فعال" else "خاموش",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (uiState.wifiState.isWifiP2pEnabled) OnlineGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = uiState.wifiState.statusMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (uiState.wifiState.isConnected) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    OutlinedButton(
+                                        onClick = onDisconnectWifiDirect,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 42.dp)
+                                    ) {
+                                        Text("قطع اتصال وای‌فای دایرکت", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -489,6 +823,7 @@ fun HomeScreen(
     ) {
         Scaffold(
             contentWindowInsets = WindowInsets.statusBars,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -500,7 +835,9 @@ fun HomeScreen(
                     navigationIcon = {
                         IconButton(
                             onClick = { scope.launch { drawerState.open() } },
-                            modifier = Modifier.testTag("drawer_menu_button")
+                            modifier = Modifier
+                                .spotlightTarget(spotlightState, "drawer_menu_button")
+                                .testTag("drawer_menu_button")
                         ) {
                             Icon(Icons.Filled.Menu, contentDescription = "منو")
                         }
@@ -534,8 +871,10 @@ fun HomeScreen(
                             Column {
                                 Text(
                                     text = "پیک",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = YekanBakhDisplayFontFamily,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
                                 )
                                 val subtitle = when {
                                     uiState.activeConnection.isSocketConnected -> "متصل • ${uiState.activeConnection.peerName}"
@@ -563,7 +902,9 @@ fun HomeScreen(
                                     isSearchVisible = true
                                 }
                             },
-                            modifier = Modifier.testTag("home_search_button")
+                            modifier = Modifier
+                                .spotlightTarget(spotlightState, "home_search_button")
+                                .testTag("home_search_button")
                         ) {
                             Icon(
                                 imageVector = if (isSearchVisible) Icons.Filled.Close else Icons.Filled.Search,
@@ -582,43 +923,66 @@ fun HomeScreen(
                         selected = uiState.selectedTab == 0,
                         onClick = { onSelectTab(0) },
                         icon = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
-                        label = { Text("چت‌ها") },
+                        label = { Text("چت‌ها", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         modifier = Modifier.testTag("tab_chats")
                     )
                     NavigationBarItem(
                         selected = uiState.selectedTab == 1,
                         onClick = { onSelectTab(1) },
                         icon = { Icon(Icons.Outlined.Devices, contentDescription = null) },
-                        label = { Text("دستگاه‌های نزدیک") },
-                        modifier = Modifier.testTag("tab_nearby")
+                        label = { Text("دستگاه‌های نزدیک", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier
+                            .spotlightTarget(spotlightState, "tab_nearby")
+                            .testTag("tab_nearby")
                     )
                     NavigationBarItem(
                         selected = uiState.selectedTab == 2,
                         onClick = { onSelectTab(2) },
                         icon = { Icon(Icons.Outlined.Phone, contentDescription = null) },
-                        label = { Text("تماس‌ها") },
+                        label = { Text("تماس‌ها", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         modifier = Modifier.testTag("tab_calls")
                     )
                 }
             },
             floatingActionButton = {
                 Box {
-                    FloatingActionButton(
-                        onClick = {
-                            if (uiState.selectedTab == 0) {
-                                showFabMenu = true
-                            } else {
-                                triggerPrincipledScan()
-                            }
-                        },
-                        containerColor = palette.fabContainer,
-                        contentColor = palette.fabContent,
-                        shape = CircleShape,
-                        modifier = Modifier.testTag("scan_peers_fab")
-                    ) {
-                        Icon(
-                            imageVector = if (uiState.selectedTab == 0) Icons.Filled.Edit else Icons.Filled.Radar,
-                            contentDescription = if (uiState.selectedTab == 0) "ایجاد گروه یا کانال" else "اسکن دستگاه‌های نزدیک"
+                    if (uiState.selectedTab == 0) {
+                        FloatingActionButton(
+                            onClick = { showFabMenu = true },
+                            containerColor = palette.fabContainer,
+                            contentColor = palette.fabContent,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .spotlightTarget(spotlightState, "scan_peers_fab")
+                                .testTag("scan_peers_fab")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Edit,
+                                contentDescription = "ایجاد گروه یا کانال"
+                            )
+                        }
+                    } else {
+                        ExtendedFloatingActionButton(
+                            onClick = { triggerPrincipledScan() },
+                            containerColor = palette.fabContainer,
+                            contentColor = palette.fabContent,
+                            shape = RoundedCornerShape(18.dp),
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = "اسکن دستگاه‌های نزدیک"
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = if (uiState.wifiState.isDiscovering) "در حال پویش..." else "پویش سریع",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            },
+                            modifier = Modifier
+                                .spotlightTarget(spotlightState, "scan_peers_fab")
+                                .testTag("scan_peers_fab")
                         )
                     }
 
@@ -664,10 +1028,12 @@ fun HomeScreen(
                     0 -> ChatsTabContent(
                         chats = uiState.chats,
                         selectedFolder = uiState.folderFilter,
+                        searchQuery = uiState.searchQuery,
                         onSelectFolder = onSelectFolder,
                         activePeerId = if (uiState.activeConnection.isSocketConnected) uiState.activeConnection.peerId else null,
                         onOpenChat = onOpenChat,
-                        onJumpToNearby = { onSelectTab(1) }
+                        onJumpToNearby = { onSelectTab(1) },
+                        spotlightState = spotlightState
                     )
 
                     1 -> NearbyPeersRadarSection(
@@ -705,6 +1071,9 @@ fun HomeScreen(
         }
     }
 
+    SpotlightTourOverlay(state = spotlightState)
+    }
+
     if (showEditProfileDialog) {
         var nameInput by remember(uiState.settings.displayName) {
             mutableStateOf(uiState.settings.displayName)
@@ -716,41 +1085,82 @@ fun HomeScreen(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    PeerAvatar(
-                        name = nameInput.ifBlank { uiState.settings.displayName },
-                        colorIndex = 3,
-                        avatarPath = uiState.settings.avatarPath,
-                        size = 82.dp
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { launchAvatarGalleryPicker() }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .border(2.dp, palette.accent.copy(alpha = 0.7f), CircleShape)
+                                .padding(3.dp)
+                        ) {
+                            PeerAvatar(
+                                name = nameInput.ifBlank { uiState.settings.displayName },
+                                colorIndex = 3,
+                                avatarPath = uiState.settings.avatarPath,
+                                useAppIconFallback = true,
+                                size = 88.dp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent)
+                                .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CameraAlt,
+                                contentDescription = "انتخاب تصویر پروفایل",
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (uiState.settings.avatarPath.isNullOrBlank()) {
+                            "پیش‌فرض: آیکن رسمی پیام‌رسان پیک"
+                        } else {
+                            "برای تعویض تصویر از گالری یا دوربین استفاده کنید"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = {
-                                avatarGalleryLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
+                            onClick = { launchAvatarGalleryPicker() },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .testTag("pick_profile_gallery")
                         ) {
                             Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("گالری", fontSize = 12.sp)
+                            Text("گالری", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
                             onClick = { launchAvatarCamera() },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .testTag("pick_profile_camera")
                         ) {
                             Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("دوربین", fontSize = 12.sp)
+                            Text("دوربین", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     if (!uiState.settings.avatarPath.isNullOrBlank()) {
@@ -762,7 +1172,7 @@ fun HomeScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("حذف تصویر پروفایل", color = CallRejectRed)
+                            Text("بازگشت به آیکن رسمی پیک", color = CallRejectRed)
                         }
                     }
                     OutlinedTextField(
@@ -926,16 +1336,20 @@ fun HomeScreen(
 private fun ChatsTabContent(
     chats: List<PeerChatEntity>,
     selectedFolder: ChatFolderFilter,
+    searchQuery: String,
     onSelectFolder: (ChatFolderFilter) -> Unit,
     activePeerId: String?,
     onOpenChat: (String) -> Unit,
-    onJumpToNearby: () -> Unit
+    onJumpToNearby: () -> Unit,
+    spotlightState: SpotlightTourState
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 6.dp),
+                .padding(vertical = 6.dp)
+                .spotlightTarget(spotlightState, "home_folder_chips")
+                .testTag("home_folder_chips"),
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -943,7 +1357,7 @@ private fun ChatsTabContent(
                 FilterChip(
                     selected = selectedFolder == folder,
                     onClick = { onSelectFolder(folder) },
-                    label = { Text(folder.label) },
+                    label = { Text(folder.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.testTag("folder_chip_${folder.name.lowercase()}")
                 )
             }
@@ -969,46 +1383,95 @@ private fun ChatsTabContent(
                 )
             }
 
-            if (chats.size <= 1 && selectedFolder == ChatFolderFilter.ALL) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+            if (chats.isEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 28.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.WifiTethering,
-                            contentDescription = null,
-                            tint = LocalChatPalette.current.accent,
-                            modifier = Modifier.size(38.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "آماده گفتگوی آفلاین بدون اینترنت",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "برای گفتگو، ارسال فایل و تماس صوتی و تصویری با گوشی‌های اطراف، از تب «دستگاه‌های نزدیک» اسکن Wi-Fi Direct را شروع کنید.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(onClick = onJumpToNearby) {
-                            Text("پیدا کردن دستگاه‌های نزدیک")
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = if (searchQuery.isNotBlank()) Icons.Filled.Search else Icons.Outlined.ChatBubbleOutline,
+                                contentDescription = null,
+                                tint = LocalChatPalette.current.accent,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = if (searchQuery.isNotBlank()) {
+                                    "نتیجه‌ای برای «$searchQuery» پیدا نشد"
+                                } else {
+                                    "در این پوشه هنوز گفتگویی وجود ندارد"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = if (searchQuery.isNotBlank()) {
+                                    "عبارت دیگری جستجو کنید یا جستجو را ببندید."
+                                } else {
+                                    "می‌توانید از منو یا دکمه شناور، گروه یا کانال جدید بسازید یا به تب دستگاه‌های نزدیک بروید."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            } else if (chats.size <= 1 && selectedFolder == ChatFolderFilter.ALL && searchQuery.isBlank()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.WifiTethering,
+                                contentDescription = null,
+                                tint = LocalChatPalette.current.accent,
+                                modifier = Modifier.size(38.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "آماده گفتگوی آفلاین بدون اینترنت",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "برای گفتگو، ارسال فایل و تماس صوتی و تصویری با گوشی‌های اطراف، از تب «دستگاه‌های نزدیک» اسکن Wi-Fi Direct را شروع کنید.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Button(
+                                onClick = onJumpToNearby,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text("پیدا کردن دستگاه‌های نزدیک", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
             }
         }
-    }
     }
 }
 
@@ -1132,7 +1595,9 @@ private fun CallsTabContent(
 ) {
     if (callLogs.isEmpty()) {
         Box(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1146,12 +1611,15 @@ private fun CallsTabContent(
                 Text(
                     text = "هنوز تماسی ثبت نشده است",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
                 )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "تماس‌های صوتی و تصویری Wi-Fi Direct اینجا نمایش داده می‌شوند",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center
                 )
             }
         }
@@ -1172,7 +1640,7 @@ private fun CallsTabContent(
                 TextButton(onClick = onClearLogs) {
                     Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("پاک کردن تاریخچه")
+                    Text("پاک کردن تاریخچه", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -1190,7 +1658,9 @@ private fun CallsTabContent(
                     Text(
                         text = log.peerName,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val arrowIcon = when {
@@ -1199,6 +1669,12 @@ private fun CallsTabContent(
                             else -> Icons.AutoMirrored.Filled.CallReceived
                         }
                         val arrowColor = if (log.status == CallStatus.COMPLETED) OnlineGreen else CallRejectRed
+                        val statusText = when {
+                            log.status == CallStatus.REJECTED -> "رد شده"
+                            log.status == CallStatus.MISSED -> "بی‌پاسخ"
+                            log.isOutgoing -> "خروجی"
+                            else -> "ورودی"
+                        }
                         Icon(
                             imageVector = arrowIcon,
                             contentDescription = null,
@@ -1207,9 +1683,11 @@ private fun CallsTabContent(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "${formatTimeShort(log.timestamp)} • ${ChatRepository.formatDuration(log.durationSec)}",
+                            text = "$statusText • ${formatTimeShort(log.timestamp)} • ${ChatRepository.formatDuration(log.durationSec)}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
