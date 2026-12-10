@@ -1,9 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +40,6 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -47,11 +51,9 @@ import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -61,6 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -84,7 +87,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.games.PeykGameStandardSpec
 import com.example.ui.theme.LocalChatPalette
+import com.example.ui.theme.OnlineGreen
 import kotlinx.coroutines.launch
+
+private val GuideHeroTop = Color(0xFF0A1628)
+private val GuideHeroBottom = Color(0xFF132642)
+private val GuideCyan = Color(0xFF38BDF8)
+private val GuideTipAmber = Color(0xFFF59E0B)
 
 enum class GuideCategory(val label: String) {
     ALL("همه بخش‌ها"),
@@ -111,133 +120,113 @@ private val guideSections = listOf(
         id = "profile_theme",
         stepNumber = 1,
         category = GuideCategory.CONNECTION,
-        title = "تنظیم پروفایل، نام نمایشی و ظاهر برنامه",
-        summary = "پیش از اتصال به دیگران، نام و تصویر پروفایل خود را شخصی‌سازی کنید.",
+        title = "تنظیم پروفایل و ظاهر برنامه",
+        summary = "نام نمایشی، عکس پروفایل و تم روشن/تاریک خود را آماده کنید.",
         icon = Icons.Filled.Person,
         subSteps = listOf(
-            "۱. از گوشه بالای صفحه اصلی آیکون منو (☰) را لمس کنید تا منوی کشویی باز شود.",
-            "۲. روی دایره تصویر پروفایل یا آیکون مداد کنار نام خود بزنید.",
-            "۳. نام نمایشی دلخواه را بنویسید؛ تصویر را از گالری یا دوربین انتخاب کنید و روی «ذخیره» بزنید.",
-            "۴. پس از اتصال به دستگاه دیگر، نام و تصویر پروفایل شما به‌صورت خودکار برای طرف مقابل همگام‌سازی می‌شود.",
-            "۵. از بخش «ظاهر» در منوی کشویی می‌توانید بین تم تلگرام کلاسیک و واتساپ و با آیکون ماه بین حالت شب و روز جابه‌جا شوید."
+            "منوی کشویی (☰) بالای صفحه را باز کرده و روی تصویر پروفایل یا آیکون مداد بزنید.",
+            "نام دلخواه و تصویر پروفایل را از گالری یا دوربین انتخاب و ذخیره کنید؛ این اطلاعات هنگام اتصال برای طرف مقابل همگام می‌شود.",
+            "از بخش «ظاهر» بین تم تلگرام یا واتساپ و با آیکون ماه/خورشید بین حالت شب و روز جابه‌جا شوید."
         ),
-        proTip = "اگر هنوز گوشی دیگری کنار شما نیست، از «پیام‌های ذخیره شده» در لیست چت‌ها برای یادداشت‌برداری و آزمایش ارسال پیام، فایل و پیام صوتی استفاده کنید."
+        proTip = "بدون نیاز به گوشی دوم، در «پیام‌های ذخیره شده» می‌توانید یادداشت، فایل و پیام صوتی را آزمایش کنید."
     ),
     GuideStepSection(
         id = "wifi_direct_connect",
         stepNumber = 2,
         category = GuideCategory.CONNECTION,
-        title = "اتصال دو یا چند گوشی با Wi-Fi Direct (بدون اینترنت)",
-        summary = "ارتباط مستقیم، سریع و کاملاً آفلاین بدون نیاز به مودم، روتر یا سیم‌کارت.",
+        title = "اتصال با Wi-Fi Direct بدون اینترنت",
+        summary = "ارتباط مستقیم گوشی‌به‌گوشی بدون مودم، روتر یا سیم‌کارت.",
         icon = Icons.Filled.WifiTethering,
         subSteps = listOf(
-            "۱. روی هر دو گوشی، Wi-Fi و سرویس موقعیت مکانی (GPS) را روشن کنید و در صورت فعال بودن VPN، موقتاً آن را خاموش نمایید تا اختلالی در شبکه محلی ایجاد نشود.",
-            "۲. به تب «دستگاه‌های نزدیک» در نوار پایین بروید و روی دکمه اسکن (یا «اعطای دسترسی») بزنید؛ پنجره بررسی پیش‌نیازها به‌صورت خودکار مجوز GPS/دستگاه‌های نزدیک، روشن بودن GPS و خاموش بودن VPN را تایید می‌کند.",
-            "۳. پیشنهاد اصولی: روی یک گوشی دکمه «ایجاد گروه میزبان» را بزنید تا نقش میزبان (Host) بگیرد.",
-            "۴. روی گوشی دوم دکمه «اسکن اطراف» را لمس کنید تا نام گوشی اول در لیست «دستگاه‌های شناسایی شده» ظاهر شود.",
-            "۵. روی دکمه «اتصال» روبه‌روی نام گوشی میزبان بزنید و پیام تایید سیستم اندروید را بپذیرید.",
-            "۶. به‌محض برقراری اتصال، کارت سبز «متصل و آماده گفتگو» نمایش داده می‌شود و با زدن «باز کردن چت» وارد صفحه گفتگو می‌شوید."
+            "روی هر دو گوشی Wi-Fi و GPS را روشن کنید و در صورت فعال بودن VPN آن را خاموش نمایید.",
+            "در تب «دستگاه‌های نزدیک»، روی یک گوشی «ایجاد گروه میزبان» و روی گوشی دوم «پویش سریع / اسکن» را بزنید.",
+            "نام گوشی میزبان را انتخاب و تایید سیستم را بپذیرید تا کارت سبز «متصل و آماده گفتگو» ظاهر شود."
         ),
-        proTip = "برای گروه‌های چندنفره، یک گوشی نقش «گروه میزبان» را نگه می‌دارد و گوشی‌های دیگر با اسکن و اتصال به همان میزبان وارد شبکه محلی می‌شوند تا پیام‌ها و فایل‌ها بین همه اعضا تبادل شود."
+        proTip = "برای گروه‌های چندنفره، یک گوشی میزبان بماند و بقیه دستگاه‌ها به همان میزبان متصل شوند."
     ),
     GuideStepSection(
         id = "chat_interactions",
         stepNumber = 3,
         category = GuideCategory.CHAT_MEDIA,
-        title = "گفتگو، پاسخ سریع، ویرایش، واکنش و فوروارد",
-        summary = "تمامی امکانات آشنای پیام‌رسان‌ها در صفحه چت با یک لمس یا کشیدن انگشت.",
+        title = "ارسال پیام، پاسخ سریع و واکنش",
+        summary = "سوایپ برای پاسخ، واکنش‌های ایموجی، ویرایش و پین کردن پیام‌ها.",
         icon = Icons.AutoMirrored.Filled.Chat,
         subSteps = listOf(
-            "۱. ارسال پیام: متن را در کادر پایین بنویسید و دکمه ارسال را بزنید؛ تیک‌های پیام وضعیت ارسال، تحویل و خوانده‌شدن را نشان می‌دهند.",
-            "۲. پاسخ سریع (Reply): هر حباب پیام را به چپ یا راست بکشید تا با لرزش کوتاه به حالت پاسخ برود؛ با لمس کادر نقل‌قول، صفحه روی پیام اصلی اسکرول می‌شود.",
-            "۳. منوی پیام و واکنش (Reaction): روی هر پیام کمی نگه دارید (یا روی پیام متنی ضربه بزنید) تا نوار واکنش‌های سریع (❤️ 👍 😂 🔥 ...) و گزینه‌های کپی، پاسخ، ویرایش، پین کردن در بالای چت، هدایت (Forward) و حذف باز شود.",
-            "۴. جستجو و حالت بی‌صدا: با آیکون ذره‌بین بالای چت در پیام‌ها جستجو کنید؛ در کانال یا گروه، با لمس آیکون زنگ داخل کادر تایپ می‌توانید پست را بدون اعلان (بی‌صدا) بفرستید."
+            "برای پاسخ سریع (Reply)، هر حباب پیام را به چپ یا راست بکشید.",
+            "با لمس طولانی روی پیام، نوار واکنش‌ها (❤️ 👍 😂 🔥) و گزینه‌های کپی، ویرایش، پین، هدایت (Forward) و حذف باز می‌شود.",
+            "برای جستجو در گفتگو از آیکون ذره‌بین در نوار بالا و در تنظیمات گروه/کانال از ارسال بی‌صدا استفاده کنید."
         ),
-        proTip = "در صفحه هدایت پیام (Forward)، کانال‌ها و گروه‌هایی که فقط ادمین حق ارسال در آن‌ها دارد به‌صورت هوشمند فیلتر می‌شوند تا خطای دسترسی رخ ندهد."
+        proTip = "در صفحه هدایت پیام (Forward)، اتاق‌های فقط-ادمین به‌طور خودکار فیلتر می‌شوند تا خطایی رخ ندهد."
     ),
     GuideStepSection(
         id = "files_media_voice",
         stepNumber = 4,
         category = GuideCategory.CHAT_MEDIA,
-        title = "ارسال عکس، ویدیو، فایل ZIP / APK و پیام صوتی",
-        summary = "اشتراک‌گذاری مستقیم فایل‌های حجیم و رسانه‌ها با سرعت بالای Wi-Fi Direct.",
+        title = "ارسال عکس، ویدیو، فایل و پیام صوتی",
+        summary = "اشتراک‌گذاری مستقیم تصاویر، فایل‌های ZIP/APK و ویس با سرعت بالا.",
         icon = Icons.Filled.AttachFile,
         subSteps = listOf(
-            "۱. روی آیکون گیره (📎) در کادر پایین چت بزنید تا منوی رسانه و فایل باز شود:",
-            "   • گالری: انتخاب سریع عکس یا ویدیو (بدون نیاز به مجوز سراسری حافظه).",
-            "   • فایل / ZIP / APK: انتخاب اسناد PDF، فایل‌های فشرده ZIP/RAR و فایل نصبی برنامه‌های اندروید (APK).",
-            "   • دوربین و ویدیو: عکس‌برداری یا ضبط ویدیوی فوری و ارسال مستقیم در چت.",
-            "   • موسیقی: انتخاب و ارسال فایل‌های صوتی و MP3.",
-            "۲. برای پیام صوتی فوری، آیکون میکروفون کنار کادر متن را لمس کنید، صحبت کنید (شکل‌موج زنده نمایش داده می‌شود) و سپس دکمه ارسال را بزنید یا برای لغو، سطل زباله را لمس کنید.",
-            "۳. پس از ارسال یا دریافت، با ضربه روی فایل می‌توانید آن را با برنامه‌های سیستم باز کنید و با ضربه روی عکس یا ویدیو وارد نمایشگر تمام‌صفحه با زوم و اشتراک‌گذاری شوید."
+            "آیکون گیره (📎) کنار کادر متن، دسترسی سریع به گالری، دوربین، موسیقی و فایل‌های سند/ZIP/APK را باز می‌کند.",
+            "برای ضبط پیام صوتی، آیکون میکروفون را لمس کنید تا شکل‌موج زنده ضبط شود و سپس ارسال یا لغو کنید.",
+            "با ضربه روی هر عکس یا ویدیو، نمایشگر تمام‌صفحه با بزرگ‌نمایی و اشتراک‌گذاری باز می‌شود."
         ),
-        proTip = "هنگام ارسال یا دریافت فایل‌های سنگین مثل ویدیو و APK، نوار پیشرفت درصد انتقال روی حباب پیام نمایش داده می‌شود و فایل‌ها تنها پس از تایید سلامت و تکمیل بایت‌ها ذخیره می‌شوند."
+        proTip = "هنگام انتقال فایل‌های حجیم، نوار پیشرفت درصد روی حباب پیام وضعیت دقیق انتقال را نشان می‌دهد."
     ),
     GuideStepSection(
         id = "groups_channels",
         stepNumber = 5,
         category = GuideCategory.ROOMS,
-        title = "ایجاد و مدیریت گروه و کانال تلگرامی",
-        summary = "ساخت گروه گفتگو یا کانال اطلاع‌رسانی با نقش‌های مدیریتی، لینک دعوت و نظرسنجی.",
+        title = "ساخت و مدیریت گروه و کانال",
+        summary = "تنظیم ادمین‌ها، لینک دعوت، حالت کند (Slow Mode) و نظرسنجی.",
         icon = Icons.Filled.Groups,
         subSteps = listOf(
-            "۱. از منوی کشویی یا دکمه شناور گوشه پایین تب چت‌ها، گزینه «گروه جدید» یا «کانال جدید» را انتخاب کنید.",
-            "۲. نام، توضیحات و تصویر اتاق را تعیین کنید و وضعیت عمومی (دارای لینک دعوت) یا خصوصی بودن را برگزینید.",
-            "۳. تنظیمات اختصاصی را مشخص کنید:",
-            "   • در کانال: با «امضای پیام‌ها (Sign Messages)» نام نویسنده زیر پست‌ها ثبت می‌شود و پست‌ها دارای شمارنده یکتای بازدید (👁️) هستند.",
-            "   • در گروه: می‌توانید گزینه «فقط ادمین‌ها پیام ارسال کنند» یا «حالت کند (Slow Mode)» با فاصله ۱۰، ۳۰ یا ۶۰ ثانیه را فعال کنید.",
-            "۴. با لمس نوار بالای صفحه چت وارد «اطلاعات گروه/کانال» شوید تا اعضا را اضافه یا حذف کنید، عضو را به «ادمین» ارتقا دهید، کاربر را بی‌صدا (Mute) کنید یا آرشیو رسانه‌ها و لینک‌ها را ببینید.",
-            "۵. برای ساخت نظرسنجی در گروه یا کانال، از منوی گیره (📎) گزینه «نظرسنجی» را انتخاب و پرسش و گزینه‌ها (تک‌انتخابی یا چندانتخابی) را ثبت کنید."
+            "از دکمه شناور تب چت‌ها یا منوی کشویی، «گروه جدید» یا «کانال جدید» را انتخاب کنید.",
+            "در کانال‌ها می‌توانید امضای پیام و شمارنده بازدید و در گروه‌ها حالت کند (۱۰ تا ۶۰ ثانیه) یا ارسال فقط توسط ادمین را فعال کنید.",
+            "با لمس نوار بالای اتاق وارد «اطلاعات» شوید تا اعضا و ادمین‌ها را مدیریت کرده و از منوی گیره نظرسنجی بسازید."
         ),
-        proTip = "در تب چت‌ها از فیلترهای بالای لیست (همه، شخصی، گروه‌ها، کانال‌ها) برای دسترسی سریع به هر دسته استفاده کنید."
+        proTip = "از فیلترهای بالای لیست گفتگوها برای دسترسی سریع به چت‌های شخصی، گروه‌ها یا کانال‌ها استفاده کنید."
     ),
     GuideStepSection(
         id = "voice_video_calls",
         stepNumber = 6,
         category = GuideCategory.CALLS_TIPS,
-        title = "تماس صوتی و تصویری زنده بدون اینترنت",
-        summary = "مکالمه صوتی و ویدیویی مستقیم بر بستر شبکه محلی Wi-Fi Direct.",
+        title = "تماس صوتی و تصویری آفلاین",
+        summary = "مکالمه مستقیم و رایگان بر بستر شبکه محلی Wi-Fi Direct.",
         icon = Icons.Filled.Call,
         subSteps = listOf(
-            "۱. پس از اتصال به مخاطب، وارد صفحه چت دو نفره شوید و از بالای صفحه آیکون تلفن (تماس صوتی) یا دوربین (تماس تصویری) را لمس کنید.",
-            "۲. در صورت درخواست سیستم، دسترسی میکروفون (برای تماس صوتی) و دوربین (برای تماس تصویری) را تایید کنید.",
-            "۳. در گوشی مقصد، نوار تماس ورودی با قابلیت پاسخ یا رد تماس در بالای صفحه ظاهر می‌شود.",
-            "۴. حین تماس می‌توانید میکروفون را قطع/وصل کنید، صدا را بین گوشی و بلندگو جابه‌جا کنید و در تماس تصویری بین دوربین جلو و عقب سوئیچ کنید.",
-            "۵. تمامی تماس‌های برقرارشده، بی‌پاسخ و ردشده همراه با مدت زمان در تب «تماس‌ها» ذخیره می‌شوند و با یک ضربه قابل تماس مجدد هستند."
+            "پس از اتصال به مخاطب، داخل صفحه چت روی آیکون تلفن (صوتی) یا دوربین (تصویری) بزنید.",
+            "دسترسی میکروفون و دوربین را تایید کنید؛ در گوشی مقابل نوار تماس ورودی ظاهر می‌شود.",
+            "حین مکالمه می‌توانید میکروفون را قطع کنید، بین بلندگو و گوشی جابه‌جا شوید یا دوربین جلو و عقب را تغییر دهید."
         ),
-        proTip = "برای بهترین کیفیت صدا و تصویر در تماس ویدیویی، فاصله دو گوشی در محدوده پوشش مستقیم Wi-Fi Direct و بدون موانع ضخیم باشد."
+        proTip = "تمام تماس‌ها همراه با مدت زمان در تب «تماس‌ها» ثبت شده و با یک لمس قابل شماره‌گیری مجدد هستند."
     ),
     GuideStepSection(
         id = "troubleshooting",
         stepNumber = 7,
         category = GuideCategory.CALLS_TIPS,
-        title = "رفع اشکال سریع و نکات فنی مهم",
-        summary = "راه‌حل فوری در صورت پیدانشدن دستگاه یا قطع شدن ارتباط.",
+        title = "رفع اشکال سریع اتصال",
+        summary = "راه‌حل فوری در صورت پیدانشدن گوشی یا ماندن در حالت اتصال.",
         icon = Icons.Filled.Build,
         subSteps = listOf(
-            "• دستگاه در اسکن دیده نمی‌شود: مطمئن شوید هر دو گوشی وارد تب «دستگاه‌های نزدیک» شده‌اند، Wi-Fi روشن است و در اندروید ۱۲ و قبل‌تر Location فعال است.",
-            "• خطا یا ماندن در حالت اتصال (Invited): در هر دو گوشی از منوی کشویی یا تب دستگاه‌های نزدیک گزینه «قطع اتصال» را بزنید، یک گوشی را به عنوان «ایجاد گروه میزبان» قرار دهید و با گوشی دیگر «اسکن اطراف» را دوباره بزنید.",
-            "• کندی ارسال فایل‌های خیلی بزرگ: هنگام انتقال فایل‌های چندصد مگابایتی، صفحه را در پیش‌زمینه نگه دارید تا سیستم‌عامل فرآیند انتقال سوکت را متوقف نکند.",
-            "• بازنشدن فایل نصبی (APK) یا ZIP: پیام رسان فایل را به‌صورت ایمن به اشتراک می‌گذارد؛ در اولین نصب APK از برنامه، تایید «نصب از منابع ناشناس» در تنظیمات اندروید لازم است."
+            "اگر دستگاهی دیده نمی‌شود، روشن بودن Wi-Fi، روشن بودن GPS و خاموش بودن VPN را روی هر دو گوشی بررسی کنید.",
+            "در صورت ماندن در وضعیت Invited، در هر دو گوشی «قطع اتصال» را بزنید و دوباره میزبان بسازید.",
+            "برای نصب فایل‌های APK اشتراکی در اولین بار، تایید «نصب از منابع ناشناس» در تنظیمات اندروید لازم است."
         ),
-        proTip = "همیشه پس از تغییر تنظیمات وای‌فای سیستم یا قطع ارتباط ناگهانی، یک بار دکمه «قطع اتصال وای‌فای دایرکت» را بزنید تا کانال شبکه کاملاً تازه شود."
+        proTip = "پس از تغییر تنظیمات وای‌فای سیستم، یک‌بار دکمه قطع اتصال Wi-Fi Direct را بزنید تا کانال تازه شود."
     ),
     GuideStepSection(
         id = "multiplayer_games_standard",
         stepNumber = 8,
         category = GuideCategory.GAMES,
-        title = "بازی‌های دو/چندنفره و استاندارد ساخت بازی (.peykgame)",
-        summary = "بازی دوز پیش‌فرض + وارد کردن بازی‌های اختصاصی و ساخت بازی با هوش مصنوعی.",
+        title = "مرکز بازی‌ها و استاندارد .peykgame",
+        summary = "دوز حرفه‌ای، بازی با هوش مصنوعی و ساخت بازی دلخواه با پرامپت آماده.",
         icon = Icons.Filled.SportsEsports,
         subSteps = listOf(
-            "۱. بازی پیش‌فرض دوز حرفه‌ای: از منوی کشویی وارد «بازی‌های دو و چندنفره» شوید (یا آیکون دسته بازی بالای چت را بزنید). بازی دوز از جدول ۳×۳ و ۴×۴، رقابت با وای‌فای دایرکت، دونفره روی یک گوشی و ربات هوشمند پشتیبانی می‌کند.",
-            "۲. استاندارد فایل بسته بازی (.peykgame): هر بازی اختصاصی یک فایل ZIP استاندارد (با پسوند .peykgame یا .zip) است که در ریشه آن فایل manifest.json و index.html همراه با فایل‌های محلی قرار دارد.",
-            "۳. مشخصات manifest.json: فیلدهای الزامی شامل schemaVersion: 1، gameId (مثلاً com.custom.chess)، title، minPlayers، maxPlayers، syncMode (\"turn_based\" یا \"realtime_state\") و entryPoint (\"index.html\") هستند.",
-            "۴. محیط اجرای ایزوله و آفلاین: بازی‌ها بدون اینترنت و بدون دسترسی به فایل‌های سیستم اجرا می‌شوند؛ بنابراین استفاده از CDN خارجی یا لود کد از اینترنت مجاز نیست.",
-            "۵. رابط شبکه window.PeykGame: برنامه به‌طور خودکار شیء window.PeykGame را تزریق می‌کند که شامل متدهای getContext()، sendAction(payload)، broadcastState(state, turnPeerId)، finishGame(winnerPeerId, summary, scores) و onEvent(callback) برای رویدادهای INIT، PLAYER_JOINED، ACTION، STATE، GAME_END و PLAYER_LEFT است.",
-            "۶. انتقال خودکار به دوستان: وقتی شما میزبان یک بازی .peykgame می‌شوید و دوستتان دعوت را می‌پذیرد، اگر بازی روی گوشی او نصب نباشد پیک به‌طور خودکار بسته بازی را با Wi-Fi Direct برایش ارسال و نصب می‌کند!"
+            "بازی «دوز حرفه‌ای» به‌صورت پیش‌فرض با پشتیبانی از جدول ۳×۳، ۴×۴، ربات هوشمند و رقابت Wi-Fi Direct آماده است.",
+            "بسته‌های اختصاصی .peykgame فایل‌های ZIP شامل manifest.json و index.html هستند که کاملاً آفلاین و ایزوله اجرا می‌شوند.",
+            "هنگام دعوت دوستان به بازی اختصاصی، اگر بسته روی گوشی آن‌ها نباشد به‌صورت خودکار با Wi-Fi Direct ارسال و نصب می‌شود."
         ),
-        proTip = "کافیست پرامپت استاندارد زیر را کپی کنید و در ChatGPT، Claude یا Gemini قرار دهید تا هوش مصنوعی بازی کامل را دقیقاً مطابق ساختار پیک تولید کند؛ سپس فایل ZIP را با پسوند .peykgame یا .zip وارد بخش بازی‌ها کنید."
+        proTip = "پرامپت آماده زیر را کپی کنید و در ChatGPT، Claude یا Gemini قرار دهید تا بازی دلخواهتان دقیقاً مطابق استاندارد پیک ساخته شود."
     )
 )
 
@@ -254,7 +243,7 @@ fun UserGuideScreen(
     val scope = rememberCoroutineScope()
     var selectedCategory by remember { mutableStateOf(GuideCategory.ALL) }
     var activeWalkthroughStep by remember { mutableIntStateOf(0) }
-    var expandedSectionId by remember { mutableStateOf(guideSections.first().id) }
+    var expandedSectionId by remember { mutableStateOf("") }
 
     val filteredSections = remember(selectedCategory) {
         if (selectedCategory == GuideCategory.ALL) {
@@ -290,14 +279,14 @@ fun UserGuideScreen(
                 title = {
                     Column {
                         Text(
-                            text = "راهنمای گام‌به‌گام پیک",
+                            text = "راهنمای سریع پیک",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "آموزش جامع، اصولی و دقیق امکانات نرم‌افزار",
+                            text = "۸ قدم ساده برای تسلط بر ارتباط آفلاین",
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.topBarContent.copy(alpha = 0.85f),
                             maxLines = 1,
@@ -314,190 +303,47 @@ fun UserGuideScreen(
                 .padding(innerPadding)
                 .navigationBarsPadding()
                 .testTag("guide_list"),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // 1. Sleek Interactive Step-by-Step Spotlight Navigator Card (Zero duplicated wall-of-text!)
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 600.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    palette.topBarContainer,
-                                    palette.accent
-                                )
-                            )
-                        )
-                        .padding(18.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "مرجع کامل پیام‌رسان آفلاین پیک",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "ارتباط مستقیم گوشی‌به‌گوشی با Wi-Fi Direct بدون نیاز به اینترنت",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.9f)
-                                )
+                GuideWalkthroughHeroCard(
+                    currentStep = currentStep,
+                    activeIndex = activeWalkthroughStep,
+                    totalSteps = guideSections.size,
+                    accent = palette.accent,
+                    onPrevious = {
+                        if (activeWalkthroughStep > 0) {
+                            activeWalkthroughStep -= 1
+                            val target = guideSections[activeWalkthroughStep]
+                            if (selectedCategory != GuideCategory.ALL && target.category != selectedCategory) {
+                                selectedCategory = GuideCategory.ALL
                             }
                         }
-
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color.White.copy(alpha = 0.15f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "مرور گام‌به‌گام: مرحله ${currentStep.stepNumber} از ${guideSections.size}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("guide_stepper_label")
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = Color.White.copy(alpha = 0.18f)
-                                    ) {
-                                        Text(
-                                            text = currentStep.category.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-                                LinearProgressIndicator(
-                                    progress = { (activeWalkthroughStep + 1).toFloat() / guideSections.size.toFloat() },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(3.dp)),
-                                    color = Color.White,
-                                    trackColor = Color.White.copy(alpha = 0.25f)
-                                )
-                                Text(
-                                    text = currentStep.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = currentStep.subSteps.first(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.92f),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            if (activeWalkthroughStep > 0) {
-                                                activeWalkthroughStep -= 1
-                                                val target = guideSections[activeWalkthroughStep]
-                                                expandedSectionId = target.id
-                                                if (selectedCategory != GuideCategory.ALL && target.category != selectedCategory) {
-                                                    selectedCategory = GuideCategory.ALL
-                                                }
-                                            }
-                                        },
-                                        enabled = activeWalkthroughStep > 0,
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            contentColor = Color.White,
-                                            disabledContentColor = Color.White.copy(alpha = 0.4f)
-                                        ),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .testTag("guide_prev_step_button")
-                                    ) {
-                                        Text("گام قبلی", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    Button(
-                                        onClick = {
-                                            if (activeWalkthroughStep < guideSections.lastIndex) {
-                                                activeWalkthroughStep += 1
-                                                val target = guideSections[activeWalkthroughStep]
-                                                expandedSectionId = target.id
-                                                if (selectedCategory != GuideCategory.ALL && target.category != selectedCategory) {
-                                                    selectedCategory = GuideCategory.ALL
-                                                }
-                                            } else {
-                                                onGoToNearbyPeers()
-                                            }
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color.White,
-                                            contentColor = palette.topBarContainer
-                                        ),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .testTag("guide_next_step_button")
-                                    ) {
-                                        Text(
-                                            text = if (activeWalkthroughStep < guideSections.lastIndex) {
-                                                "گام بعدی"
-                                            } else {
-                                                "شروع اسکن اتصال"
-                                            },
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
+                    },
+                    onNextOrFinish = {
+                        if (activeWalkthroughStep < guideSections.lastIndex) {
+                            activeWalkthroughStep += 1
+                            val target = guideSections[activeWalkthroughStep]
+                            if (selectedCategory != GuideCategory.ALL && target.category != selectedCategory) {
+                                selectedCategory = GuideCategory.ALL
                             }
+                        } else {
+                            onGoToNearbyPeers()
                         }
+                    },
+                    onOpenCurrentChapter = {
+                        if (selectedCategory != GuideCategory.ALL && currentStep.category != selectedCategory) {
+                            selectedCategory = GuideCategory.ALL
+                        }
+                        expandedSectionId = currentStep.id
                     }
-                }
+                )
             }
 
+            // 2. Clean Category Filter Pills (Replaces clunky default FilterChips)
             item {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -506,276 +352,582 @@ fun UserGuideScreen(
                         .widthIn(max = 600.dp)
                 ) {
                     itemsIndexed(GuideCategory.entries, key = { _, item -> item.name }) { _, category ->
-                        FilterChip(
-                            selected = selectedCategory == category,
+                        val isSelected = selectedCategory == category
+                        Surface(
                             onClick = {
                                 selectedCategory = category
-                                val firstMatch = if (category == GuideCategory.ALL) {
-                                    guideSections.firstOrNull()
+                                if (category == GuideCategory.ALL) {
+                                    expandedSectionId = ""
                                 } else {
-                                    guideSections.firstOrNull { it.category == category }
-                                }
-                                if (firstMatch != null) {
-                                    expandedSectionId = firstMatch.id
+                                    val firstMatch = guideSections.firstOrNull { it.category == category }
+                                    if (firstMatch != null) {
+                                        expandedSectionId = firstMatch.id
+                                        val idx = guideSections.indexOfFirst { it.id == firstMatch.id }
+                                        if (idx >= 0) activeWalkthroughStep = idx
+                                    }
                                 }
                             },
-                            label = { Text(category.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            modifier = Modifier.testTag("guide_filter_${category.name.lowercase()}")
-                        )
-                    }
-                }
-            }
-
-            itemsIndexed(filteredSections, key = { _, section -> section.id }) { _, section ->
-                val isExpanded = expandedSectionId == section.id
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    tonalElevation = if (isExpanded) 4.dp else 1.dp,
-                    shadowElevation = if (isExpanded) 2.dp else 0.dp,
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 600.dp)
-                        .animateContentSize(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        )
-                        .testTag("guide_section_${section.id}")
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
+                            shape = RoundedCornerShape(50),
+                            color = if (isSelected) palette.accent else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) palette.accent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                            ),
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    expandedSectionId = if (isExpanded) "" else section.id
-                                    val idx = guideSections.indexOfFirst { it.id == section.id }
-                                    if (idx >= 0) activeWalkthroughStep = idx
-                                }
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 38.dp)
+                                .testTag("guide_filter_${category.name.lowercase()}")
                         ) {
                             Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.accent.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                             ) {
-                                Icon(
-                                    imageVector = section.icon,
-                                    contentDescription = null,
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = palette.accent.copy(alpha = 0.12f)
-                                    ) {
-                                        Text(
-                                            text = "گام ${section.stepNumber}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.accent,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = section.category.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = section.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = if (isExpanded) Int.MAX_VALUE else 2,
+                                    text = category.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = section.summary,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = if (isExpanded) Int.MAX_VALUE else 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Icon(
-                                imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                contentDescription = if (isExpanded) "بستن بخش" else "باز کردن بخش",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        AnimatedVisibility(visible = isExpanded) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                HorizontalDivider(
-                                    thickness = 0.6.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant
-                                )
-                                section.subSteps.forEach { stepLine ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.Top
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.CheckCircle,
-                                            contentDescription = null,
-                                            tint = palette.accent,
-                                            modifier = Modifier
-                                                .padding(top = 3.dp)
-                                                .size(15.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = stepLine,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = palette.accent.copy(alpha = 0.09f),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(11.dp),
-                                        verticalAlignment = Alignment.Top
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.TipsAndUpdates,
-                                            contentDescription = null,
-                                            tint = palette.accent,
-                                            modifier = Modifier
-                                                .padding(top = 2.dp)
-                                                .size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "نکته حرفه‌ای: ${section.proTip}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                }
-
-                                if (section.id == "multiplayer_games_standard") {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(
-                                                text = "پرامپت آماده برای ChatGPT / Claude / Gemini",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = palette.accent
-                                            )
-                                            Text(
-                                                text = PeykGameStandardSpec.AI_PROMPT_TEMPLATE.trim().take(420) + "...",
-                                                style = MaterialTheme.typography.bodySmall.copy(
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontSize = 11.sp
-                                                ),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Button(
-                                                    onClick = {
-                                                        clipboard.setText(AnnotatedString(PeykGameStandardSpec.AI_PROMPT_TEMPLATE))
-                                                        scope.launch {
-                                                            snackbarHostState.showSnackbar("پرامپت استاندارد ساخت بازی کپی شد!")
-                                                        }
-                                                    },
-                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .heightIn(min = 48.dp)
-                                                        .testTag("guide_copy_ai_prompt_button")
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Filled.ContentCopy,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Text(
-                                                        text = "کپی پرامپت کامل",
-                                                        fontSize = 13.sp,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                OutlinedButton(
-                                                    onClick = onOpenGamesHub,
-                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                                    modifier = Modifier
-                                                        .heightIn(min = 48.dp)
-                                                        .testTag("guide_open_games_button")
-                                                ) {
-                                                    Text(
-                                                        text = "مرکز بازی‌ها",
-                                                        fontSize = 13.sp,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
                             }
                         }
                     }
                 }
             }
 
+            // 3. Compact Chapter List Header
             item {
-                OutlinedButton(
-                    onClick = onGoToNearbyPeers,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 600.dp)
-                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "فهرست فصل‌های آموزشی (${filteredSections.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "برای مطالعه لمس کنید",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // 4. Clean Accordion Chapter Cards
+            itemsIndexed(filteredSections, key = { _, section -> section.id }) { _, section ->
+                val isExpanded = expandedSectionId == section.id
+                val isHighlighted = currentStep.id == section.id
+                GuideChapterCard(
+                    section = section,
+                    isExpanded = isExpanded,
+                    isHighlighted = isHighlighted,
+                    accent = palette.accent,
+                    onToggle = {
+                        expandedSectionId = if (isExpanded) "" else section.id
+                        val idx = guideSections.indexOfFirst { it.id == section.id }
+                        if (idx >= 0) activeWalkthroughStep = idx
+                    },
+                    onCopyPrompt = {
+                        clipboard.setText(AnnotatedString(PeykGameStandardSpec.AI_PROMPT_TEMPLATE))
+                        scope.launch {
+                            snackbarHostState.showSnackbar("پرامپت استاندارد ساخت بازی کپی شد!")
+                        }
+                    },
+                    onOpenGamesHub = onOpenGamesHub
+                )
+            }
+
+            // 5. Bottom Direct Action Button
+            item {
+                Spacer(modifier = Modifier.height(2.dp))
+                Button(
+                    onClick = onGoToNearbyPeers,
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
+                        .heightIn(min = 50.dp)
                         .testTag("guide_open_nearby_button")
                 ) {
                     Icon(
                         imageVector = Icons.Filled.WifiTethering,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "رفتن به بخش اتصال دستگاه‌های نزدیک",
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideWalkthroughHeroCard(
+    currentStep: GuideStepSection,
+    activeIndex: Int,
+    totalSteps: Int,
+    accent: Color,
+    onPrevious: () -> Unit,
+    onNextOrFinish: () -> Unit,
+    onOpenCurrentChapter: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, GuideCyan.copy(alpha = 0.24f)),
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 600.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .background(Brush.linearGradient(listOf(GuideHeroTop, GuideHeroBottom)))
+                .padding(16.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Header Row: Stepper Progress & Category Pill
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(GuideCyan.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = null,
+                                tint = GuideCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text(
+                            text = "مرور گام‌به‌گام: مرحله ${currentStep.stepNumber} از $totalSteps",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("guide_stepper_label")
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = OnlineGreen.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, OnlineGreen.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = currentStep.category.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = OnlineGreen,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                // Segmented 8-step Stepper Bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    for (i in 0 until totalSteps) {
+                        val filled = i <= activeIndex
+                        val isCurrent = i == activeIndex
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    when {
+                                        isCurrent -> GuideCyan
+                                        filled -> OnlineGreen.copy(alpha = 0.78f)
+                                        else -> Color.White.copy(alpha = 0.16f)
+                                    }
+                                )
+                        )
+                    }
+                }
+
+                // Active Step Brief Preview (Clean animated transition, no duplicated bullets!)
+                AnimatedContent(
+                    targetState = currentStep,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "guide_hero_step"
+                ) { step ->
+                    Surface(
+                        onClick = onOpenCurrentChapter,
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White.copy(alpha = 0.07f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(accent.copy(alpha = 0.24f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = step.icon,
+                                    contentDescription = null,
+                                    tint = GuideCyan,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = step.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = step.summary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Prev / Next Controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onPrevious,
+                        enabled = activeIndex > 0,
+                        shape = RoundedCornerShape(13.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (activeIndex > 0) Color.White.copy(alpha = 0.30f)
+                            else Color.White.copy(alpha = 0.12f)
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = Color.White,
+                            disabledContentColor = Color.White.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("guide_prev_step_button")
+                    ) {
+                        Text("گام قبلی", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Button(
+                        onClick = onNextOrFinish,
+                        shape = RoundedCornerShape(13.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accent,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("guide_next_step_button")
+                    ) {
+                        Text(
+                            text = if (activeIndex < totalSteps - 1) "گام بعدی" else "شروع اسکن اتصال",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideChapterCard(
+    section: GuideStepSection,
+    isExpanded: Boolean,
+    isHighlighted: Boolean,
+    accent: Color,
+    onToggle: () -> Unit,
+    onCopyPrompt: () -> Unit,
+    onOpenGamesHub: () -> Unit
+) {
+    val borderColor = when {
+        isExpanded -> accent.copy(alpha = 0.50f)
+        isHighlighted -> GuideCyan.copy(alpha = 0.38f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        tonalElevation = if (isExpanded) 3.dp else 1.dp,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 600.dp)
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+            .testTag("guide_section_${section.id}")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(
+                            if (isExpanded || isHighlighted) accent.copy(alpha = 0.16f)
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = section.icon,
+                        contentDescription = null,
+                        tint = if (isExpanded || isHighlighted) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "فصل ${section.stepNumber}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = accent
+                        )
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = section.category.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = section.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = if (isExpanded) Int.MAX_VALUE else 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = section.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (isExpanded) Int.MAX_VALUE else 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = if (isExpanded) "بستن بخش" else "باز کردن بخش",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            AnimatedVisibility(visible = isExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HorizontalDivider(
+                        thickness = 0.6.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                    )
+
+                    section.subSteps.forEachIndexed { index, stepLine ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(accent.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${index + 1}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent
+                                )
+                            }
+                            Text(
+                                text = stepLine,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = GuideTipAmber.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, GuideTipAmber.copy(alpha = 0.30f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(11.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.TipsAndUpdates,
+                                contentDescription = null,
+                                tint = GuideTipAmber,
+                                modifier = Modifier
+                                    .padding(top = 1.dp)
+                                    .size(18.dp)
+                            )
+                            Text(
+                                text = section.proTip,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    if (section.id == "multiplayer_games_standard") {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "پرامپت آماده برای ChatGPT / Claude / Gemini",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent
+                                )
+                                Text(
+                                    text = PeykGameStandardSpec.AI_PROMPT_TEMPLATE.trim().take(280) + "...",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = onCopyPrompt,
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = accent),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("guide_copy_ai_prompt_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.ContentCopy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "کپی پرامپت کامل",
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = onOpenGamesHub,
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("guide_open_games_button")
+                                    ) {
+                                        Text(
+                                            text = "مرکز بازی‌ها",
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
