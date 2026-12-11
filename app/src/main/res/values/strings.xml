@@ -18,11 +18,13 @@
     <string name="spotlight_skip">رد کردن</string>
     <string name="spotlight_finish">پایان</string>
     <string name="spotlight_overlay_cd">تور آشنایی تعاملی با برنامه</string>
-    <string name="spotlight_restart_menu">تور راهنمای صفحه اصلی</string>
-    <string name="spotlight_restart_feedback">تور آشنایی با بخش‌های اصلی برنامه مجدداً اجرا شد</string>
+    <string name="spotlight_button_cd">تور راهنمای تعاملی این بخش</string>
+    <string name="spotlight_restart_menu">تور راهنمای این بخش</string>
+    <string name="spotlight_restart_feedback">تور راهنمای تعاملی برای بخش فعلی اجرا شد</string>
 
+    <!-- Home: Chats Tab -->
     <string name="spotlight_home_menu_title">منو و تنظیمات پیک</string>
-    <string name="spotlight_home_menu_desc">از اینجا پروفایل خود را ویرایش کنید، گروه و کانال بسازید، بازی‌های چندنفره را باز کنید یا راهنمای برنامه را ببینید.</string>
+    <string name="spotlight_home_menu_desc">از اینجا پروفایل خود را ویرایش کنید، ظاهر برنامه را تغییر دهید، بازی‌های چندنفره را باز کنید یا راهنما را ببینید.</string>
 
     <string name="spotlight_home_search_title">جستجوی فوری گفتگوها</string>
     <string name="spotlight_home_search_desc">نام مخاطبان، گروه‌ها یا متن آخرین پیام‌ها را بدون نیاز به اینترنت در لحظه پیدا کنید.</string>
@@ -34,5 +36,102 @@
     <string name="spotlight_home_nearby_desc">برای یافتن گوشی‌های اطراف با Wi-Fi Direct و گفتگوی مستقیم بدون اینترنت وارد این بخش شوید.</string>
 
     <string name="spotlight_home_fab_title">شروع سریع و ساخت اتاق</string>
-    <string name="spotlight_home_fab_desc">در تب چت‌ها گروه یا کانال جدید بسازید و در تب دستگاه‌های نزدیک اسکن سریع اطراف را اجرا کنید.</string>
+    <string name="spotlight_home_fab_desc">با آیکون مداد شناور در هر لحظه گروه جدید، کانال جدید یا پویش سریع دستگاه‌های نزدیک را اجرا کنید.</string>
+
+    <!-- Home: Nearby Devices Tab -->
+    <string name="spotlight_nearby_stage_title">اسکادران سه‌بعدی موشک‌های پیک</string>
+    <string name="spotlight_nearby_stage_desc">زاویه دید سه‌بعدی را با کشیدن انگشت بچرخانید، وضعیت اتصال و تعداد دستگاه‌ها را ببینید یا برای پویش سریع لمس کنید.</string>
+
+    <string name="spotlight_nearby_perm_title">مجوز جستجوی Wi-Fi Direct</string>
+    <string name="spotlight_nearby_perm_desc">برای شناسایی گوشی‌های اطراف بدون نیاز به اینترنت و روتر، ابتدا دسترسی مکان و دستگاه‌های نزدیک را تایید کنید.</string>
+
+    <string name="spotlight_nearby_scan_title">پویش هوایی دستگاه‌های نزدیک</string>
+    <string name="spotlight_nearby_scan_desc">با لمس این دکمه، پیک گوشی‌های اطراف را در برد Wi-Fi Direct جستجو کرده و در لیست پایین نمایش می‌دهد.</string>
+
+    <string name="spotlight_nearby_host_title">ایجاد میزبان یا قطع اتصال</string>
+    <string name="spotlight_nearby_host_desc">برای تشکیل شبکه محلی یک گوشی «ایجاد میزبان» را بزند تا بقیه دستگاه‌ها به‌راحتی به آن متصل شوند.</string>
+
+    <string name="spotlight_nearby_fab_title">دکمه پویش سریع</string>
+    <string name="spotlight_nearby_fab_desc">در تب دستگاه‌های نزدیک و تماس‌ها همیشه از اینجا پویش سریع و بررسی پیش‌نیازها را اجرا کنید.</string>
+
+    <!-- Home: Calls Tab -->
+    <string name="spotlight_calls_history_title">تاریخچه تماس‌های آفلاین</string>
+    <string name="spotlight_calls_history_desc">تماس‌های صوتی و تصویری Wi-Fi Direct همراه با مدت مکالمه در اینجا ثبت شده و با یک لمس قابل شماره‌گیری مجدد هستند.</string>
+
+    <string name="spotlight_calls_clear_title">پاک کردن تاریخچه تماس</string>
+    <string name="spotlight_calls_clear_desc">برای خلوت کردن لیست تماس‌ها می‌توانید تمام سوابق مکالمه را با یک لمس پاک کنید.</string>
+
+    <string name="spotlight_calls_fab_title">اتصال سریع برای تماس</string>
+    <string name="spotlight_calls_fab_desc">قبل از تماس مستقیم کافی است از طریق پویش سریع با گوشی مقصد از راه Wi-Fi Direct متصل شوید.</string>
+
+    <string name="spotlight_calls_chats_title">بازگشت به گفتگوها</string>
+    <string name="spotlight_calls_chats_desc">هر زمان خواستید با لمس تب چت‌ها به فهرست پیام‌ها، گروه‌ها و کانال‌های خود برگردید.</string>
+
+    <!-- Chat Screen -->
+    <string name="spotlight_chat_header_title">اطلاعات و تنظیمات گفتگو</string>
+    <string name="spotlight_chat_header_desc">با لمس نام بالای صفحه وارد پروفایل مخاطب، لیست اعضا، رسانه‌ها، فایل‌ها و مدیریت ادمین‌های گروه یا کانال شوید.</string>
+
+    <string name="spotlight_chat_call_title">تماس صوتی و تصویری مستقیم</string>
+    <string name="spotlight_chat_call_desc">هنگام اتصال به مخاطب، بدون اینترنت و کاملاً رایگان تماس صوتی یا تصویری برقرار کنید.</string>
+
+    <string name="spotlight_chat_games_title">دعوت به بازی آفلاین</string>
+    <string name="spotlight_chat_games_desc">از همین گفتگو دوستتان را به بازی دوز یا بازی‌های اختصاصی پیک روی Wi-Fi Direct دعوت کنید.</string>
+
+    <string name="spotlight_chat_more_title">گزینه‌های پیشرفته گفتگو</string>
+    <string name="spotlight_chat_more_desc">جستجو در پیام‌ها، ارسال بی‌صدا در گروه‌ها و تغییر ظاهر چت (تلگرام یا واتساپ) در این منو قرار دارد.</string>
+
+    <string name="spotlight_chat_attach_title">پیوست فایل، عکس، دوربین و نظرسنجی</string>
+    <string name="spotlight_chat_attach_desc">تصویر، ویدیو، اسناد ZIP/APK یا نظرسنجی گروهی را مستقیماً برای دستگاه متصل ارسال کنید.</string>
+
+    <string name="spotlight_chat_mic_title">ضبط پیام صوتی یا ارسال متن</string>
+    <string name="spotlight_chat_mic_desc">هنگام خالی بودن کادر متن با لمس میکروفون ویس ضبط کنید و پس از نوشتن متن پیام را بفرستید.</string>
+
+    <!-- Chat Info Screen -->
+    <string name="spotlight_info_actions_title">ابزارهای سریع اتاق</string>
+    <string name="spotlight_info_actions_desc">اعلان‌ها را بی‌صدا کنید، گفتگو را در بالای لیست پین نمایید یا اطلاعات گروه را با دستگاه‌های متصل همگام کنید.</string>
+
+    <string name="spotlight_info_tabs_title">بایگانی اعضا، رسانه و فایل‌ها</string>
+    <string name="spotlight_info_tabs_desc">بین فهرست اعضای گروه و تمام عکس‌ها، ویدیوها، فایل‌ها و ویس‌های ردوبدل‌شده جابه‌جا شوید.</string>
+
+    <string name="spotlight_info_edit_title">ویرایش مشخصات اتاق</string>
+    <string name="spotlight_info_edit_desc">مدیران می‌توانند نام، توضیحات و تصویر گروه یا کانال را از اینجا ویرایش کنند.</string>
+
+    <!-- Create Room Screen -->
+    <string name="spotlight_create_avatar_title">تصویر اختصاصی اتاق</string>
+    <string name="spotlight_create_avatar_desc">یک عکس دلخواه از گالری برای نمایه گروه یا کانال خود انتخاب کنید.</string>
+
+    <string name="spotlight_create_title_title">نام و توضیحات اتاق</string>
+    <string name="spotlight_create_title_desc">نامی مشخص برای گروه یا کانال بنویسید تا مخاطبان متصل به‌سرعت آن را بشناسند.</string>
+
+    <string name="spotlight_create_settings_title">تنظیمات دسترسی و حالت کند</string>
+    <string name="spotlight_create_settings_desc">عمومی یا خصوصی بودن اتاق، امضای پیام‌های کانال و فاصله زمانی ارسال پیام را تنظیم کنید.</string>
+
+    <string name="spotlight_create_confirm_title">ساخت و شروع گفتگو</string>
+    <string name="spotlight_create_confirm_desc">پس از وارد کردن نام و انتخاب اعضای حاضر، تیک بالا را بزنید تا اتاق ساخته شود.</string>
+
+    <!-- Games Hub Screen -->
+    <string name="spotlight_games_neon_title">پرواز در شهر نئونی ۳بعدی</string>
+    <string name="spotlight_games_neon_desc">از میان آسمان‌خراش‌های نئونی عبور کنید، حلقه‌های انرژی را بگیرید، از برخورد با برج‌ها جاخالی دهید و با دوستان یا ربات‌ها مسابقه بدهید.</string>
+
+    <string name="spotlight_games_ttt_title">دوز حرفه‌ای آنلاین‌آفلاین</string>
+    <string name="spotlight_games_ttt_desc">دونفره با Wi-Fi Direct رقابت کنید، مقابل ربات هوشمند تمرین کنید یا دو نفره روی یک گوشی بازی کنید.</string>
+
+    <string name="spotlight_games_studio_title">استودیو و نصب بازی‌های پیک</string>
+    <string name="spotlight_games_studio_desc">فایل‌های .peykgame را وارد کنید، بازی نمونه را نصب نمایید یا پرامپت آماده ساخت بازی با هوش مصنوعی را کپی کنید.</string>
+
+    <string name="spotlight_games_library_title">کتابخانه بازی‌های نصب‌شده</string>
+    <string name="spotlight_games_library_desc">تمام بازی‌های اختصاصی نصب‌شده در اینجا جمع می‌شوند و هنگام دعوت دوست به‌طور خودکار برایش ارسال خواهند شد.</string>
+
+    <string name="spotlight_games_guide_title">راهنمای استاندارد peykgame</string>
+    <string name="spotlight_games_guide_desc">برای دیدن جزئیات فنی ساخت و اشتراک‌گذاری بازی‌های اختصاصی پیک وارد راهنما شوید.</string>
+
+    <!-- User Guide Screen -->
+    <string name="spotlight_guide_hero_title">مرور تعاملی ۸ گام تسلط</string>
+    <string name="spotlight_guide_hero_desc">با دکمه‌های قبلی و بعدی، مهم‌ترین قابلیت‌های پیک را گام‌به‌گام مرور کنید یا جزئیات فصل فعلی را باز نمایید.</string>
+
+    <string name="spotlight_guide_filters_title">فیلتر موضوعی آموزش‌ها</string>
+    <string name="spotlight_guide_filters_desc">موضوع مورد نظر مثل اتصال آفلاین، چت و فایل یا بازی‌ها را انتخاب کنید تا فقط فصل‌های مرتبط نمایش داده شوند.</string>
+
+    <string name="spotlight_guide_nearby_title">شروع مستقیم اتصال</string>
+    <string name="spotlight_guide_nearby_desc">پس از مطالعه راهنما، با یک لمس مستقیم به بخش رادار دستگاه‌های نزدیک بروید.</string>
 </resources>

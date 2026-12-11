@@ -140,4 +140,38 @@ class SpotlightTourTest {
         assertEquals(target.y, impact.y, 0.01f)
         assertEquals(0f, impact.z, 0.01f)
     }
+
+    @Test
+    fun `SpotlightTourState dismiss hides overlay without marking section completed`() = runTest {
+        var persistedCount = 0
+        val steps = listOf(
+            SpotlightStep(id = "s1", targetId = "t1", title = "Step 1", description = "Desc 1")
+        )
+        val state = SpotlightTourState(steps = steps) { persistedCount++ }
+        state.viewportSize = IntSize(1080, 2200)
+        state.isRootLaidOut = true
+        state.registerTarget(SpotlightTargetInfo("t1", Rect(10f, 10f, 100f, 100f)))
+
+        assertTrue(state.startIfReady())
+        assertTrue(state.isActive)
+
+        state.dismiss()
+        assertFalse(state.isActive)
+        assertEquals(0, persistedCount)
+    }
+
+    @Test
+    fun `PeykSpotlightSections defines unique section keys for all screens and tabs`() {
+        val keys = listOf(
+            com.example.ui.spotlight.PeykSpotlightSections.HOME_CHATS,
+            com.example.ui.spotlight.PeykSpotlightSections.HOME_NEARBY,
+            com.example.ui.spotlight.PeykSpotlightSections.HOME_CALLS,
+            com.example.ui.spotlight.PeykSpotlightSections.CHAT_ROOM,
+            com.example.ui.spotlight.PeykSpotlightSections.CHAT_INFO,
+            com.example.ui.spotlight.PeykSpotlightSections.CREATE_ROOM,
+            com.example.ui.spotlight.PeykSpotlightSections.GAMES_HUB,
+            com.example.ui.spotlight.PeykSpotlightSections.USER_GUIDE
+        )
+        assertEquals(8, keys.toSet().size)
+    }
 }

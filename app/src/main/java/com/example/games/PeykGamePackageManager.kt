@@ -332,8 +332,8 @@ class PeykGamePackageManager(
         if (!VALID_GAME_ID_REGEX.matches(manifest.gameId) || manifest.gameId.contains("..")) {
             return "شناسه gameId باید ۳ تا ۶۴ کاراکتر انگلیسی (a-z، عدد، نقطه، _ یا -) باشد."
         }
-        if (manifest.gameId == BUILT_IN_TICTACTOE_ID) {
-            return "شناسه $BUILT_IN_TICTACTOE_ID رزرو شده است."
+        if (manifest.gameId == BUILT_IN_TICTACTOE_ID || manifest.gameId == BUILT_IN_NEON_CITY_ID) {
+            return "شناسه ${manifest.gameId} رزرو شده است."
         }
         if (!expectedGameId.isNullOrBlank() && manifest.gameId != expectedGameId) {
             return "شناسه بسته دریافت‌شده با بازی میزبان مطابقت ندارد."

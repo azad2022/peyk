@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RocketLaunch
-import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VpnKeyOff
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.Wifi
@@ -115,33 +114,33 @@ fun ScanPrerequisitesDialog(
                 .testTag("scan_prerequisites_dialog")
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Hero 3D Mascot Pre-Flight Hangar Stage
+                // Theme-Integrated 3D Mascot Pre-Flight Stage (No Dark Box Backdrop)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(172.dp)
-                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 ) {
                     PeykMascotHangar3DStage(
                         stepStates = stepStates,
                         hasCriticalError = readiness.isVpnActive,
                         isReadyForTakeoff = readiness.isReadyToScan,
                         accent = palette.accent,
+                        isDark = palette.isDark,
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    // Top Floating Telemetry Pills
+                    // Top Native Telemetry Pills
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = Color.Black.copy(alpha = 0.36f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.86f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -151,12 +150,12 @@ fun ScanPrerequisitesDialog(
                                 Icon(
                                     imageVector = Icons.Filled.RocketLaunch,
                                     contentDescription = null,
-                                    tint = Color(0xFF38BDF8),
+                                    tint = palette.accent,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
                                     text = "آشیانه پرواز پیک",
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -167,8 +166,8 @@ fun ScanPrerequisitesDialog(
 
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = statusBadgeColor.copy(alpha = 0.22f),
-                            border = BorderStroke(1.dp, statusBadgeColor.copy(alpha = 0.65f))
+                            color = statusBadgeColor.copy(alpha = if (palette.isDark) 0.22f else 0.14f),
+                            border = BorderStroke(1.dp, statusBadgeColor.copy(alpha = 0.55f))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -183,7 +182,7 @@ fun ScanPrerequisitesDialog(
                                 )
                                 Text(
                                     text = if (readiness.isReadyToScan) "آماده پرواز (۴/۴)" else "$readyCount از ۴ آماده",
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1
@@ -191,35 +190,11 @@ fun ScanPrerequisitesDialog(
                             }
                         }
                     }
-
-                    // Bottom Interactive Turntable Hint
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color.Black.copy(alpha = 0.28f),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.TouchApp,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.72f),
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = "برای چرخش سه‌بعدی بکشید",
-                                color = Color.White.copy(alpha = 0.78f),
-                                fontSize = 10.sp,
-                                maxLines = 1
-                            )
-                        }
-                    }
                 }
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+                )
 
                 // Header Summary
                 Column(
@@ -382,7 +357,10 @@ fun ScanPrerequisitesDialog(
                         shape = RoundedCornerShape(16.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (readiness.isReadyToScan) OnlineGreen else palette.accent
+                            containerColor = OnlineGreen,
+                            contentColor = Color(0xFF042914),
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -429,15 +407,16 @@ private fun PrerequisiteCheckCard(
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null
 ) {
+    val palette = LocalChatPalette.current
     val statusColor = when {
         passed -> OnlineGreen
-        isCriticalError -> CallRejectRed
+        isCriticalError -> MaterialTheme.colorScheme.error
         else -> pendingColor
     }
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = statusColor.copy(alpha = if (passed) 0.08f else 0.10f),
-        border = BorderStroke(1.dp, statusColor.copy(alpha = if (passed) 0.30f else 0.42f)),
+        color = statusColor.copy(alpha = if (passed) 0.10f else 0.12f),
+        border = BorderStroke(1.dp, statusColor.copy(alpha = if (passed) 0.34f else 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(rowTag)
@@ -466,7 +445,8 @@ private fun PrerequisiteCheckCard(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = subtitle,
@@ -493,7 +473,8 @@ private fun PrerequisiteCheckCard(
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isCriticalError) CallRejectRed else accentColor
+                            containerColor = if (isCriticalError) CallRejectRed else accentColor,
+                            contentColor = if (isCriticalError) Color.White else palette.onAccent
                         ),
                         modifier = Modifier
                             .weight(1f)

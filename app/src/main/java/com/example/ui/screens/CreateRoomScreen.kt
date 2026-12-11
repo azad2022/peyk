@@ -34,10 +34,13 @@ import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,13 +65,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.local.PeerChatEntity
 import com.example.ui.components.PeerAvatar
+import com.example.ui.spotlight.PeykSpotlightSections
+import com.example.ui.spotlight.SectionSpotlightAutoLauncher
+import com.example.ui.spotlight.SpotlightTourOverlay
+import com.example.ui.spotlight.rememberCreateRoomSpotlightSteps
+import com.example.ui.spotlight.rememberSpotlightTourState
+import com.example.ui.spotlight.spotlightOverlayRoot
+import com.example.ui.spotlight.spotlightTarget
 import com.example.ui.theme.LocalChatPalette
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -84,9 +98,24 @@ fun CreateRoomScreen(
         onlyAdminsCanPost: Boolean,
         avatarUri: Uri?,
         selectedPeers: List<PeerChatEntity>
-    ) -> Unit
+    ) -> Unit,
+    completedSpotlightSections: Set<String> = emptySet(),
+    isPreferencesHydrated: Boolean = false,
+    onCompleteSpotlightSection: (String) -> Unit = {}
 ) {
     val palette = LocalChatPalette.current
+    val scope = rememberCoroutineScope()
+    val spotlightSteps = rememberCreateRoomSpotlightSteps()
+    val spotlightState = rememberSpotlightTourState(
+        steps = spotlightSteps,
+        onPersistCompleted = { onCompleteSpotlightSection(PeykSpotlightSections.CREATE_ROOM) }
+    )
+    SectionSpotlightAutoLauncher(
+        sectionId = PeykSpotlightSections.CREATE_ROOM,
+        spotlightState = spotlightState,
+        completedSections = completedSpotlightSections,
+        isPreferencesHydrated = isPreferencesHydrated
+    )
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var isPublic by remember { mutableStateOf(true) }
@@ -118,6 +147,11 @@ fun CreateRoomScreen(
         }
     }
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .spotlightOverlayRoot(spotlightState)
+    ) {
     Scaffold(
         contentWindowInsets = WindowInsets.statusBars,
         topBar = {
@@ -143,9 +177,20 @@ fun CreateRoomScreen(
                 },
                 actions = {
                     IconButton(
+                        onClick = { scope.launch { spotlightState.startIfReady(force = true) } },
+                        modifier = Modifier.testTag("create_room_spotlight_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.TipsAndUpdates,
+                            contentDescription = stringResource(R.string.spotlight_button_cd)
+                        )
+                    }
+                    IconButton(
                         onClick = submit,
                         enabled = title.trim().isNotEmpty(),
-                        modifier = Modifier.testTag("confirm_create_room_icon")
+                        modifier = Modifier
+                            .spotlightTarget(spotlightState, "confirm_create_room_icon")
+                            .testTag("confirm_create_room_icon")
                     ) {
                         Icon(Icons.Filled.Check, contentDescription = "ایجاد")
                     }
@@ -179,6 +224,7 @@ fun CreateRoomScreen(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             }
+                            .spotlightTarget(spotlightState, "pick_room_avatar_button")
                             .testTag("pick_room_avatar_button"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -193,7 +239,7 @@ fun CreateRoomScreen(
                             Icon(
                                 imageVector = Icons.Filled.AddAPhoto,
                                 contentDescription = "انتخاب عکس",
-                                tint = Color.White,
+                                tint = palette.onAccent,
                                 modifier = Modifier.size(28.dp)
                             )
                         }
@@ -206,6 +252,7 @@ fun CreateRoomScreen(
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
+                            .spotlightTarget(spotlightState, "room_title_input")
                             .testTag("room_title_input")
                     )
                 }
@@ -226,8 +273,11 @@ fun CreateRoomScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    tonalElevation = 2.dp,
-                    modifier = Modifier.fillMaxWidth()
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .spotlightTarget(spotlightState, "create_room_settings_card")
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -312,7 +362,13 @@ fun CreateRoomScreen(
                                     FilterChip(
                                         selected = slowModeSec == sec,
                                         onClick = { slowModeSec = sec },
-                                        label = { Text(label) }
+                                        label = { Text(label) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = palette.accent.copy(alpha = if (palette.isDark) 0.22f else 0.16f),
+                                            selectedLabelColor = palette.accent,
+                                            containerColor = MaterialTheme.colorScheme.surface,
+                                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     )
                                 }
                             }
@@ -386,6 +442,12 @@ fun CreateRoomScreen(
                 Button(
                     onClick = submit,
                     enabled = title.trim().isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accent,
+                        contentColor = palette.onAccent,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
@@ -396,5 +458,8 @@ fun CreateRoomScreen(
                 Spacer(modifier = Modifier.height(20.dp))
             }
         }
+    }
+
+    SpotlightTourOverlay(state = spotlightState)
     }
 }

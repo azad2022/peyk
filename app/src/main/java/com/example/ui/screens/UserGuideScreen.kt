@@ -57,7 +57,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -67,6 +66,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,13 +79,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.games.PeykGameStandardSpec
+import com.example.ui.components.PeykCenterNoticeHost
+import com.example.ui.spotlight.PeykSpotlightSections
+import com.example.ui.spotlight.SectionSpotlightAutoLauncher
+import com.example.ui.spotlight.SpotlightTourOverlay
+import com.example.ui.spotlight.rememberSpotlightTourState
+import com.example.ui.spotlight.rememberUserGuideSpotlightSteps
+import com.example.ui.spotlight.spotlightOverlayRoot
+import com.example.ui.spotlight.spotlightTarget
 import com.example.ui.theme.LocalChatPalette
 import com.example.ui.theme.OnlineGreen
 import kotlinx.coroutines.launch
@@ -180,7 +190,7 @@ private val guideSections = listOf(
         summary = "تنظیم ادمین‌ها، لینک دعوت، حالت کند (Slow Mode) و نظرسنجی.",
         icon = Icons.Filled.Groups,
         subSteps = listOf(
-            "از دکمه شناور تب چت‌ها یا منوی کشویی، «گروه جدید» یا «کانال جدید» را انتخاب کنید.",
+            "با لمس آیکون مداد شناور در تب چت‌ها، «گروه جدید» یا «کانال جدید» را انتخاب کنید.",
             "در کانال‌ها می‌توانید امضای پیام و شمارنده بازدید و در گروه‌ها حالت کند (۱۰ تا ۶۰ ثانیه) یا ارسال فقط توسط ادمین را فعال کنید.",
             "با لمس نوار بالای اتاق وارد «اطلاعات» شوید تا اعضا و ادمین‌ها را مدیریت کرده و از منوی گیره نظرسنجی بسازید."
         ),
@@ -235,7 +245,10 @@ private val guideSections = listOf(
 fun UserGuideScreen(
     onBack: () -> Unit,
     onGoToNearbyPeers: () -> Unit = {},
-    onOpenGamesHub: () -> Unit = {}
+    onOpenGamesHub: () -> Unit = {},
+    completedSpotlightSections: Set<String> = emptySet(),
+    isPreferencesHydrated: Boolean = false,
+    onCompleteSpotlightSection: (String) -> Unit = {}
 ) {
     val palette = LocalChatPalette.current
     val clipboard = LocalClipboardManager.current
@@ -244,6 +257,20 @@ fun UserGuideScreen(
     var selectedCategory by remember { mutableStateOf(GuideCategory.ALL) }
     var activeWalkthroughStep by remember { mutableIntStateOf(0) }
     var expandedSectionId by remember { mutableStateOf("") }
+    var spotlightRestartTrigger by remember { mutableLongStateOf(0L) }
+
+    val spotlightSteps = rememberUserGuideSpotlightSteps()
+    val spotlightState = rememberSpotlightTourState(
+        steps = spotlightSteps,
+        onPersistCompleted = { onCompleteSpotlightSection(PeykSpotlightSections.USER_GUIDE) }
+    )
+    SectionSpotlightAutoLauncher(
+        sectionId = PeykSpotlightSections.USER_GUIDE,
+        spotlightState = spotlightState,
+        completedSections = completedSpotlightSections,
+        isPreferencesHydrated = isPreferencesHydrated,
+        restartTrigger = spotlightRestartTrigger
+    )
 
     val filteredSections = remember(selectedCategory) {
         if (selectedCategory == GuideCategory.ALL) {
@@ -255,9 +282,13 @@ fun UserGuideScreen(
 
     val currentStep = guideSections[activeWalkthroughStep.coerceIn(guideSections.indices)]
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.statusBars,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .spotlightOverlayRoot(spotlightState)
+    ) {
+        Scaffold(
+            contentWindowInsets = WindowInsets.statusBars,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -293,6 +324,19 @@ fun UserGuideScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { spotlightRestartTrigger++ },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("user_guide_spotlight_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.TipsAndUpdates,
+                            contentDescription = stringResource(R.string.spotlight_button_cd)
+                        )
+                    }
                 }
             )
         }
@@ -309,7 +353,13 @@ fun UserGuideScreen(
         ) {
             // 1. Sleek Interactive Step-by-Step Spotlight Navigator Card (Zero duplicated wall-of-text!)
             item {
-                GuideWalkthroughHeroCard(
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
+                        .spotlightTarget(spotlightState, "guide_walkthrough_hero")
+                ) {
+                    GuideWalkthroughHeroCard(
                     currentStep = currentStep,
                     activeIndex = activeWalkthroughStep,
                     totalSteps = guideSections.size,
@@ -341,6 +391,7 @@ fun UserGuideScreen(
                         expandedSectionId = currentStep.id
                     }
                 )
+                }
             }
 
             // 2. Clean Category Filter Pills (Replaces clunky default FilterChips)
@@ -350,6 +401,7 @@ fun UserGuideScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 600.dp)
+                        .spotlightTarget(spotlightState, "guide_filter_row")
                 ) {
                     itemsIndexed(GuideCategory.entries, key = { _, item -> item.name }) { _, category ->
                         val isSelected = selectedCategory == category
@@ -386,7 +438,7 @@ fun UserGuideScreen(
                                     text = category.label,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    color = if (isSelected) palette.onAccent else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -450,11 +502,15 @@ fun UserGuideScreen(
                     onClick = onGoToNearbyPeers,
                     shape = RoundedCornerShape(16.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accent,
+                        contentColor = palette.onAccent
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 600.dp)
                         .heightIn(min = 50.dp)
+                        .spotlightTarget(spotlightState, "guide_open_nearby_button")
                         .testTag("guide_open_nearby_button")
                 ) {
                     Icon(
@@ -472,6 +528,14 @@ fun UserGuideScreen(
                 }
             }
         }
+    }
+
+        PeykCenterNoticeHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.Center)
+        )
+
+        SpotlightTourOverlay(state = spotlightState)
     }
 }
 
@@ -655,13 +719,14 @@ private fun GuideWalkthroughHeroCard(
                     ) {
                         Text("گام قبلی", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    val onAccent = LocalChatPalette.current.onAccent
                     Button(
                         onClick = onNextOrFinish,
                         shape = RoundedCornerShape(13.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = accent,
-                            contentColor = Color.White
+                            contentColor = onAccent
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -829,10 +894,12 @@ private fun GuideChapterCard(
                         }
                     }
 
+                    val palette = LocalChatPalette.current
+                    val tipAccent = if (palette.isDark) GuideTipAmber else Color(0xFFB45309)
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = GuideTipAmber.copy(alpha = 0.10f),
-                        border = BorderStroke(1.dp, GuideTipAmber.copy(alpha = 0.30f)),
+                        color = tipAccent.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, tipAccent.copy(alpha = 0.30f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -843,7 +910,7 @@ private fun GuideChapterCard(
                             Icon(
                                 imageVector = Icons.Filled.TipsAndUpdates,
                                 contentDescription = null,
-                                tint = GuideTipAmber,
+                                tint = tipAccent,
                                 modifier = Modifier
                                     .padding(top = 1.dp)
                                     .size(18.dp)
@@ -890,7 +957,10 @@ private fun GuideChapterCard(
                                         onClick = onCopyPrompt,
                                         shape = RoundedCornerShape(12.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = accent),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = accent,
+                                            contentColor = palette.onAccent
+                                        ),
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 48.dp)

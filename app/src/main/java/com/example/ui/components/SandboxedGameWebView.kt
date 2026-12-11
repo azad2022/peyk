@@ -235,7 +235,10 @@ fun SandboxedGameWebView(
                         hasFatalRendererFailure = false
                         reloadGeneration += 1
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accent,
+                        contentColor = palette.onAccent
+                    ),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("sandbox_webview_retry_button")

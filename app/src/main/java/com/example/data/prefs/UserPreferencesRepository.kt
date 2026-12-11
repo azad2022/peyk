@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.AppDarkMode
 import com.example.ui.theme.ChatVisualStyle
@@ -31,6 +32,7 @@ data class UserSettings(
     val chatVisualStyle: ChatVisualStyle = ChatVisualStyle.TELEGRAM,
     val darkMode: AppDarkMode = AppDarkMode.SYSTEM,
     val hasCompletedSpotlightTour: Boolean = false,
+    val completedSpotlightSections: Set<String> = emptySet(),
     val isPreferencesHydrated: Boolean = false
 )
 
@@ -41,11 +43,15 @@ class UserPreferencesRepository(private val context: Context) {
         val VISUAL_STYLE = stringPreferencesKey("visual_style")
         val DARK_MODE = stringPreferencesKey("dark_mode")
         val SPOTLIGHT_TOUR_COMPLETED = booleanPreferencesKey("spotlight_tour_completed")
+        val SPOTLIGHT_COMPLETED_SECTIONS = stringSetPreferencesKey("spotlight_completed_sections")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
         val rawAvatar = prefs[Keys.AVATAR_PATH]
         val validAvatar = if (!rawAvatar.isNullOrBlank() && File(rawAvatar).exists()) rawAvatar else null
+        val legacyCompleted = prefs[Keys.SPOTLIGHT_TOUR_COMPLETED] ?: false
+        val savedSections = prefs[Keys.SPOTLIGHT_COMPLETED_SECTIONS] ?: emptySet()
+        val effectiveSections = if (legacyCompleted) savedSections + "home_chats" else savedSections
         UserSettings(
             displayName = prefs[Keys.DISPLAY_NAME] ?: Build.MODEL.ifBlank { "کاربر پیک" },
             avatarPath = validAvatar,
@@ -55,7 +61,8 @@ class UserPreferencesRepository(private val context: Context) {
             darkMode = prefs[Keys.DARK_MODE]?.let {
                 runCatching { AppDarkMode.valueOf(it) }.getOrNull()
             } ?: AppDarkMode.SYSTEM,
-            hasCompletedSpotlightTour = prefs[Keys.SPOTLIGHT_TOUR_COMPLETED] ?: false,
+            hasCompletedSpotlightTour = legacyCompleted || "home_chats" in effectiveSections,
+            completedSpotlightSections = effectiveSections,
             isPreferencesHydrated = true
         )
     }
@@ -211,6 +218,22 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setSpotlightTourCompleted(completed: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SPOTLIGHT_TOUR_COMPLETED] = completed
+            val current = prefs[Keys.SPOTLIGHT_COMPLETED_SECTIONS] ?: emptySet()
+            prefs[Keys.SPOTLIGHT_COMPLETED_SECTIONS] = if (completed) {
+                current + "home_chats"
+            } else {
+                current - "home_chats"
+            }
+        }
+    }
+
+    suspend fun markSpotlightSectionCompleted(sectionId: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.SPOTLIGHT_COMPLETED_SECTIONS] ?: emptySet()
+            prefs[Keys.SPOTLIGHT_COMPLETED_SECTIONS] = current + sectionId
+            if (sectionId == "home_chats") {
+                prefs[Keys.SPOTLIGHT_TOUR_COMPLETED] = true
+            }
         }
     }
 }

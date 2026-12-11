@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     PeykNavApp(
                         container = container,
-                        visualStyle = settings.chatVisualStyle
+                        settings = settings
                     )
                 }
             }
@@ -89,10 +89,20 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PeykNavApp(
     container: AppContainer,
-    visualStyle: com.example.ui.theme.ChatVisualStyle
+    settings: com.example.data.prefs.UserSettings
 ) {
+    val visualStyle = settings.chatVisualStyle
+    val completedSpotlightSections = settings.completedSpotlightSections
+    val isPreferencesHydrated = settings.isPreferencesHydrated
     val navController = rememberNavController()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val completeSection: (String) -> Unit = remember(container, scope) {
+        { sectionId ->
+            scope.launch {
+                container.prefsRepository.markSpotlightSectionCompleted(sectionId)
+            }
+        }
+    }
     var incomingInvite by remember { mutableStateOf<CallSignalingEvent.IncomingInvite?>(null) }
     val incomingGameInvite by container.gameSessionManager.incomingInvite.collectAsStateWithLifecycle()
     var showSplash by rememberSaveable { mutableStateOf(true) }
@@ -183,7 +193,7 @@ private fun PeykNavApp(
                     onOpenGamesHub = {
                         navController.navigate(GamesHubRoute())
                     },
-                    onCompleteSpotlightTour = vm::completeSpotlightTour,
+                    onCompleteSpotlightSection = vm::completeSpotlightSection,
                     onRestartSpotlightTour = vm::restartSpotlightTour,
                     suspendAutoSpotlightTour = showSplash
                 )
@@ -220,7 +230,10 @@ private fun PeykNavApp(
                     },
                     onOpenGames = {
                         navController.navigate(GamesHubRoute(route.chatId))
-                    }
+                    },
+                    completedSpotlightSections = completedSpotlightSections,
+                    isPreferencesHydrated = isPreferencesHydrated,
+                    onCompleteSpotlightSection = completeSection
                 )
             }
 
@@ -250,7 +263,10 @@ private fun PeykNavApp(
                                 navController.navigate(ChatRoute(newChatId))
                             }
                         )
-                    }
+                    },
+                    completedSpotlightSections = completedSpotlightSections,
+                    isPreferencesHydrated = isPreferencesHydrated,
+                    onCompleteSpotlightSection = completeSection
                 )
             }
 
@@ -270,7 +286,10 @@ private fun PeykNavApp(
                     },
                     onRoomDeleted = {
                         navController.popBackStack(HomeRoute, inclusive = false)
-                    }
+                    },
+                    completedSpotlightSections = completedSpotlightSections,
+                    isPreferencesHydrated = isPreferencesHydrated,
+                    onCompleteSpotlightSection = completeSection
                 )
             }
 
@@ -324,7 +343,10 @@ private fun PeykNavApp(
                     },
                     onOpenGamesHub = {
                         navController.navigate(GamesHubRoute())
-                    }
+                    },
+                    completedSpotlightSections = completedSpotlightSections,
+                    isPreferencesHydrated = isPreferencesHydrated,
+                    onCompleteSpotlightSection = completeSection
                 )
             }
 
@@ -338,6 +360,11 @@ private fun PeykNavApp(
                     onImportPackageUri = vm::importPackage,
                     onInstallSampleGame = vm::installSampleGame,
                     onShareSampleTemplate = vm::shareSampleTemplatePackage,
+                    onLaunchNeonCity = { mode, playerCount ->
+                        vm.launchBuiltInNeonCity(mode, playerCount, route.chatId) { sessionId ->
+                            navController.navigate(GamePlayRoute(sessionId))
+                        }
+                    },
                     onLaunchTicTacToe = { mode ->
                         vm.launchBuiltInTicTacToe(mode, route.chatId) { sessionId ->
                             navController.navigate(GamePlayRoute(sessionId))
@@ -351,7 +378,10 @@ private fun PeykNavApp(
                     onShareInstalledGame = vm::shareInstalledGame,
                     onUninstallGame = vm::uninstallGame,
                     onOpenGuide = { navController.navigate(UserGuideRoute) },
-                    onClearFeedback = vm::clearFeedback
+                    onClearFeedback = vm::clearFeedback,
+                    completedSpotlightSections = completedSpotlightSections,
+                    isPreferencesHydrated = isPreferencesHydrated,
+                    onCompleteSpotlightSection = completeSection
                 )
             }
 

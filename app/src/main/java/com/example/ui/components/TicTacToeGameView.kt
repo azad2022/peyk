@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -315,6 +316,12 @@ fun TicTacToeGameView(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val chipColors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = palette.accent.copy(alpha = if (palette.isDark) 0.22f else 0.16f),
+                    selectedLabelColor = palette.accent,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 FilterChip(
                     selected = boardState.gridSize == 3,
                     onClick = {
@@ -324,6 +331,7 @@ fun TicTacToeGameView(
                         }
                     },
                     label = { Text("جدول ۳×۳", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    colors = chipColors,
                     modifier = Modifier.testTag("ttt_grid_3x3")
                 )
                 FilterChip(
@@ -335,6 +343,7 @@ fun TicTacToeGameView(
                         }
                     },
                     label = { Text("جدول ۴×۴ حرفه‌ای", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    colors = chipColors,
                     modifier = Modifier.testTag("ttt_grid_4x4")
                 )
             }
@@ -409,7 +418,10 @@ fun TicTacToeGameView(
                     )
                 }
             },
-            colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = palette.accent,
+                contentColor = palette.onAccent
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 360.dp)

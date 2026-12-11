@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Notifications
@@ -69,7 +70,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -99,6 +99,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -118,9 +119,17 @@ import com.example.ui.components.EmojiPickerPanel
 import com.example.ui.components.ForwardTargetSheet
 import com.example.ui.components.MessageActionsBottomSheet
 import com.example.ui.components.PeerAvatar
+import com.example.ui.components.PeykCenterNoticeHost
 import com.example.ui.components.TelegramMessageBubble
 import com.example.ui.components.VoiceWaveformView
 import com.example.ui.components.formatDateHeader
+import com.example.ui.spotlight.PeykSpotlightSections
+import com.example.ui.spotlight.SectionSpotlightAutoLauncher
+import com.example.ui.spotlight.SpotlightTourOverlay
+import com.example.ui.spotlight.rememberChatSpotlightSteps
+import com.example.ui.spotlight.rememberSpotlightTourState
+import com.example.ui.spotlight.spotlightOverlayRoot
+import com.example.ui.spotlight.spotlightTarget
 import com.example.ui.theme.CallRejectRed
 import com.example.ui.theme.ChatVisualStyle
 import com.example.ui.theme.LocalChatPalette
@@ -141,7 +150,10 @@ fun ChatScreen(
     onOpenChatInfo: () -> Unit,
     onStartCall: (callId: String, peerId: String, peerName: String, isVideo: Boolean) -> Unit,
     onOpenMediaViewer: (filePath: String, title: String, isVideo: Boolean) -> Unit,
-    onOpenGames: () -> Unit = {}
+    onOpenGames: () -> Unit = {},
+    completedSpotlightSections: Set<String> = emptySet(),
+    isPreferencesHydrated: Boolean = false,
+    onCompleteSpotlightSection: (String) -> Unit = {}
 ) {
     val palette = LocalChatPalette.current
     val context = LocalContext.current
@@ -149,6 +161,18 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val spotlightSteps = rememberChatSpotlightSteps()
+    val spotlightState = rememberSpotlightTourState(
+        steps = spotlightSteps,
+        onPersistCompleted = { onCompleteSpotlightSection(PeykSpotlightSections.CHAT_ROOM) }
+    )
+    SectionSpotlightAutoLauncher(
+        sectionId = PeykSpotlightSections.CHAT_ROOM,
+        spotlightState = spotlightState,
+        completedSections = completedSpotlightSections,
+        isPreferencesHydrated = isPreferencesHydrated
+    )
 
     var composeText by remember { mutableStateOf("") }
     var showEmojiPanel by remember { mutableStateOf(false) }
@@ -299,9 +323,13 @@ fun ChatScreen(
         onStartCall(callId, chat.peerId, chat.displayName, isVideo)
     }
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .spotlightOverlayRoot(spotlightState)
+    ) {
     Scaffold(
         contentWindowInsets = WindowInsets.statusBars,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -346,6 +374,7 @@ fun ChatScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable(enabled = !uiState.isSavedMessages) { onOpenChatInfo() }
                                 .padding(horizontal = 4.dp, vertical = 4.dp)
+                                .spotlightTarget(spotlightState, "chat_header_info_button")
                                 .testTag("chat_header_info_button")
                         ) {
                             Box(
@@ -413,9 +442,9 @@ fun ChatScreen(
                                         text = subtitle,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (uiState.isPeerOnline && !uiState.isSavedMessages) {
-                                            Color(0xFFC8F7C5)
+                                            Color(0xFFBDFCC9)
                                         } else {
-                                            palette.topBarContent.copy(alpha = 0.82f)
+                                            palette.topBarContent.copy(alpha = 0.85f)
                                         },
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -434,7 +463,9 @@ fun ChatScreen(
                         if (!uiState.isSavedMessages && !uiState.isGroupOrChannel) {
                             IconButton(
                                 onClick = { launchCall(isVideo = false) },
-                                modifier = Modifier.testTag("chat_voice_call_button")
+                                modifier = Modifier
+                                    .spotlightTarget(spotlightState, "chat_voice_call_button")
+                                    .testTag("chat_voice_call_button")
                             ) {
                                 Icon(Icons.Filled.Call, contentDescription = "تماس صوتی")
                             }
@@ -448,7 +479,9 @@ fun ChatScreen(
                         if (!uiState.isSavedMessages && !uiState.isChannel) {
                             IconButton(
                                 onClick = onOpenGames,
-                                modifier = Modifier.testTag("chat_games_button")
+                                modifier = Modifier
+                                    .spotlightTarget(spotlightState, "chat_games_button")
+                                    .testTag("chat_games_button")
                             ) {
                                 Icon(Icons.Filled.SportsEsports, contentDescription = "بازی دو یا چندنفره")
                             }
@@ -456,13 +489,16 @@ fun ChatScreen(
                         Box {
                             IconButton(
                                 onClick = { showOverflowMenu = true },
-                                modifier = Modifier.testTag("chat_more_menu")
+                                modifier = Modifier
+                                    .spotlightTarget(spotlightState, "chat_more_menu")
+                                    .testTag("chat_more_menu")
                             ) {
                                 Icon(Icons.Filled.MoreVert, contentDescription = "گزینه‌های بیشتر")
                             }
                             DropdownMenu(
                                 expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false }
+                                onDismissRequest = { showOverflowMenu = false },
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
                                 if (!uiState.isSavedMessages) {
                                     DropdownMenuItem(
@@ -531,6 +567,21 @@ fun ChatScreen(
                                         showOverflowMenu = false
                                         viewModel.toggleVisualStyle(visualStyle)
                                     }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.spotlight_restart_menu)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.TipsAndUpdates,
+                                            contentDescription = null,
+                                            tint = palette.accent
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        scope.launch { spotlightState.startIfReady(force = true) }
+                                    },
+                                    modifier = Modifier.testTag("chat_spotlight_tour_menu_item")
                                 )
                                 DropdownMenuItem(
                                     text = { Text("پاک کردن تاریخچه چت") },
@@ -971,7 +1022,7 @@ fun ChatScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Send,
                                     contentDescription = "ارسال پیام صوتی",
-                                    tint = Color.White
+                                    tint = palette.onAccent
                                 )
                             }
                         }
@@ -1063,6 +1114,7 @@ fun ChatScreen(
                                         },
                                         modifier = Modifier
                                             .size(48.dp)
+                                            .spotlightTarget(spotlightState, "attach_button")
                                             .testTag("attach_button")
                                     ) {
                                         Icon(
@@ -1099,17 +1151,19 @@ fun ChatScreen(
                                                 }
                                             }
                                         }
+                                        .spotlightTarget(spotlightState, "mic_record_button")
                                         .testTag("mic_record_button"),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Mic,
                                         contentDescription = "ضبط پیام صوتی",
-                                        tint = Color.White
+                                        tint = palette.onAccent
                                     )
                                 }
                             } else {
                                 val sendBtnColor = if (uiState.isPeerOnline || uiState.isSavedMessages) palette.accent else OnlineGreen
+                                val sendIconTint = if (uiState.isPeerOnline || uiState.isSavedMessages) palette.onAccent else Color(0xFF042914)
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
@@ -1132,7 +1186,7 @@ fun ChatScreen(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.Send,
                                         contentDescription = "ارسال پیام",
-                                        tint = Color.White
+                                        tint = sendIconTint
                                     )
                                 }
                             }
@@ -1149,6 +1203,14 @@ fun ChatScreen(
                 )
             }
         }
+    }
+
+    PeykCenterNoticeHost(
+        hostState = snackbarHostState,
+        modifier = Modifier.align(Alignment.Center)
+    )
+
+    SpotlightTourOverlay(state = spotlightState)
     }
 
     if (showAttachSheet) {
@@ -1219,6 +1281,9 @@ fun ChatScreen(
     if (showClearHistoryDialog) {
         AlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
             title = { Text("پاک کردن تاریخچه چت") },
             text = { Text("تمام پیام‌های این گفتگو از حافظه گوشی پاک خواهد شد. آیا ادامه می‌دهید؟") },
             confirmButton = {
@@ -1228,7 +1293,7 @@ fun ChatScreen(
                         showClearHistoryDialog = false
                     }
                 ) {
-                    Text("پاک کردن", color = CallRejectRed, fontWeight = FontWeight.Bold)
+                    Text("پاک کردن", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {

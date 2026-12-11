@@ -487,7 +487,7 @@ fun TelegramMessageBubble(
                                     Icon(
                                         imageVector = if (isPlayingThis) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                         contentDescription = if (isPlayingThis) "توقف" else "پخش پیام صوتی",
-                                        tint = Color.White,
+                                        tint = palette.onAccent,
                                         modifier = Modifier.size(24.dp)
                                     )
                                 }
@@ -542,7 +542,7 @@ fun TelegramMessageBubble(
                                     } else {
                                         Text(
                                             text = ext.uppercase().take(4).ifBlank { "FILE" },
-                                            color = Color.White,
+                                            color = palette.onAccent,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -809,7 +809,11 @@ fun MessageActionsBottomSheet(
     onDelete: () -> Unit
 ) {
     val quickEmojis = listOf("❤️", "👍", "😂", "😮", "😢", "🔥", "🙏")
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -819,7 +823,8 @@ fun MessageActionsBottomSheet(
         ) {
             Surface(
                 shape = RoundedCornerShape(28.dp),
-                tonalElevation = 4.dp,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(

@@ -160,7 +160,10 @@ internal fun DrawScope.drawOrigamiPaperRocketMesh(
     projectionPivot: Offset,
     accent: Color,
     trimColor: Color,
-    buffer: RocketStageScratchBuffer
+    buffer: RocketStageScratchBuffer,
+    paperLight: Color = Color(0xFFF8FAFC),
+    paperShade: Color = Color(0xFFDBEAFE),
+    paperEdge: Color = Color.White
 ) {
     val sunDir = RocketVec3(-0.35f, -0.75f, 0.56f).normalized()
 
@@ -207,17 +210,15 @@ internal fun DrawScope.drawOrigamiPaperRocketMesh(
         f.drawLeading = drawLeading
     }
 
-    val whitePaper = Color(0xFFF8FAFC)
-    val skyPaper = Color(0xFFDBEAFE)
     val slateShade = Color(0xFF475569)
 
     populateFacet(0, nose, tailValley, keelTail, trimColor, Color(0xFF0C4A6E), trimColor, true)
-    populateFacet(1, nose, leftCrease, tailValley, skyPaper, slateShade, Color.White.copy(alpha = 0.55f), false)
-    populateFacet(2, nose, tailValley, rightCrease, skyPaper, slateShade, Color.White.copy(alpha = 0.55f), false)
-    populateFacet(3, nose, leftWingTip, leftCrease, whitePaper, skyPaper, Color.White, true)
-    populateFacet(4, nose, rightCrease, rightWingTip, whitePaper, skyPaper, Color.White, true)
-    populateFacet(5, leftWingMid, leftWinglet, leftWingTip, accent, skyPaper, trimColor, false)
-    populateFacet(6, rightWingMid, rightWingTip, rightWinglet, accent, skyPaper, trimColor, false)
+    populateFacet(1, nose, leftCrease, tailValley, paperShade, slateShade, paperEdge.copy(alpha = 0.55f), false)
+    populateFacet(2, nose, tailValley, rightCrease, paperShade, slateShade, paperEdge.copy(alpha = 0.55f), false)
+    populateFacet(3, nose, leftWingTip, leftCrease, paperLight, paperShade, paperEdge, true)
+    populateFacet(4, nose, rightCrease, rightWingTip, paperLight, paperShade, paperEdge, true)
+    populateFacet(5, leftWingMid, leftWinglet, leftWingTip, accent, paperShade, trimColor, false)
+    populateFacet(6, rightWingMid, rightWingTip, rightWinglet, accent, paperShade, trimColor, false)
 
     for (i in 1 until buffer.facets.size) {
         val key = buffer.facets[i]
@@ -239,12 +240,12 @@ internal fun DrawScope.drawOrigamiPaperRocketMesh(
         drawPath(path = tri, color = facet.fill)
         drawPath(
             path = tri,
-            color = facet.edge.copy(alpha = 0.62f),
-            style = Stroke(width = 1.4f, join = StrokeJoin.Round)
+            color = facet.edge.copy(alpha = 0.70f),
+            style = Stroke(width = 1.45f, join = StrokeJoin.Round)
         )
         if (facet.drawLeading) {
             drawLine(
-                color = Color.White,
+                color = facet.edge,
                 start = facet.p0,
                 end = facet.p1,
                 strokeWidth = 2.0f,

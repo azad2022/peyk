@@ -13,7 +13,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,9 +40,9 @@ import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -54,7 +53,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -64,6 +62,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.spotlight.SpotlightTourState
+import com.example.ui.spotlight.spotlightTarget
+import com.example.ui.theme.CallRejectRed
 import com.example.ui.theme.LocalChatPalette
 import com.example.ui.theme.OnlineGreen
 import com.example.ui.viewmodel.HomeUiState
@@ -78,7 +79,8 @@ fun NearbyPeersRadarSection(
     onConnectPeer: (WifiP2pDevice) -> Unit,
     onCreateHostGroup: () -> Unit,
     onDisconnect: () -> Unit,
-    onOpenActiveChat: (String) -> Unit
+    onOpenActiveChat: (String) -> Unit,
+    spotlightState: SpotlightTourState? = null
 ) {
     val palette = LocalChatPalette.current
     val infinite = rememberInfiniteTransition(label = "nearby_hud")
@@ -116,302 +118,282 @@ fun NearbyPeersRadarSection(
         contentPadding = PaddingValues(top = 0.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Edge-to-Edge Panoramic 3D Paper Squadron Airspace Theater
+        // 1. Borderless, Cardless 3D Paper Squadron Airspace Integrated Directly into App Theme
         item {
             val isConnected = uiState.activeConnection.isSocketConnected || uiState.wifiState.isConnected
             val isDiscovering = uiState.wifiState.isDiscovering
-            val activeGlow = if (isConnected) OnlineGreen else Color(0xFF38BDF8)
+            val activeGlow = if (isConnected) OnlineGreen else palette.accent
 
-            Surface(
-                shape = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp),
-                shadowElevation = 14.dp,
-                color = Color(0xFF040B16),
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                palette.topBarContainer.copy(alpha = if (palette.isDark) 0.14f else 0.055f),
+                                Color.Transparent
+                            )
+                        )
+                    )
                     .testTag("nearby_3d_radar_card")
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // Interactive Blender-Style 3D Paper Airplanes Viewport
-                    Box(
+                // Interactive 3D Origami Paper Rockets Airspace (Transparent Backdrop!)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(236.dp)
+                        .then(if (spotlightState != null) Modifier.spotlightTarget(spotlightState, "nearby_3d_stage") else Modifier)
+                ) {
+                    AerialPaperFleet3DStage(
+                        accent = palette.accent,
+                        isDark = palette.isDark,
+                        isDiscovering = isDiscovering,
+                        isConnected = isConnected,
+                        peersCount = uiState.wifiState.peers.size,
+                        onStageTap = {
+                            if (hasPermissions) onDiscoverPeers() else onRequestPermissions()
+                        }
+                    )
+
+                    // Floating Native M3 Telemetry Pills
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(252.dp)
+                            .align(Alignment.TopCenter)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AerialPaperFleet3DStage(
-                            accent = palette.accent,
-                            isDiscovering = isDiscovering,
-                            isConnected = isConnected,
-                            peersCount = uiState.wifiState.peers.size,
-                            onStageTap = {
-                                if (hasPermissions) onDiscoverPeers() else onRequestPermissions()
-                            }
-                        )
-
-                        // Floating Top Glass Telemetry HUD
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.TopCenter)
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color(0xFF071526).copy(alpha = 0.72f),
-                                border = BorderStroke(0.9.dp, activeGlow.copy(alpha = 0.45f))
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                when {
-                                                    isConnected -> OnlineGreen
-                                                    isDiscovering -> Color(0xFF38BDF8).copy(alpha = pulseAlpha)
-                                                    uiState.wifiState.isWifiP2pEnabled -> OnlineGreen
-                                                    else -> Color(0xFFF59E0B)
-                                                }
-                                            )
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = when {
-                                            isConnected -> "اسکادران متصل"
-                                            isDiscovering -> "در حال گشت‌زنی و اسکن..."
-                                            uiState.wifiState.isWifiP2pEnabled -> "آماده پرواز و جستجو"
-                                            else -> "وای‌فای خاموش"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color(0xFF071526).copy(alpha = 0.72f),
-                                border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.22f)),
-                                modifier = Modifier.weight(1f, fill = false)
-                            ) {
-                                Text(
-                                    text = uiState.wifiState.localDeviceName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.94f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-
-                        // Subtle Interactive 3D Orbit Hint at Bottom Edge of Sky Viewport
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = Color(0xFF06111F).copy(alpha = 0.70f),
-                            border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.16f)),
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 10.dp)
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                            border = BorderStroke(1.dp, activeGlow.copy(alpha = 0.38f)),
+                            tonalElevation = 2.dp
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.TouchApp,
-                                    contentDescription = null,
-                                    tint = activeGlow,
-                                    modifier = Modifier.size(13.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                isConnected -> OnlineGreen
+                                                isDiscovering -> palette.accent.copy(alpha = pulseAlpha)
+                                                uiState.wifiState.isWifiP2pEnabled -> OnlineGreen
+                                                else -> Color(0xFFF59E0B)
+                                            }
+                                        )
                                 )
-                                Spacer(modifier = Modifier.width(5.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "نمای ۳بعدی تعاملی • بکشید و بچرخانید یا برای موج لمس کنید",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                    color = Color.White.copy(alpha = 0.86f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = when {
+                                        isConnected -> "اسکادران متصل"
+                                        isDiscovering -> "در حال گشت‌زنی و اسکن..."
+                                        uiState.wifiState.isWifiP2pEnabled -> "آماده پرواز و جستجو"
+                                        else -> "وای‌فای خاموش"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
                                 )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            tonalElevation = 2.dp,
+                            modifier = Modifier.weight(1f, fill = false)
+                        ) {
+                            Text(
+                                text = uiState.wifiState.localDeviceName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Seamless Native Status & Controls Dock Directly on App Surface
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = uiState.wifiState.statusMessage,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    if (uiState.scanReadiness.isVpnActive || !uiState.scanReadiness.isGpsLocationEnabled) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (uiState.scanReadiness.isVpnActive) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = CallRejectRed.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, CallRejectRed.copy(alpha = 0.45f)),
+                                    modifier = Modifier.testTag("nearby_vpn_warning_chip")
+                                ) {
+                                    Text(
+                                        text = "VPN روشن است (باید خاموش شود)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            if (!uiState.scanReadiness.isGpsLocationEnabled) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFFF59E0B).copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)),
+                                    modifier = Modifier.testTag("nearby_gps_warning_chip")
+                                ) {
+                                    Text(
+                                        text = "GPS خاموش است",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (palette.isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                         }
                     }
 
-                    // Bottom Frosted Flight Control Dock
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color(0xFF081829),
-                                        Color(0xFF0C2238)
-                                    )
-                                )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    if (!hasPermissions) {
+                        Button(
+                            onClick = onRequestPermissions,
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = palette.onAccent
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .then(if (spotlightState != null) Modifier.spotlightTarget(spotlightState, "grant_wifi_permission_button") else Modifier)
+                                .testTag("grant_wifi_permission_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Security,
+                                contentDescription = null,
+                                modifier = Modifier.size(19.dp)
                             )
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        Text(
-                            text = uiState.wifiState.statusMessage,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        if (uiState.scanReadiness.isVpnActive || !uiState.scanReadiness.isGpsLocationEnabled) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (uiState.scanReadiness.isVpnActive) {
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = Color(0xFFEF4444).copy(alpha = 0.24f),
-                                        border = BorderStroke(0.8.dp, Color(0xFFEF4444).copy(alpha = 0.65f)),
-                                        modifier = Modifier.testTag("nearby_vpn_warning_chip")
-                                    ) {
-                                        Text(
-                                            text = "VPN روشن است (باید خاموش شود)",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-                                if (!uiState.scanReadiness.isGpsLocationEnabled) {
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = Color(0xFFF59E0B).copy(alpha = 0.22f),
-                                        border = BorderStroke(0.8.dp, Color(0xFFF59E0B).copy(alpha = 0.6f)),
-                                        modifier = Modifier.testTag("nearby_gps_warning_chip")
-                                    ) {
-                                        Text(
-                                            text = "GPS خاموش است",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "اعطای دسترسی جستجوی Wi-Fi Direct",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        if (!hasPermissions) {
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Button(
-                                onClick = onRequestPermissions,
+                                onClick = onDiscoverPeers,
                                 shape = RoundedCornerShape(16.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = palette.accent,
-                                    contentColor = Color.White
+                                    contentColor = palette.onAccent
                                 ),
                                 modifier = Modifier
-                                    .fillMaxWidth()
+                                    .weight(1.1f)
                                     .heightIn(min = 48.dp)
-                                    .shadow(8.dp, RoundedCornerShape(16.dp), ambientColor = palette.accent)
-                                    .testTag("grant_wifi_permission_button")
+                                    .then(if (spotlightState != null) Modifier.spotlightTarget(spotlightState, "discover_peers_button") else Modifier)
+                                    .testTag("discover_peers_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Security,
+                                    imageVector = Icons.AutoMirrored.Filled.Send,
                                     contentDescription = null,
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .graphicsLayer {
+                                            rotationZ = if (isDiscovering) radarSpin else planeSway - 18f
+                                        }
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "اعطای دسترسی جستجوی Wi-Fi Direct",
+                                    text = if (isDiscovering) "در حال جستجو..." else "پویش هوایی",
                                     fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Button(
-                                    onClick = onDiscoverPeers,
-                                    shape = RoundedCornerShape(16.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = palette.accent,
-                                        contentColor = Color.White
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1.1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("discover_peers_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Send,
-                                        contentDescription = null,
-                                        modifier = Modifier
-                                            .size(18.dp)
-                                            .graphicsLayer {
-                                                rotationZ = if (isDiscovering) radarSpin else planeSway - 18f
-                                            }
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (isDiscovering) "در حال جستجو..." else "پویش هوایی",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
 
-                                OutlinedButton(
-                                    onClick = if (uiState.wifiState.isConnected) onDisconnect else onCreateHostGroup,
-                                    shape = RoundedCornerShape(16.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.34f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = Color.White,
-                                        containerColor = Color.White.copy(alpha = 0.08f)
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("host_or_disconnect_button")
-                                ) {
-                                    Icon(
-                                        imageVector = if (uiState.wifiState.isConnected) {
-                                            Icons.Filled.LinkOff
-                                        } else {
-                                            Icons.Filled.Hub
-                                        },
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (uiState.wifiState.isConnected) "قطع اتصال" else "ایجاد میزبان",
-                                        fontSize = 13.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                            OutlinedButton(
+                                onClick = if (uiState.wifiState.isConnected) onDisconnect else onCreateHostGroup,
+                                shape = RoundedCornerShape(16.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (uiState.wifiState.isConnected) CallRejectRed.copy(alpha = 0.55f)
+                                    else palette.accent.copy(alpha = 0.45f)
+                                ),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = if (uiState.wifiState.isConnected) CallRejectRed else palette.accent
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .then(if (spotlightState != null) Modifier.spotlightTarget(spotlightState, "host_or_disconnect_button") else Modifier)
+                                    .testTag("host_or_disconnect_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (uiState.wifiState.isConnected) {
+                                        Icons.Filled.LinkOff
+                                    } else {
+                                        Icons.Filled.Hub
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (uiState.wifiState.isConnected) "قطع اتصال" else "ایجاد میزبان",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
+                    )
                 }
             }
         }
@@ -467,7 +449,10 @@ fun NearbyPeersRadarSection(
                                 onClick = { onOpenActiveChat(peerId) },
                                 shape = RoundedCornerShape(14.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = OnlineGreen),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = OnlineGreen,
+                                    contentColor = Color(0xFF042914)
+                                ),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Text(
@@ -687,11 +672,15 @@ private fun PeerDevice3DCard(
                 }
             }
             Spacer(modifier = Modifier.width(10.dp))
+            val palette = LocalChatPalette.current
             Button(
                 onClick = onConnect,
                 shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = highlight),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = highlight,
+                    contentColor = if (isConnected) Color(0xFF042914) else palette.onAccent
+                ),
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Text(

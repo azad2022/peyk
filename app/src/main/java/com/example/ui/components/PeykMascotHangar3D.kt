@@ -38,15 +38,14 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
-private val HangarDeepTop = Color(0xFF07111F)
-private val HangarMidNavy = Color(0xFF0E1D33)
-private val HangarFloorNavy = Color(0xFF132744)
-private val HangarCyan = Color(0xFF38BDF8)
+private val HangarCyan = Color(0xFF0284C7)
+private val HangarCyanDark = Color(0xFF38BDF8)
 private val HangarAmber = Color(0xFFF59E0B)
 
 /**
  * Interactive 3D Hangar Stage displaying Peyk's official 3D Origami Paper Rocket mascot
- * hovering above a 4-segment holographic pre-flight launchpad synced with scan checks.
+ * hovering above a 4-segment pre-flight launchpad synced with scan checks, transparently
+ * integrated with the app's native Material 3 theme.
  */
 @Composable
 fun PeykMascotHangar3DStage(
@@ -54,6 +53,7 @@ fun PeykMascotHangar3DStage(
     hasCriticalError: Boolean,
     isReadyForTakeoff: Boolean,
     accent: Color,
+    isDark: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val buffer = remember { RocketStageScratchBuffer() }
@@ -98,11 +98,12 @@ fun PeykMascotHangar3DStage(
         animationSpec = tween(durationMillis = 360),
         label = "hangar_aura_color"
     )
+    val themeTrimFallback = if (isDark) HangarCyanDark else accent
     val animatedTrim by animateColorAsState(
         targetValue = when {
             isReadyForTakeoff -> OnlineGreen
             hasCriticalError -> CallRejectRed
-            else -> HangarCyan
+            else -> themeTrimFallback
         },
         animationSpec = tween(durationMillis = 360),
         label = "mascot_trim_color"
@@ -142,25 +143,19 @@ fun PeykMascotHangar3DStage(
             if (w <= 1f || h <= 1f) return@Canvas
             val minDim = min(w, h)
 
-            // 1. Deep Atmospheric Hangar Gradient
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(HangarDeepTop, HangarMidNavy, HangarFloorNavy)
-                )
-            )
-
             val mascotPivotX = w * 0.5f
             val hoverAmplitude = if (isReadyForTakeoff) 8.5f else 5.5f
             val hoverDelta = sin(orbitPhase * 2f) * hoverAmplitude
             val mascotBaseY = h * (0.45f - takeoffBoost * 0.045f)
             val mascotY = mascotBaseY + hoverDelta
 
-            // Volumetric Status Halo Behind Mascot
+            // Soft theme-matched volumetric aura behind mascot (no dark box background)
+            val auraPeak = if (isDark) 0.22f + 0.07f * pulsePhase else 0.13f + 0.05f * pulsePhase
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        animatedAura.copy(alpha = 0.28f + 0.09f * pulsePhase),
-                        animatedAura.copy(alpha = 0.08f),
+                        animatedAura.copy(alpha = auraPeak),
+                        animatedAura.copy(alpha = auraPeak * 0.28f),
                         Color.Transparent
                     ),
                     center = Offset(mascotPivotX, mascotY),
@@ -170,13 +165,14 @@ fun PeykMascotHangar3DStage(
                 center = Offset(mascotPivotX, mascotY)
             )
 
-            // Subtle Ambient Hangar Horizon Grid & Floating Dust Motes (Zero allocations)
+            // Subtle ambient calibration horizon fading softly into the dialog surface
+            val gridTint = if (isDark) HangarCyanDark else HangarCyan
             val horizonY = h * 0.68f
             drawLine(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        HangarCyan.copy(alpha = 0.22f),
+                        gridTint.copy(alpha = if (isDark) 0.20f else 0.16f),
                         Color.Transparent
                     )
                 ),
@@ -188,32 +184,28 @@ fun PeykMascotHangar3DStage(
                 val topX = mascotPivotX + g * w * 0.065f
                 val botX = mascotPivotX + g * w * 0.165f
                 drawLine(
-                    color = HangarCyan.copy(alpha = 0.075f),
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            gridTint.copy(alpha = if (isDark) 0.08f else 0.07f),
+                            Color.Transparent
+                        ),
+                        startY = horizonY,
+                        endY = h
+                    ),
                     start = Offset(topX, horizonY),
                     end = Offset(botX, h),
                     strokeWidth = 1f
                 )
             }
-            for (s in 0 until 10) {
-                val sx = w * (0.10f + ((s * 73) % 81) / 100f)
-                val sy = h * (0.14f + ((s * 41) % 52) / 100f) + sin(orbitPhase + s) * 3f
-                val starAlpha = (0.18f + 0.25f * ((s % 3) / 2f)) * (0.65f + 0.35f * pulsePhase)
-                drawCircle(
-                    color = if (s % 3 == 0) animatedTrim.copy(alpha = starAlpha)
-                    else Color.White.copy(alpha = starAlpha),
-                    radius = if (s % 4 == 0) 2.2f else 1.4f,
-                    center = Offset(sx, sy)
-                )
-            }
 
-            // 2. Holographic 4-Segment Pre-Flight Launchpad Ring on Floor
+            // 4-Segment Pre-Flight Launchpad Ring on Floor
             val padCenterY = h * 0.77f
             val padRx = minDim * 0.44f
             val padRy = minDim * 0.145f
 
             // Inner calibration ring
             drawOval(
-                color = HangarCyan.copy(alpha = 0.18f + 0.08f * pulsePhase),
+                color = gridTint.copy(alpha = (if (isDark) 0.18f else 0.22f) + 0.08f * pulsePhase),
                 topLeft = Offset(mascotPivotX - padRx * 0.66f, padCenterY - padRy * 0.66f),
                 size = Size(padRx * 1.32f, padRy * 1.32f),
                 style = Stroke(width = 1.4f)
@@ -221,11 +213,13 @@ fun PeykMascotHangar3DStage(
 
             // Dynamic Ground Shadow beneath Mascot (scales inversely with hover elevation)
             val liftScale = (1f - hoverDelta * 0.018f - takeoffBoost * 0.14f).coerceIn(0.65f, 1.15f)
+            val shadowBase = if (isDark) Color.Black else Color(0xFF0F172A)
+            val shadowAlpha = if (isDark) 0.42f else 0.20f
             drawOval(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color.Black.copy(alpha = 0.46f * liftScale),
-                        Color.Black.copy(alpha = 0.16f * liftScale),
+                        shadowBase.copy(alpha = shadowAlpha * liftScale),
+                        shadowBase.copy(alpha = shadowAlpha * 0.35f * liftScale),
                         Color.Transparent
                     ),
                     center = Offset(mascotPivotX, padCenterY),
@@ -255,14 +249,14 @@ fun PeykMascotHangar3DStage(
                 }
                 val segAlpha = when {
                     passed -> 0.92f
-                    isVpnError -> 0.55f + 0.45f * pulsePhase
-                    else -> 0.48f + 0.28f * pulsePhase
+                    isVpnError -> 0.58f + 0.42f * pulsePhase
+                    else -> 0.55f + 0.28f * pulsePhase
                 }
                 val startDeg = -90f + i * (360f / count) + gapDeg * 0.5f
 
                 // Outer glow pass
                 drawArc(
-                    color = segColor.copy(alpha = segAlpha * 0.30f),
+                    color = segColor.copy(alpha = segAlpha * if (isDark) 0.28f else 0.22f),
                     startAngle = startDeg,
                     sweepAngle = sweepPerStep,
                     useCenter = false,
@@ -278,7 +272,7 @@ fun PeykMascotHangar3DStage(
                     useCenter = false,
                     topLeft = padTopLeft,
                     size = padSize,
-                    style = Stroke(width = if (passed) 5f else 3.6f, cap = StrokeCap.Round)
+                    style = Stroke(width = if (passed) 5f else 3.8f, cap = StrokeCap.Round)
                 )
 
                 // Node lock indicator dot at segment midpoint
@@ -292,14 +286,14 @@ fun PeykMascotHangar3DStage(
                 )
                 if (passed) {
                     drawCircle(
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = Color.White.copy(alpha = 0.88f),
                         radius = 1.8f,
                         center = Offset(nodeX, nodeY)
                     )
                 }
             }
 
-            // 3. Evaluate 3D Orientation Basis for the Origami Paper Rocket Mascot
+            // Evaluate 3D Orientation Basis for the Origami Paper Rocket Mascot
             val heroYaw = 0.62f + sin(orbitPhase) * 0.24f + smoothDragYaw
             val bankRoll = cos(orbitPhase * 1.4f) * 0.085f
             val pitch = smoothPitch + sin(orbitPhase * 2f) * 0.04f
@@ -327,7 +321,7 @@ fun PeykMascotHangar3DStage(
             val mascotWorldCenter = RocketVec3(mascotPivotX, mascotY, 70f)
             val projectionPivot = Offset(mascotPivotX, mascotY)
 
-            // 4. Twin Ready-For-Takeoff Propulsion Sparks Behind Tail (Zero allocations)
+            // Twin Ready-For-Takeoff Propulsion Sparks Behind Tail (Zero allocations)
             if (takeoffBoost > 0.05f) {
                 val tailWorld = mascotWorldCenter - forward * (modelScale * 0.86f)
                 val perspectiveDist = 960f
@@ -346,14 +340,14 @@ fun PeykMascotHangar3DStage(
                     val py = tailScreenY + dirProjY * dist + phase * 6f
                     val alpha = (1f - phase) * 0.85f * takeoffBoost
                     drawCircle(
-                        color = (if (p % 2 == 0) OnlineGreen else HangarCyan).copy(alpha = alpha),
+                        color = (if (p % 2 == 0) OnlineGreen else gridTint).copy(alpha = alpha),
                         radius = (5.5f - phase * 3.5f).coerceAtLeast(1.2f),
                         center = Offset(px, py)
                     )
                 }
             }
 
-            // 5. Render Peyk's Official 3D Origami Paper Rocket Mesh
+            // Render Peyk's Official 3D Origami Paper Rocket Mesh with theme-aware contrast
             drawOrigamiPaperRocketMesh(
                 centerWorld = mascotWorldCenter,
                 forward = forward,
@@ -363,7 +357,10 @@ fun PeykMascotHangar3DStage(
                 projectionPivot = projectionPivot,
                 accent = accent,
                 trimColor = animatedTrim,
-                buffer = buffer
+                buffer = buffer,
+                paperLight = if (isDark) Color(0xFFF8FAFC) else Color(0xFFFFFFFF),
+                paperShade = if (isDark) Color(0xFFDBEAFE) else Color(0xFFCBD5E1),
+                paperEdge = if (isDark) Color.White else Color(0xFF1E3A5F).copy(alpha = 0.80f)
             )
         }
     }

@@ -86,7 +86,9 @@ private data class SquadronSpec(
     val patternVariant: Int,
     val primaryPaper: Color,
     val shadedPaper: Color,
+    val deepShadePaper: Color,
     val wingTrim: Color,
+    val outlineColor: Color,
     val trailColor: Color
 )
 
@@ -101,21 +103,18 @@ private fun evaluateTrajectory(spec: SquadronSpec, t: Float): Vec3 {
     val angle = (t * spec.speedMultiplier + spec.phaseOffset) * (2f * PI.toFloat())
     return when (spec.patternVariant) {
         0 -> {
-            // Sweeping 3D figure-8 courier search trajectory
             val x = spec.orbitRadiusX * sin(angle)
             val z = spec.orbitRadiusZ * sin(angle * 2f) * 0.65f + spec.orbitRadiusZ * 0.35f * cos(angle)
             val y = spec.baseAltitude + spec.altitudeSwing * cos(angle * 2f + 0.4f)
             Vec3(x, y, z)
         }
         1 -> {
-            // High elliptic bank orbit
             val x = spec.orbitRadiusX * cos(angle)
             val z = spec.orbitRadiusZ * sin(angle)
             val y = spec.baseAltitude + spec.altitudeSwing * sin(angle * 3f)
             Vec3(x, y, z)
         }
         else -> {
-            // Low agile trefoil scout path
             val x = spec.orbitRadiusX * (0.72f * sin(angle) + 0.28f * sin(angle * 2f))
             val z = spec.orbitRadiusZ * (0.72f * cos(angle) - 0.28f * cos(angle * 2f))
             val y = spec.baseAltitude + spec.altitudeSwing * cos(angle * 2f)
@@ -170,13 +169,14 @@ private fun worldToCamera(
 }
 
 /**
- * Blender-inspired real-time 3D Origami Paper Squadron aerial reconnaissance stage.
- * Renders multi-plane 3D triangular mesh geometry with facet normal lighting, Z-depth sorting,
- * ground drop shadows, 3D aerodynamic contrails, volumetric search beams, and 3D terrain targets.
+ * Seamless theme-integrated 3D Origami Paper Squadron aerial stage.
+ * Renders directly over the app's native surface with adaptive light/dark shading,
+ * fading architectural terrain grid, 3D sonar rings, and interactive turntable orbit.
  */
 @Composable
 fun AerialPaperFleet3DStage(
     accent: Color,
+    isDark: Boolean,
     isDiscovering: Boolean,
     isConnected: Boolean,
     peersCount: Int,
@@ -219,6 +219,7 @@ fun AerialPaperFleet3DStage(
     var dragYawDeg by remember { mutableFloatStateOf(0f) }
     var dragPitchDeg by remember { mutableFloatStateOf(0f) }
     var lastFlareTapTime by remember { mutableLongStateOf(0L) }
+    val reusablePath = remember { Path() }
 
     val smoothYaw by animateFloatAsState(
         targetValue = dragYawDeg,
@@ -231,10 +232,12 @@ fun AerialPaperFleet3DStage(
         label = "dragPitch"
     )
 
-    val squadron = remember(accent, isConnected) {
-        val primaryGlow = if (isConnected) OnlineGreen else Color(0xFF38BDF8)
+    val squadron = remember(accent, isConnected, isDark) {
+        val primaryGlow = if (isConnected) OnlineGreen else accent
+        val creaseOutline = if (isDark) Color.White.copy(alpha = 0.78f) else Color(0xFF1E3A5F).copy(alpha = 0.72f)
+        val innerDarkShade = if (isDark) Color(0xFF475569) else Color(0xFF64748B)
         listOf(
-            // Lead Messenger Origami Plane
+            // Lead Messenger Origami Rocket
             SquadronSpec(
                 scale = 0.56f,
                 phaseOffset = 0.0f,
@@ -244,14 +247,16 @@ fun AerialPaperFleet3DStage(
                 baseAltitude = 0.42f,
                 altitudeSwing = 0.32f,
                 patternVariant = 0,
-                primaryPaper = Color(0xFFF8FAFC),
-                shadedPaper = Color(0xFFCBD5E1),
+                primaryPaper = Color(0xFFFFFFFF),
+                shadedPaper = if (isDark) Color(0xFFCBD5E1) else Color(0xFFDBEAFE),
+                deepShadePaper = innerDarkShade,
                 wingTrim = primaryGlow,
+                outlineColor = creaseOutline,
                 trailColor = primaryGlow
             ),
             // High Recon Wingman
             SquadronSpec(
-                scale = 0.40f,
+                scale = 0.41f,
                 phaseOffset = 0.36f,
                 speedMultiplier = 1f,
                 orbitRadiusX = 2.38f,
@@ -259,14 +264,16 @@ fun AerialPaperFleet3DStage(
                 baseAltitude = 0.76f,
                 altitudeSwing = 0.24f,
                 patternVariant = 1,
-                primaryPaper = Color(0xFFE0F2FE),
+                primaryPaper = if (isDark) Color(0xFFE0F2FE) else Color(0xFFF0F9FF),
                 shadedPaper = Color(0xFF7DD3FC),
-                wingTrim = accent,
-                trailColor = Color(0xFF60A5FA)
+                deepShadePaper = Color(0xFF0369A1),
+                wingTrim = Color(0xFF0284C7),
+                outlineColor = if (isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF0C4A6E).copy(alpha = 0.70f),
+                trailColor = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
             ),
             // Low Target Hunter
             SquadronSpec(
-                scale = 0.37f,
+                scale = 0.38f,
                 phaseOffset = 0.68f,
                 speedMultiplier = 1f,
                 orbitRadiusX = 1.72f,
@@ -274,9 +281,11 @@ fun AerialPaperFleet3DStage(
                 baseAltitude = 0.08f,
                 altitudeSwing = 0.26f,
                 patternVariant = 2,
-                primaryPaper = Color(0xFFECFDF5),
+                primaryPaper = if (isDark) Color(0xFFECFDF5) else Color(0xFFF0FDF4),
                 shadedPaper = Color(0xFF6EE7B7),
+                deepShadePaper = Color(0xFF047857),
                 wingTrim = OnlineGreen,
+                outlineColor = if (isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF065F46).copy(alpha = 0.72f),
                 trailColor = OnlineGreen
             )
         )
@@ -326,91 +335,86 @@ fun AerialPaperFleet3DStage(
         val yawRad = ((24f + ambientOrbit + smoothYaw) * (PI / 180.0)).toFloat()
         val pitchRad = ((25f + smoothPitch).coerceIn(10f, 52f) * (PI / 180.0)).toFloat()
 
-        val activeGlow = if (isConnected) OnlineGreen else Color(0xFF38BDF8)
+        val activeGlow = if (isConnected) OnlineGreen else accent
         val sunDir = Vec3(-0.42f, 0.84f, -0.34f).normalized()
 
-        // 1. Atmospheric Night-Stratosphere Sky & Horizon Aurora
-        drawRect(
-            brush = Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.00f to Color(0xFF040B16),
-                    0.38f to Color(0xFF091B2E),
-                    0.72f to Color(0xFF0E2B42),
-                    1.00f to Color(0xFF071320)
-                )
-            )
-        )
-
-        // Atmospheric celestial glow behind flight squadron
+        // 1. Feather-Soft Transparent Ambient Wash (Zero dark card / zero space box!)
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    activeGlow.copy(alpha = if (isDiscovering) 0.26f else 0.14f),
-                    accent.copy(alpha = 0.08f),
+                    activeGlow.copy(
+                        alpha = when {
+                            isDark -> if (isDiscovering) 0.20f else 0.11f
+                            isDiscovering -> 0.14f
+                            else -> 0.08f
+                        }
+                    ),
                     Color.Transparent
                 ),
-                center = Offset(cx, cy * 0.82f),
-                radius = max(w, h) * 0.52f
+                center = Offset(cx, cy * 0.90f),
+                radius = max(w, h) * 0.48f
             ),
-            radius = max(w, h) * 0.52f,
-            center = Offset(cx, cy * 0.82f)
+            radius = max(w, h) * 0.48f,
+            center = Offset(cx, cy * 0.90f)
         )
 
-        // Subtle drifting high-altitude stars / dust motes
-        for (s in 0 until 26) {
-            val sx = ((s * 97 + 19) % 100) / 100f * w
-            val sy = ((s * 53 + 11) % 58) / 100f * h
-            val twinkle = 0.35f + 0.65f * abs(sin((beaconPulse * 2f * PI + s * 0.7).toDouble())).toFloat()
-            drawCircle(
-                color = Color.White.copy(alpha = 0.24f * twinkle),
-                radius = if (s % 4 == 0) 2.2f else 1.2f,
-                center = Offset(sx, sy)
-            )
-        }
-
-        // 2. 3D Topographic Valley Wireframe Terrain Grid
-        val gridMin = -3.0f
-        val gridMax = 3.0f
+        // 2. Seamless Topographic Airspace Grid that dissolves gently into the app background
+        val gridMin = -2.8f
+        val gridMax = 2.8f
         val steps = 10
         val stepSize = (gridMax - gridMin) / steps
+        val baseGridAlpha = if (isDark) {
+            if (isDiscovering) 0.24f else 0.15f
+        } else {
+            if (isDiscovering) 0.22f else 0.14f
+        }
 
         for (i in 0..steps) {
             val coord = gridMin + i * stepSize
-            val distFade = 1f - (abs(coord) / 3.3f).coerceIn(0f, 0.72f)
-            val lineAlpha = (if (isDiscovering) 0.22f else 0.14f) * distFade
+            val fadeCoord = (1f - abs(coord) / 2.95f).coerceIn(0f, 1f)
 
-            // Grid along X
             var prevX: ProjectedVec? = null
+            var prevFadeX = 0f
             for (j in 0..steps) {
                 val x = gridMin + j * stepSize
                 val pt = Vec3(x, terrainElevation(x, coord), coord)
                 val proj = worldToCamera(pt, yawRad, pitchRad, camDist, cx, cy, fovPx)
+                val fadeX = (1f - abs(x) / 2.95f).coerceIn(0f, 1f) * fadeCoord
                 if (prevX != null && proj != null) {
-                    drawLine(
-                        color = activeGlow.copy(alpha = lineAlpha),
-                        start = prevX.screen,
-                        end = proj.screen,
-                        strokeWidth = 1.15f
-                    )
+                    val segAlpha = baseGridAlpha * ((prevFadeX + fadeX) * 0.5f)
+                    if (segAlpha > 0.01f) {
+                        drawLine(
+                            color = activeGlow.copy(alpha = segAlpha),
+                            start = prevX.screen,
+                            end = proj.screen,
+                            strokeWidth = 1.2f
+                        )
+                    }
                 }
                 prevX = proj
+                prevFadeX = fadeX
             }
 
-            // Grid along Z
             var prevZ: ProjectedVec? = null
+            var prevFadeZ = 0f
             for (j in 0..steps) {
                 val z = gridMin + j * stepSize
                 val pt = Vec3(coord, terrainElevation(coord, z), z)
                 val proj = worldToCamera(pt, yawRad, pitchRad, camDist, cx, cy, fovPx)
+                val fadeZ = (1f - abs(z) / 2.95f).coerceIn(0f, 1f) * fadeCoord
                 if (prevZ != null && proj != null) {
-                    drawLine(
-                        color = activeGlow.copy(alpha = lineAlpha),
-                        start = prevZ.screen,
-                        end = proj.screen,
-                        strokeWidth = 1.15f
-                    )
+                    val segAlpha = baseGridAlpha * ((prevFadeZ + fadeZ) * 0.5f)
+                    if (segAlpha > 0.01f) {
+                        drawLine(
+                            color = activeGlow.copy(alpha = segAlpha),
+                            start = prevZ.screen,
+                            end = proj.screen,
+                            strokeWidth = 1.2f
+                        )
+                    }
                 }
                 prevZ = proj
+                prevFadeZ = fadeZ
             }
         }
 
@@ -421,11 +425,10 @@ fun AerialPaperFleet3DStage(
             val isPeerTarget = peersCount > 0 || isConnected
             val beaconColor = if (isPeerTarget) OnlineGreen else activeGlow
 
-            // Draw 3D pulsing concentric floor rings
             for (ringIdx in 0..1) {
                 val rp = (phase + ringIdx * 0.5f) % 1f
                 val radius3d = 0.16f + rp * (if (isDiscovering) 0.65f else 0.45f)
-                val rAlpha = (1f - rp).pow(1.4f) * (if (isDiscovering) 0.72f else 0.42f)
+                val rAlpha = (1f - rp).pow(1.4f) * (if (isDiscovering) 0.72f else 0.46f)
                 draw3DTerrainRing(
                     center = targetPos,
                     radius = radius3d,
@@ -440,10 +443,9 @@ fun AerialPaperFleet3DStage(
                 )
             }
 
-            // Vertical Volumetric Target Light Pillar
             val baseProj = worldToCamera(targetPos, yawRad, pitchRad, camDist, cx, cy, fovPx)
             val topProj = worldToCamera(
-                targetPos + Vec3(0f, if (isPeerTarget) 0.92f else 0.55f, 0f),
+                targetPos + Vec3(0f, if (isPeerTarget) 0.85f else 0.48f, 0f),
                 yawRad,
                 pitchRad,
                 camDist,
@@ -454,35 +456,35 @@ fun AerialPaperFleet3DStage(
             if (baseProj != null && topProj != null) {
                 drawLine(
                     brush = Brush.linearGradient(
-                        colors = listOf(beaconColor.copy(alpha = 0.72f), Color.Transparent),
+                        colors = listOf(beaconColor.copy(alpha = 0.65f), Color.Transparent),
                         start = baseProj.screen,
                         end = topProj.screen
                     ),
                     start = baseProj.screen,
                     end = topProj.screen,
-                    strokeWidth = if (isPeerTarget) 5.5f else 3.2f,
+                    strokeWidth = if (isPeerTarget) 5f else 3f,
                     cap = StrokeCap.Round
                 )
                 drawCircle(
-                    color = beaconColor.copy(alpha = 0.32f),
-                    radius = 12f,
+                    color = beaconColor.copy(alpha = 0.28f),
+                    radius = 10f,
                     center = baseProj.screen
                 )
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.9f),
+                    color = beaconColor,
                     radius = 3.8f,
                     center = baseProj.screen
                 )
             }
         }
 
-        // Compute current poses & trailing contrails for each paper plane
+        // Compute current poses
         val bankGain = if (isDiscovering) 0.032f else 0.022f
         val poses = squadron.map { spec ->
             spec to evaluatePlanePose(spec, flightProgress, bankGain)
         }
 
-        // 4. True 3D Ground Drop Shadows & Searchlight Cones onto Terrain
+        // 4. Soft Architectural Floor Drop Shadows & Scan Beams
         poses.forEach { (spec, pose) ->
             val groundY = terrainElevation(pose.pos.x, pose.pos.z)
             val altitude = (pose.pos.y - groundY).coerceAtLeast(0.15f)
@@ -498,19 +500,22 @@ fun AerialPaperFleet3DStage(
             val pL = worldToCamera(sLeft, yawRad, pitchRad, camDist, cx, cy, fovPx)
             val pR = worldToCamera(sRight, yawRad, pitchRad, camDist, cx, cy, fovPx)
             if (pN != null && pL != null && pR != null) {
-                val shadowPath = Path().apply {
-                    moveTo(pN.screen.x, pN.screen.y)
-                    lineTo(pL.screen.x, pL.screen.y)
-                    lineTo(pR.screen.x, pR.screen.y)
-                    close()
+                reusablePath.reset()
+                reusablePath.moveTo(pN.screen.x, pN.screen.y)
+                reusablePath.lineTo(pL.screen.x, pL.screen.y)
+                reusablePath.lineTo(pR.screen.x, pR.screen.y)
+                reusablePath.close()
+                val shadowAlpha = if (isDark) {
+                    (0.36f / (1f + altitude * 0.4f)).coerceIn(0.08f, 0.30f)
+                } else {
+                    (0.20f / (1f + altitude * 0.45f)).coerceIn(0.05f, 0.16f)
                 }
                 drawPath(
-                    path = shadowPath,
-                    color = Color.Black.copy(alpha = (0.38f / (1f + altitude * 0.4f)).coerceIn(0.08f, 0.34f))
+                    path = reusablePath,
+                    color = Color(0xFF0F172A).copy(alpha = shadowAlpha)
                 )
             }
 
-            // Find closest terrain target to project aerodynamic scan spotlight beam
             val closestTarget = terrainTargets.take(activeTargetCount).minByOrNull { tPos ->
                 (tPos - pose.pos).length()
             }
@@ -524,19 +529,16 @@ fun AerialPaperFleet3DStage(
                     )
                     val targetProj = worldToCamera(closestTarget, yawRad, pitchRad, camDist, cx, cy, fovPx)
                     if (beamOrigin != null && targetProj != null) {
-                        val coneBaseLeft = Offset(targetProj.screen.x - 18f * beamStrength, targetProj.screen.y + 4f)
-                        val coneBaseRight = Offset(targetProj.screen.x + 18f * beamStrength, targetProj.screen.y - 4f)
-                        val conePath = Path().apply {
-                            moveTo(beamOrigin.screen.x, beamOrigin.screen.y)
-                            lineTo(coneBaseLeft.x, coneBaseLeft.y)
-                            lineTo(coneBaseRight.x, coneBaseRight.y)
-                            close()
-                        }
+                        reusablePath.reset()
+                        reusablePath.moveTo(beamOrigin.screen.x, beamOrigin.screen.y)
+                        reusablePath.lineTo(targetProj.screen.x - 16f * beamStrength, targetProj.screen.y + 4f)
+                        reusablePath.lineTo(targetProj.screen.x + 16f * beamStrength, targetProj.screen.y - 4f)
+                        reusablePath.close()
                         drawPath(
-                            path = conePath,
+                            path = reusablePath,
                             brush = Brush.linearGradient(
                                 colors = listOf(
-                                    spec.trailColor.copy(alpha = 0.28f * beamStrength * if (isDiscovering) 1.35f else 0.85f),
+                                    spec.trailColor.copy(alpha = 0.22f * beamStrength * if (isDiscovering) 1.3f else 0.85f),
                                     Color.Transparent
                                 ),
                                 start = beamOrigin.screen,
@@ -548,7 +550,7 @@ fun AerialPaperFleet3DStage(
             }
         }
 
-        // 5. 3D Aerodynamic Glowing Wingtip / Tail Contrail Ribbons
+        // 5. 3D Aerodynamic Wingtip Contrail Ribbons
         poses.forEach { (spec, _) ->
             val trailSegments = 16
             var prevL: ProjectedVec? = null
@@ -561,7 +563,7 @@ fun AerialPaperFleet3DStage(
                 val rightTipWorld = samplePose.pos - samplePose.forward * (0.78f * spec.scale) + samplePose.right * (0.64f * spec.scale) + samplePose.up * (0.16f * spec.scale)
                 val pL = worldToCamera(leftTipWorld, yawRad, pitchRad, camDist, cx, cy, fovPx)
                 val pR = worldToCamera(rightTipWorld, yawRad, pitchRad, camDist, cx, cy, fovPx)
-                val alpha = (1f - age).pow(1.75f) * (if (isDiscovering) 0.72f else 0.44f)
+                val alpha = (1f - age).pow(1.75f) * (if (isDiscovering) 0.72f else 0.48f)
                 val strokeW = (1f - age) * (3.6f * spec.scale / 0.45f)
                 if (prevL != null && pL != null) {
                     drawLine(
@@ -586,8 +588,8 @@ fun AerialPaperFleet3DStage(
             }
         }
 
-        // 6. Blender-Style Low-Poly 3D Origami Paper Airplane Triangular Mesh Pipeline (Z-sorted!)
-        val allFacets = ArrayList<OrigamiFacet>(poses.size * 8)
+        // 6. Z-Sorted 3D Origami Paper Rocket Triangular Mesh Pipeline
+        val allFacets = ArrayList<OrigamiFacet>(poses.size * 7)
 
         poses.forEach { (spec, pose) ->
             fun toWorld(lx: Float, ly: Float, lz: Float): Vec3 =
@@ -596,7 +598,6 @@ fun AerialPaperFleet3DStage(
                     pose.up * (ly * spec.scale) +
                     pose.forward * (lz * spec.scale)
 
-            // True 3D Origami Paper Airplane Mesh Vertices
             val nose = toWorld(0f, 0.03f, 1.18f)
             val tailValley = toWorld(0f, -0.02f, -0.82f)
             val keelTail = toWorld(0f, -0.32f, -0.58f)
@@ -623,7 +624,6 @@ fun AerialPaperFleet3DStage(
                 val pc = worldToCamera(c, yawRad, pitchRad, camDist, cx, cy, fovPx) ?: return null
 
                 val normal = (b - a).cross(c - a).normalized()
-                // Two-sided paper illumination + directional sun highlight
                 val sunFacing = ((normal.dot(sunDir) + 1f) * 0.5f).coerceIn(0f, 1f)
                 val paperGrazing = abs(normal.dot(sunDir))
                 val brightness = (0.34f + 0.44f * sunFacing + 0.22f * paperGrazing).coerceIn(0f, 1f)
@@ -641,52 +641,42 @@ fun AerialPaperFleet3DStage(
                 )
             }
 
-            // 8 Triangular Facets forming the folded 3D origami craft
             listOfNotNull(
-                // Underside Central Keel Blade (gives unmistakable paper-plane side profile)
-                buildFacet(nose, tailValley, keelTail, spec.wingTrim, Color(0xFF0B2239), spec.wingTrim.copy(alpha = 0.7f), true),
-                // Left Inner Wing Fold
-                buildFacet(nose, leftCrease, tailValley, spec.shadedPaper, Color(0xFF475569), Color.White.copy(alpha = 0.45f), false),
-                // Right Inner Wing Fold
-                buildFacet(nose, tailValley, rightCrease, spec.shadedPaper, Color(0xFF475569), Color.White.copy(alpha = 0.45f), false),
-                // Left Main Swept Wing
-                buildFacet(nose, leftWingTip, leftCrease, spec.primaryPaper, spec.shadedPaper, Color.White.copy(alpha = 0.78f), true),
-                // Right Main Swept Wing
-                buildFacet(nose, rightCrease, rightWingTip, spec.primaryPaper, spec.shadedPaper, Color.White.copy(alpha = 0.78f), true),
-                // Left Wingtip Fin Trim
-                buildFacet(leftWingMid, leftWinglet, leftWingTip, spec.wingTrim, spec.shadedPaper, Color.White.copy(alpha = 0.65f), false),
-                // Right Wingtip Fin Trim
-                buildFacet(rightWingMid, rightWingTip, rightWinglet, spec.wingTrim, spec.shadedPaper, Color.White.copy(alpha = 0.65f), false)
+                buildFacet(nose, tailValley, keelTail, spec.wingTrim, Color(0xFF0C4A6E), spec.wingTrim, true),
+                buildFacet(nose, leftCrease, tailValley, spec.shadedPaper, spec.deepShadePaper, spec.outlineColor.copy(alpha = 0.50f), false),
+                buildFacet(nose, tailValley, rightCrease, spec.shadedPaper, spec.deepShadePaper, spec.outlineColor.copy(alpha = 0.50f), false),
+                buildFacet(nose, leftWingTip, leftCrease, spec.primaryPaper, spec.shadedPaper, spec.outlineColor, true),
+                buildFacet(nose, rightCrease, rightWingTip, spec.primaryPaper, spec.shadedPaper, spec.outlineColor, true),
+                buildFacet(leftWingMid, leftWinglet, leftWingTip, spec.wingTrim, spec.shadedPaper, spec.outlineColor.copy(alpha = 0.72f), false),
+                buildFacet(rightWingMid, rightWingTip, rightWinglet, spec.wingTrim, spec.shadedPaper, spec.outlineColor.copy(alpha = 0.72f), false)
             ).forEach { allFacets.add(it) }
         }
 
-        // Back-to-front Z-sort (largest camZ drawn first)
         allFacets.sortByDescending { it.depth }
         allFacets.forEach { facet ->
-            val tri = Path().apply {
-                moveTo(facet.p0.x, facet.p0.y)
-                lineTo(facet.p1.x, facet.p1.y)
-                lineTo(facet.p2.x, facet.p2.y)
-                close()
-            }
-            drawPath(path = tri, color = facet.fillColor)
+            reusablePath.reset()
+            reusablePath.moveTo(facet.p0.x, facet.p0.y)
+            reusablePath.lineTo(facet.p1.x, facet.p1.y)
+            reusablePath.lineTo(facet.p2.x, facet.p2.y)
+            reusablePath.close()
+            drawPath(path = reusablePath, color = facet.fillColor)
             drawPath(
-                path = tri,
-                color = facet.edgeColor.copy(alpha = 0.52f),
-                style = Stroke(width = 1.15f, join = StrokeJoin.Round)
+                path = reusablePath,
+                color = facet.edgeColor.copy(alpha = 0.65f),
+                style = Stroke(width = 1.25f, join = StrokeJoin.Round)
             )
             if (facet.drawLeadingEdge) {
                 drawLine(
                     color = facet.edgeColor,
                     start = facet.p0,
                     end = facet.p1,
-                    strokeWidth = 1.85f,
+                    strokeWidth = 1.9f,
                     cap = StrokeCap.Round
                 )
             }
         }
 
-        // 7. Interactive Supersonic Tap Wave Pulse when user taps the sky
+        // 7. Interactive Supersonic Tap Wave Pulse
         val elapsedSinceTap = System.currentTimeMillis() - lastFlareTapTime
         if (elapsedSinceTap in 0..900) {
             val leadPose = poses.firstOrNull()?.second

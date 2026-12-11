@@ -45,11 +45,13 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,7 +59,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -83,12 +84,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.local.ChatType
 import com.example.data.local.GroupMemberEntity
 import com.example.data.local.MemberRole
@@ -97,6 +100,14 @@ import com.example.data.local.MessageType
 import com.example.data.local.PeykDatabase
 import com.example.data.repository.ChatRepository
 import com.example.ui.components.PeerAvatar
+import com.example.ui.components.PeykCenterNoticeHost
+import com.example.ui.spotlight.PeykSpotlightSections
+import com.example.ui.spotlight.SectionSpotlightAutoLauncher
+import com.example.ui.spotlight.SpotlightTourOverlay
+import com.example.ui.spotlight.rememberChatInfoSpotlightSteps
+import com.example.ui.spotlight.rememberSpotlightTourState
+import com.example.ui.spotlight.spotlightOverlayRoot
+import com.example.ui.spotlight.spotlightTarget
 import com.example.ui.theme.CallRejectRed
 import com.example.ui.theme.LocalChatPalette
 import com.example.ui.viewmodel.ChatInfoUiState
@@ -111,12 +122,27 @@ fun ChatInfoScreen(
     viewModel: ChatInfoViewModel,
     onBack: () -> Unit,
     onOpenMediaViewer: (filePath: String, title: String, isVideo: Boolean) -> Unit,
-    onRoomDeleted: () -> Unit
+    onRoomDeleted: () -> Unit,
+    completedSpotlightSections: Set<String> = emptySet(),
+    isPreferencesHydrated: Boolean = false,
+    onCompleteSpotlightSection: (String) -> Unit = {}
 ) {
     val palette = LocalChatPalette.current
     val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    val spotlightSteps = rememberChatInfoSpotlightSteps()
+    val spotlightState = rememberSpotlightTourState(
+        steps = spotlightSteps,
+        onPersistCompleted = { onCompleteSpotlightSection(PeykSpotlightSections.CHAT_INFO) }
+    )
+    SectionSpotlightAutoLauncher(
+        sectionId = PeykSpotlightSections.CHAT_INFO,
+        spotlightState = spotlightState,
+        completedSections = completedSpotlightSections,
+        isPreferencesHydrated = isPreferencesHydrated
+    )
 
     val chat = uiState.chat
     if (chat == null) {
@@ -167,9 +193,13 @@ fun ChatInfoScreen(
         uiState.messages.filter { it.type == MessageType.VOICE }
     }
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .spotlightOverlayRoot(spotlightState)
+    ) {
     Scaffold(
         contentWindowInsets = WindowInsets.statusBars,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -197,10 +227,21 @@ fun ChatInfoScreen(
                     )
                 },
                 actions = {
+                    IconButton(
+                        onClick = { scope.launch { spotlightState.startIfReady(force = true) } },
+                        modifier = Modifier.testTag("chat_info_spotlight_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.TipsAndUpdates,
+                            contentDescription = stringResource(R.string.spotlight_button_cd)
+                        )
+                    }
                     if (isRoom && isAdmin) {
                         IconButton(
                             onClick = { showEditDialog = true },
-                            modifier = Modifier.testTag("edit_room_button")
+                            modifier = Modifier
+                                .spotlightTarget(spotlightState, "edit_room_button")
+                                .testTag("edit_room_button")
                         ) {
                             Icon(Icons.Filled.Edit, contentDescription = "ویرایش تنظیمات")
                         }
@@ -281,7 +322,8 @@ fun ChatInfoScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .spotlightTarget(spotlightState, "chat_info_actions_row"),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     InfoActionPill(
@@ -393,7 +435,14 @@ fun ChatInfoScreen(
                     add("صوت (${voiceMessages.size})")
                 }
                 val safeTab = selectedTab.coerceIn(0, tabs.lastIndex)
-                TabRow(selectedTabIndex = safeTab, modifier = Modifier.padding(top = 8.dp)) {
+                TabRow(
+                    selectedTabIndex = safeTab,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = palette.accent,
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .spotlightTarget(spotlightState, "chat_info_tabs_bar")
+                ) {
                     tabs.forEachIndexed { idx, label ->
                         Tab(
                             selected = safeTab == idx,
@@ -539,6 +588,14 @@ fun ChatInfoScreen(
         }
     }
 
+    PeykCenterNoticeHost(
+        hostState = snackbarHostState,
+        modifier = Modifier.align(Alignment.Center)
+    )
+
+    SpotlightTourOverlay(state = spotlightState)
+    }
+
     if (showEditDialog) {
         var titleInput by remember(chat.displayName) { mutableStateOf(chat.displayName) }
         var descInput by remember(chat.description) { mutableStateOf(chat.description) }
@@ -556,6 +613,9 @@ fun ChatInfoScreen(
 
         AlertDialog(
             onDismissRequest = { showEditDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
             title = { Text("ویرایش تنظیمات") },
             text = {
                 Column(
@@ -630,7 +690,13 @@ fun ChatInfoScreen(
                                 FilterChip(
                                     selected = slowInput == sec,
                                     onClick = { slowInput = sec },
-                                    label = { Text(label) }
+                                    label = { Text(label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = palette.accent.copy(alpha = if (palette.isDark) 0.22f else 0.16f),
+                                        selectedLabelColor = palette.accent,
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 )
                             }
                         }
@@ -638,18 +704,24 @@ fun ChatInfoScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    viewModel.updateRoomSettings(
-                        title = titleInput,
-                        description = descInput,
-                        slowModeSec = slowInput,
-                        onlyAdminsCanPost = onlyAdminInput,
-                        signMessages = signInput,
-                        isPublic = publicInput,
-                        newAvatarUri = pickedAvatarUri
-                    )
-                    showEditDialog = false
-                }) {
+                Button(
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accent,
+                        contentColor = palette.onAccent
+                    ),
+                    onClick = {
+                        viewModel.updateRoomSettings(
+                            title = titleInput,
+                            description = descInput,
+                            slowModeSec = slowInput,
+                            onlyAdminsCanPost = onlyAdminInput,
+                            signMessages = signInput,
+                            isPublic = publicInput,
+                            newAvatarUri = pickedAvatarUri
+                        )
+                        showEditDialog = false
+                    }
+                ) {
                     Text("ذخیره")
                 }
             },
@@ -664,6 +736,9 @@ fun ChatInfoScreen(
         val candidates = uiState.availableDirectPeers.filter { !existingIds.contains(it.peerId) }
         AlertDialog(
             onDismissRequest = { showAddMemberDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
             title = { Text("افزودن از دستگاه‌های شناخته‌شده") },
             text = {
                 if (candidates.isEmpty()) {
@@ -704,6 +779,9 @@ fun ChatInfoScreen(
     selectedMemberForAction?.let { member ->
         AlertDialog(
             onDismissRequest = { selectedMemberForAction = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
             title = {
                 Text(
                     text = member.displayName,
@@ -775,11 +853,17 @@ fun ChatInfoScreen(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
             title = { Text("تأیید حذف / خروج") },
             text = { Text("آیا مطمئن هستید می‌خواهید این ${if (isChannel) "کانال" else "گروه"} و تاریخچه آن را پاک کنید؟") },
             confirmButton = {
                 Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = CallRejectRed),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CallRejectRed,
+                        contentColor = Color.White
+                    ),
                     onClick = {
                         showDeleteConfirm = false
                         viewModel.leaveOrDeleteRoom(onRoomDeleted)
@@ -806,9 +890,13 @@ private fun InfoActionPill(
     val accent = LocalChatPalette.current.accent
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (isActive) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
-        tonalElevation = if (isActive) 4.dp else 2.dp,
-        border = if (isActive) BorderStroke(1.dp, accent.copy(alpha = 0.45f)) else null,
+        color = if (isActive) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = if (isActive) {
+            BorderStroke(1.dp, accent.copy(alpha = 0.55f))
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        },
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(14.dp))

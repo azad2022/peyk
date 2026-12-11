@@ -488,6 +488,7 @@ fun SpotlightTourOverlay(
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = cardColor,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         border = BorderStroke(1.dp, cardBorderColor),
                         shadowElevation = if (isCardRevealed) 16.dp else 0.dp,
                         tonalElevation = 6.dp,
@@ -611,7 +612,7 @@ fun SpotlightTourOverlay(
                                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = palette.accent,
-                                                contentColor = Color.White
+                                                contentColor = palette.onAccent
                                             ),
                                             modifier = Modifier
                                                 .heightIn(min = 48.dp)
@@ -631,7 +632,7 @@ fun SpotlightTourOverlay(
                                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = palette.accent,
-                                                contentColor = Color.White
+                                                contentColor = palette.onAccent
                                             ),
                                             modifier = Modifier
                                                 .heightIn(min = 48.dp)

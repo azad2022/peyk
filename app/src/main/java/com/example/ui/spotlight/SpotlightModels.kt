@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -256,6 +257,10 @@ class SpotlightTourState(
         onPersistCompleted()
     }
 
+    fun dismiss() {
+        isActive = false
+    }
+
     private suspend fun activateStepAt(startIndex: Int, searchDirection: Int): Boolean {
         var idx: Int? = startIndex
         while (idx != null) {
@@ -310,8 +315,9 @@ fun rememberSpotlightTourState(
     steps: List<SpotlightStep>,
     onPersistCompleted: () -> Unit
 ): SpotlightTourState {
-    val state = remember(onPersistCompleted) {
-        SpotlightTourState(steps = steps, onPersistCompleted = onPersistCompleted)
+    val latestPersist by rememberUpdatedState(onPersistCompleted)
+    val state = remember {
+        SpotlightTourState(steps = steps, onPersistCompleted = { latestPersist() })
     }
     state.updateSteps(steps)
     return state

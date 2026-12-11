@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
 import com.example.data.local.InstalledGameEntity
 import com.example.games.ActiveGameSession
+import com.example.games.BUILT_IN_NEON_CITY_ID
 import com.example.games.BUILT_IN_TICTACTOE_ID
 import com.example.p2p.ActivePeerConnection
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -112,6 +113,58 @@ class GamesViewModel(
         viewModelScope.launch {
             container.gamePackageManager.uninstallGame(gameId)
             feedbackMessage.value = "بازی حذف شد."
+        }
+    }
+
+    fun launchBuiltInNeonCity(
+        mode: GameLaunchMode,
+        localPlayerCount: Int = 2,
+        chatId: String?,
+        onSessionReady: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val session = when (mode) {
+                GameLaunchMode.MULTIPLAYER_P2P -> {
+                    if (!container.transportEngine.connection.value.isSocketConnected) {
+                        feedbackMessage.value = "ابتدا از تب «دستگاه‌های نزدیک» به یک یا چند گوشی متصل شوید یا حالت ربات/تک‌نفره را انتخاب کنید."
+                        return@launch
+                    }
+                    container.gameSessionManager.hostMultiplayerSession(
+                        gameId = BUILT_IN_NEON_CITY_ID,
+                        gameTitle = "پرواز در شهر نئونی ۳بعدی",
+                        isBuiltIn = true,
+                        syncMode = "realtime_state",
+                        minPlayers = 2,
+                        maxPlayers = 4,
+                        chatId = chatId.orEmpty()
+                    )
+                }
+                GameLaunchMode.LOCAL_TWO_PLAYER -> {
+                    container.gameSessionManager.startLocalSession(
+                        gameId = BUILT_IN_NEON_CITY_ID,
+                        gameTitle = "پرواز در شهر نئونی ۳بعدی",
+                        isBuiltIn = true,
+                        isBotMode = false,
+                        syncMode = "realtime_state",
+                        minPlayers = 1,
+                        maxPlayers = 2,
+                        localPlayerCount = 2
+                    )
+                }
+                GameLaunchMode.VS_BOT -> {
+                    container.gameSessionManager.startLocalSession(
+                        gameId = BUILT_IN_NEON_CITY_ID,
+                        gameTitle = "پرواز در شهر نئونی ۳بعدی",
+                        isBuiltIn = true,
+                        isBotMode = true,
+                        syncMode = "realtime_state",
+                        minPlayers = 2,
+                        maxPlayers = 4,
+                        localPlayerCount = localPlayerCount.coerceIn(2, 4)
+                    )
+                }
+            }
+            onSessionReady(session.sessionId)
         }
     }
 

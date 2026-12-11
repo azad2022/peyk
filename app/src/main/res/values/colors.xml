@@ -8,4 +8,5 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
     <color name="splash_night_bg">#FF060E1C</color>
+    <color name="splash_light_bg">#FFF4F9FF</color>
 </resources>

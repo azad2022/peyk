@@ -234,12 +234,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun restartSpotlightTour() {
+    fun completeSpotlightSection(sectionId: String) {
         viewModelScope.launch {
-            container.prefsRepository.setSpotlightTourCompleted(false)
-            selectedTab.value = 0
-            spotlightRestartTrigger.value += 1L
+            container.prefsRepository.markSpotlightSectionCompleted(sectionId)
         }
+    }
+
+    fun restartSpotlightTour() {
+        spotlightRestartTrigger.value += 1L
     }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

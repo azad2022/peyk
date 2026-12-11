@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -52,7 +53,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,6 +63,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,14 +73,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -86,8 +91,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.local.InstalledGameEntity
 import com.example.games.PeykGameStandardSpec
+import com.example.ui.components.PeykCenterNoticeHost
+import com.example.ui.spotlight.PeykSpotlightSections
+import com.example.ui.spotlight.SectionSpotlightAutoLauncher
+import com.example.ui.spotlight.SpotlightTourOverlay
+import com.example.ui.spotlight.SpotlightTourState
+import com.example.ui.spotlight.rememberGamesHubSpotlightSteps
+import com.example.ui.spotlight.rememberSpotlightTourState
+import com.example.ui.spotlight.spotlightOverlayRoot
+import com.example.ui.spotlight.spotlightTarget
 import com.example.ui.theme.LocalChatPalette
 import com.example.ui.theme.OnlineGreen
 import com.example.ui.viewmodel.GameLaunchMode
@@ -113,7 +128,11 @@ fun GamesHubScreen(
     onShareInstalledGame: (InstalledGameEntity) -> Unit,
     onUninstallGame: (String) -> Unit,
     onOpenGuide: () -> Unit,
-    onClearFeedback: () -> Unit
+    onClearFeedback: () -> Unit,
+    onLaunchNeonCity: (GameLaunchMode, Int) -> Unit = { _, _ -> },
+    completedSpotlightSections: Set<String> = emptySet(),
+    isPreferencesHydrated: Boolean = false,
+    onCompleteSpotlightSection: (String) -> Unit = {}
 ) {
     val palette = LocalChatPalette.current
     val clipboard = LocalClipboardManager.current
@@ -121,6 +140,20 @@ fun GamesHubScreen(
     val scope = rememberCoroutineScope()
     var pendingDeleteGame by remember { mutableStateOf<InstalledGameEntity?>(null) }
     var showAiCreatorSheet by remember { mutableStateOf(false) }
+    var spotlightRestartTrigger by remember { mutableLongStateOf(0L) }
+
+    val spotlightSteps = rememberGamesHubSpotlightSteps()
+    val spotlightState = rememberSpotlightTourState(
+        steps = spotlightSteps,
+        onPersistCompleted = { onCompleteSpotlightSection(PeykSpotlightSections.GAMES_HUB) }
+    )
+    SectionSpotlightAutoLauncher(
+        sectionId = PeykSpotlightSections.GAMES_HUB,
+        spotlightState = spotlightState,
+        completedSections = completedSpotlightSections,
+        isPreferencesHydrated = isPreferencesHydrated,
+        restartTrigger = spotlightRestartTrigger
+    )
 
     val packagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -136,9 +169,13 @@ fun GamesHubScreen(
         }
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.statusBars,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .spotlightOverlayRoot(spotlightState)
+    ) {
+        Scaffold(
+            contentWindowInsets = WindowInsets.statusBars,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -196,9 +233,21 @@ fun GamesHubScreen(
                 },
                 actions = {
                     IconButton(
+                        onClick = { spotlightRestartTrigger++ },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("games_hub_spotlight_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.TipsAndUpdates,
+                            contentDescription = stringResource(R.string.spotlight_button_cd)
+                        )
+                    }
+                    IconButton(
                         onClick = onOpenGuide,
                         modifier = Modifier
                             .size(48.dp)
+                            .spotlightTarget(spotlightState, "games_hub_guide_button")
                             .testTag("games_hub_guide_button")
                     ) {
                         Icon(
@@ -230,11 +279,21 @@ fun GamesHubScreen(
                 }
             }
 
-            // 1. Featured Built-In Arcade Card (Clean, Scannable, Zero Clutter)
+            // 0. Flagship Neon City 3D Flight Race Card (4 Themes, 60fps, 2-4 Players)
+            item {
+                FeaturedNeonCityCard(
+                    accent = palette.accent,
+                    onLaunchNeonCity = onLaunchNeonCity,
+                    spotlightState = spotlightState
+                )
+            }
+
+            // 1. Featured Built-In Tic-Tac-Toe Card (Clean, Scannable, Zero Clutter)
             item {
                 FeaturedTicTacToeCard(
                     accent = palette.accent,
-                    onLaunchTicTacToe = onLaunchTicTacToe
+                    onLaunchTicTacToe = onLaunchTicTacToe,
+                    spotlightState = spotlightState
                 )
             }
 
@@ -244,7 +303,8 @@ fun GamesHubScreen(
                     accent = palette.accent,
                     onImportFile = { packagePickerLauncher.launch(arrayOf("*/*")) },
                     onInstallSample = onInstallSampleGame,
-                    onOpenAiStudio = { showAiCreatorSheet = true }
+                    onOpenAiStudio = { showAiCreatorSheet = true },
+                    spotlightState = spotlightState
                 )
             }
 
@@ -254,6 +314,7 @@ fun GamesHubScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 600.dp)
+                        .spotlightTarget(spotlightState, "games_library_header")
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -365,10 +426,13 @@ fun GamesHubScreen(
         ModalBottomSheet(
             onDismissRequest = { showAiCreatorSheet = false },
             sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             AiGameCreatorSheetContent(
                 accent = palette.accent,
+                onAccent = palette.onAccent,
                 onCopyPrompt = {
                     clipboard.setText(AnnotatedString(PeykGameStandardSpec.AI_PROMPT_TEMPLATE))
                     showAiCreatorSheet = false
@@ -391,6 +455,9 @@ fun GamesHubScreen(
     pendingDeleteGame?.let { targetGame ->
         AlertDialog(
             onDismissRequest = { pendingDeleteGame = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
             title = { Text("حذف بازی") },
             text = { Text("آیا مطمئن هستید که می‌خواهید بازی «${targetGame.title}» را حذف کنید؟") },
             confirmButton = {
@@ -411,12 +478,243 @@ fun GamesHubScreen(
             }
         )
     }
+
+        PeykCenterNoticeHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.Center)
+        )
+
+        SpotlightTourOverlay(state = spotlightState)
+    }
+}
+
+@Composable
+private fun MiniNeonCityEmblem() {
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF070A1C), Color(0xFF231144))
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            // Cyber sun
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFFFE066), Color(0xFFFF2A85))
+                ),
+                radius = w * 0.24f,
+                center = Offset(w * 0.50f, h * 0.42f)
+            )
+            // Neon skyscrapers flanking corridor
+            drawRect(Color(0xFF10203F), Offset(w * 0.08f, h * 0.46f), Size(w * 0.20f, h * 0.54f))
+            drawLine(Color(0xFF00E5FF), Offset(w * 0.08f, h * 0.46f), Offset(w * 0.28f, h * 0.46f), strokeWidth = 2.4f)
+            drawRect(Color(0xFF1A153F), Offset(w * 0.72f, h * 0.36f), Size(w * 0.20f, h * 0.64f))
+            drawLine(Color(0xFFFF2A85), Offset(w * 0.72f, h * 0.36f), Offset(w * 0.92f, h * 0.36f), strokeWidth = 2.4f)
+            // Energy ring
+            drawCircle(
+                color = Color(0xFFFFCA3A),
+                radius = w * 0.20f,
+                center = Offset(w * 0.50f, h * 0.54f),
+                style = Stroke(width = 2.6f)
+            )
+            // Origami Cyber-Jet silhouette
+            val jet = Path().apply {
+                moveTo(w * 0.50f, h * 0.48f)
+                lineTo(w * 0.68f, h * 0.80f)
+                lineTo(w * 0.50f, h * 0.71f)
+                lineTo(w * 0.32f, h * 0.80f)
+                close()
+            }
+            drawPath(jet, Color.White)
+            drawPath(jet, Color(0xFF00E5FF), style = Stroke(width = 1.6f))
+        }
+    }
+}
+
+@Composable
+private fun FeaturedNeonCityCard(
+    accent: Color,
+    onLaunchNeonCity: (GameLaunchMode, Int) -> Unit,
+    spotlightState: SpotlightTourState? = null
+) {
+    val cyberGold = Color(0xFFFFCA3A)
+    var botRaceCount by remember { mutableIntStateOf(4) }
+    val onAccent = LocalChatPalette.current.onAccent
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.2.dp, cyberGold.copy(alpha = 0.48f)),
+        shadowElevation = 10.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 600.dp)
+            .then(
+                if (spotlightState != null) {
+                    Modifier.spotlightTarget(spotlightState, "builtin_neon_city_card")
+                } else {
+                    Modifier
+                }
+            )
+            .testTag("builtin_neon_city_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(Color(0xFF0A0F1E), Color(0xFF1A1438), Color(0xFF102542))
+                    )
+                )
+                .padding(18.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    MiniNeonCityEmblem()
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "پرواز شهر نئونی ۳بعدی",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = cyberGold.copy(alpha = 0.20f),
+                                border = BorderStroke(1.dp, cyberGold.copy(alpha = 0.55f))
+                            ) {
+                                Text(
+                                    text = "۴ تم • ۶۰ فریم",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cyberGold,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "عبور از میان برج‌های نئونی، شکار حلقه‌های کمبو، سپر برخورد و ۴ تم رنگی",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.78f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "تعداد رقیب در مسابقه:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.weight(1f)
+                    )
+                    listOf(2 to "۲ خلبان", 4 to "۴ خلبان").forEach { (count, label) ->
+                        val selected = botRaceCount == count
+                        Surface(
+                            onClick = { botRaceCount = count },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) cyberGold.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, if (selected) cyberGold else Color.White.copy(alpha = 0.18f)),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("neon_city_count_${count}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) cyberGold else Color.White.copy(alpha = 0.85f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = { onLaunchNeonCity(GameLaunchMode.MULTIPLAYER_P2P, 4) },
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = onAccent
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("play_neon_multiplayer_button")
+                ) {
+                    Icon(Icons.Filled.WifiTethering, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "مسابقه هم‌زمان با Wi-Fi Direct (۲ تا ۴ نفر)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ArcadeSecondaryModeButton(
+                        icon = Icons.Filled.SmartToy,
+                        label = "مسابقه با ربات ($botRaceCount×)",
+                        iconTint = cyberGold,
+                        onClick = { onLaunchNeonCity(GameLaunchMode.VS_BOT, botRaceCount) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("play_neon_bot_button")
+                    )
+                    ArcadeSecondaryModeButton(
+                        icon = Icons.Filled.PlayArrow,
+                        label = "پرواز آزاد آفلاین",
+                        iconTint = ArcadeCyan,
+                        onClick = { onLaunchNeonCity(GameLaunchMode.LOCAL_TWO_PLAYER, 2) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("play_neon_local_button")
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun FeaturedTicTacToeCard(
     accent: Color,
-    onLaunchTicTacToe: (GameLaunchMode) -> Unit
+    onLaunchTicTacToe: (GameLaunchMode) -> Unit,
+    spotlightState: SpotlightTourState? = null
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -426,6 +724,13 @@ private fun FeaturedTicTacToeCard(
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 600.dp)
+            .then(
+                if (spotlightState != null) {
+                    Modifier.spotlightTarget(spotlightState, "builtin_tictactoe_card")
+                } else {
+                    Modifier
+                }
+            )
             .testTag("builtin_tictactoe_card")
     ) {
         Box(
@@ -485,13 +790,14 @@ private fun FeaturedTicTacToeCard(
                 }
 
                 // Primary Mode CTA
+                val onAccent = LocalChatPalette.current.onAccent
                 Button(
                     onClick = { onLaunchTicTacToe(GameLaunchMode.MULTIPLAYER_P2P) },
                     shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = accent,
-                        contentColor = Color.White
+                        contentColor = onAccent
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -648,7 +954,8 @@ private fun QuickGameStudioBar(
     accent: Color,
     onImportFile: () -> Unit,
     onInstallSample: () -> Unit,
-    onOpenAiStudio: () -> Unit
+    onOpenAiStudio: () -> Unit,
+    spotlightState: SpotlightTourState? = null
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -658,6 +965,13 @@ private fun QuickGameStudioBar(
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 600.dp)
+            .then(
+                if (spotlightState != null) {
+                    Modifier.spotlightTarget(spotlightState, "games_studio_bar")
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -781,6 +1095,7 @@ private fun StudioQuickActionTile(
 @Composable
 private fun AiGameCreatorSheetContent(
     accent: Color,
+    onAccent: Color,
     onCopyPrompt: () -> Unit,
     onShareSampleTemplate: () -> Unit,
     onImportPackage: () -> Unit
@@ -851,7 +1166,10 @@ private fun AiGameCreatorSheetContent(
         Button(
             onClick = onCopyPrompt,
             shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = accent),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = accent,
+                contentColor = onAccent
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
@@ -993,11 +1311,15 @@ private fun InstalledGameCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val onAccent = LocalChatPalette.current.onAccent
                 Button(
                     onClick = onPlayMultiplayer,
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentColor,
+                        contentColor = onAccent
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)

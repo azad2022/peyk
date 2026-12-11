@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
@@ -74,12 +75,14 @@ import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -89,12 +92,12 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -148,12 +151,15 @@ import com.example.p2p.ScanReadinessState
 import com.example.ui.components.MessageStatusTicks
 import com.example.ui.components.NearbyPeersRadarSection
 import com.example.ui.components.PeerAvatar
+import com.example.ui.components.PeykCenterNoticeHost
 import com.example.ui.components.ScanPrerequisitesDialog
 import com.example.ui.components.formatTimeShort
 import com.example.R
-import com.example.ui.spotlight.SpotlightStep
+import com.example.ui.spotlight.PeykSpotlightSections
+import com.example.ui.spotlight.SectionSpotlightAutoLauncher
 import com.example.ui.spotlight.SpotlightTourOverlay
 import com.example.ui.spotlight.SpotlightTourState
+import com.example.ui.spotlight.rememberHomeSectionSpotlightSteps
 import com.example.ui.spotlight.rememberSpotlightTourState
 import com.example.ui.spotlight.spotlightOverlayRoot
 import com.example.ui.spotlight.spotlightTarget
@@ -199,6 +205,7 @@ fun HomeScreen(
     onOpenGamesHub: () -> Unit = {},
     onClearFeedback: () -> Unit = {},
     onCompleteSpotlightTour: () -> Unit = {},
+    onCompleteSpotlightSection: (String) -> Unit = { onCompleteSpotlightTour() },
     onRestartSpotlightTour: () -> Unit = {},
     suspendAutoSpotlightTour: Boolean = false
 ) {
@@ -216,81 +223,24 @@ fun HomeScreen(
     var hasAttemptedPermissionPrompt by remember { mutableStateOf(false) }
     var pendingAvatarCameraFile by remember { mutableStateOf<File?>(null) }
 
-    val homeSpotlightSteps = listOf(
-        SpotlightStep(
-            id = "step_drawer_menu",
-            targetId = "drawer_menu_button",
-            title = stringResource(R.string.spotlight_home_menu_title),
-            description = stringResource(R.string.spotlight_home_menu_desc),
-            cutoutPadding = 6.dp,
-            cutoutCornerRadius = 24.dp
-        ),
-        SpotlightStep(
-            id = "step_search_chats",
-            targetId = "home_search_button",
-            title = stringResource(R.string.spotlight_home_search_title),
-            description = stringResource(R.string.spotlight_home_search_desc),
-            cutoutPadding = 6.dp,
-            cutoutCornerRadius = 24.dp
-        ),
-        SpotlightStep(
-            id = "step_chat_folders",
-            targetId = "home_folder_chips",
-            title = stringResource(R.string.spotlight_home_folders_title),
-            description = stringResource(R.string.spotlight_home_folders_desc),
-            cutoutPadding = 6.dp,
-            cutoutCornerRadius = 18.dp
-        ),
-        SpotlightStep(
-            id = "step_nearby_tab",
-            targetId = "tab_nearby",
-            title = stringResource(R.string.spotlight_home_nearby_title),
-            description = stringResource(R.string.spotlight_home_nearby_desc),
-            cutoutPadding = 6.dp,
-            cutoutCornerRadius = 20.dp
-        ),
-        SpotlightStep(
-            id = "step_quick_fab",
-            targetId = "scan_peers_fab",
-            title = stringResource(R.string.spotlight_home_fab_title),
-            description = stringResource(R.string.spotlight_home_fab_desc),
-            cutoutPadding = 8.dp,
-            cutoutCornerRadius = 28.dp
-        )
-    )
+    val activeSectionId = when (uiState.selectedTab) {
+        0 -> PeykSpotlightSections.HOME_CHATS
+        1 -> PeykSpotlightSections.HOME_NEARBY
+        else -> PeykSpotlightSections.HOME_CALLS
+    }
+    val homeSpotlightSteps = rememberHomeSectionSpotlightSteps(activeSectionId)
     val spotlightState = rememberSpotlightTourState(
         steps = homeSpotlightSteps,
-        onPersistCompleted = onCompleteSpotlightTour
+        onPersistCompleted = { onCompleteSpotlightSection(activeSectionId) }
     )
-    var hasAutoStartedTour by rememberSaveable { mutableStateOf(false) }
-    var handledRestartTrigger by rememberSaveable { mutableLongStateOf(0L) }
-
-    LaunchedEffect(
-        uiState.settings.isPreferencesHydrated,
-        uiState.settings.hasCompletedSpotlightTour,
-        spotlightState.isRootLaidOut,
-        uiState.spotlightRestartTrigger,
-        suspendAutoSpotlightTour
-    ) {
-        if (!spotlightState.isRootLaidOut || suspendAutoSpotlightTour) return@LaunchedEffect
-        val restartRequested = uiState.spotlightRestartTrigger > handledRestartTrigger
-        val firstLaunchPending = uiState.settings.isPreferencesHydrated &&
-            !uiState.settings.hasCompletedSpotlightTour &&
-            !hasAutoStartedTour
-
-        if (restartRequested) {
-            handledRestartTrigger = uiState.spotlightRestartTrigger
-            // Allow drawer close & tab switch layout to finish cleanly before measuring
-            delay(220L)
-            withFrameNanos { }
-            spotlightState.startIfReady(force = true)
-        } else if (firstLaunchPending) {
-            withFrameNanos { }
-            if (spotlightState.startIfReady(force = false)) {
-                hasAutoStartedTour = true
-            }
-        }
-    }
+    SectionSpotlightAutoLauncher(
+        sectionId = activeSectionId,
+        spotlightState = spotlightState,
+        completedSections = uiState.settings.completedSpotlightSections,
+        isPreferencesHydrated = uiState.settings.isPreferencesHydrated,
+        suspendAutoStart = suspendAutoSpotlightTour,
+        restartTrigger = uiState.spotlightRestartTrigger
+    )
 
     LaunchedEffect(uiState.feedbackMessage) {
         val msg = uiState.feedbackMessage ?: return@LaunchedEffect
@@ -515,7 +465,7 @@ fun HomeScreen(
                                         Icon(
                                             imageVector = Icons.Filled.CameraAlt,
                                             contentDescription = "تغییر عکس پروفایل",
-                                            tint = Color.White,
+                                            tint = palette.onAccent,
                                             modifier = Modifier.size(13.dp)
                                         )
                                     }
@@ -615,7 +565,7 @@ fun HomeScreen(
 
                     // Scrollable Middle Navigation Menu
                     val drawerItemColors = NavigationDrawerItemDefaults.colors(
-                        selectedContainerColor = palette.accent.copy(alpha = 0.15f),
+                        selectedContainerColor = palette.accent.copy(alpha = if (palette.isDark) 0.20f else 0.14f),
                         selectedIconColor = palette.accent,
                         selectedTextColor = MaterialTheme.colorScheme.onSurface,
                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -629,34 +579,6 @@ fun HomeScreen(
                             .padding(vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        NavigationDrawerItem(
-                            label = { Text("گروه جدید", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            selected = false,
-                            icon = { Icon(Icons.Filled.Groups, contentDescription = null) },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = drawerItemColors,
-                            onClick = {
-                                scope.launch { drawerState.close() }
-                                onCreateGroup()
-                            },
-                            modifier = Modifier
-                                .padding(horizontal = 12.dp)
-                                .testTag("drawer_new_group")
-                        )
-                        NavigationDrawerItem(
-                            label = { Text("کانال جدید", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            selected = false,
-                            icon = { Icon(Icons.Filled.Campaign, contentDescription = null) },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = drawerItemColors,
-                            onClick = {
-                                scope.launch { drawerState.close() }
-                                onCreateChannel()
-                            },
-                            modifier = Modifier
-                                .padding(horizontal = 12.dp)
-                                .testTag("drawer_new_channel")
-                        )
                         NavigationDrawerItem(
                             label = { Text("پیام‌های ذخیره شده", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             selected = false,
@@ -742,7 +664,6 @@ fun HomeScreen(
                             colors = drawerItemColors,
                             onClick = {
                                 scope.launch { drawerState.close() }
-                                onSelectTab(0)
                                 onRestartSpotlightTour()
                             },
                             modifier = Modifier
@@ -760,8 +681,9 @@ fun HomeScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (palette.isDark) 0.55f else 0.72f),
-                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
@@ -823,7 +745,6 @@ fun HomeScreen(
     ) {
         Scaffold(
             contentWindowInsets = WindowInsets.statusBars,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -893,6 +814,17 @@ fun HomeScreen(
                         }
                     },
                     actions = {
+                        if (!isSearchVisible) {
+                            IconButton(
+                                onClick = { scope.launch { spotlightState.startIfReady(force = true) } },
+                                modifier = Modifier.testTag("home_spotlight_tour_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.TipsAndUpdates,
+                                    contentDescription = stringResource(R.string.spotlight_button_cd)
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = {
                                 if (isSearchVisible) {
@@ -915,8 +847,16 @@ fun HomeScreen(
                 )
             },
             bottomBar = {
+                val navItemColors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = palette.accent,
+                    selectedTextColor = palette.accent,
+                    indicatorColor = palette.accent.copy(alpha = if (palette.isDark) 0.22f else 0.15f),
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.navigationBarsPadding()
                 ) {
                     NavigationBarItem(
@@ -924,13 +864,17 @@ fun HomeScreen(
                         onClick = { onSelectTab(0) },
                         icon = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
                         label = { Text("چت‌ها", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        modifier = Modifier.testTag("tab_chats")
+                        colors = navItemColors,
+                        modifier = Modifier
+                            .spotlightTarget(spotlightState, "tab_chats")
+                            .testTag("tab_chats")
                     )
                     NavigationBarItem(
                         selected = uiState.selectedTab == 1,
                         onClick = { onSelectTab(1) },
                         icon = { Icon(Icons.Outlined.Devices, contentDescription = null) },
                         label = { Text("دستگاه‌های نزدیک", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        colors = navItemColors,
                         modifier = Modifier
                             .spotlightTarget(spotlightState, "tab_nearby")
                             .testTag("tab_nearby")
@@ -940,6 +884,7 @@ fun HomeScreen(
                         onClick = { onSelectTab(2) },
                         icon = { Icon(Icons.Outlined.Phone, contentDescription = null) },
                         label = { Text("تماس‌ها", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        colors = navItemColors,
                         modifier = Modifier.testTag("tab_calls")
                     )
                 }
@@ -988,7 +933,8 @@ fun HomeScreen(
 
                     DropdownMenu(
                         expanded = showFabMenu,
-                        onDismissRequest = { showFabMenu = false }
+                        onDismissRequest = { showFabMenu = false },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         DropdownMenuItem(
                             text = { Text("گروه جدید") },
@@ -1058,18 +1004,25 @@ fun HomeScreen(
                             }
                         },
                         onDisconnect = onDisconnectWifiDirect,
-                        onOpenActiveChat = { peerId -> onOpenChat(peerId) }
+                        onOpenActiveChat = { peerId -> onOpenChat(peerId) },
+                        spotlightState = spotlightState
                     )
 
                     else -> CallsTabContent(
                         callLogs = uiState.callLogs,
                         onCallClick = onStartCallFromLog,
-                        onClearLogs = onClearCallLogs
+                        onClearLogs = onClearCallLogs,
+                        spotlightState = spotlightState
                     )
                 }
             }
         }
     }
+
+    PeykCenterNoticeHost(
+        hostState = snackbarHostState,
+        modifier = Modifier.align(Alignment.Center)
+    )
 
     SpotlightTourOverlay(state = spotlightState)
     }
@@ -1080,6 +1033,9 @@ fun HomeScreen(
         }
         AlertDialog(
             onDismissRequest = { showEditProfileDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
             title = { Text("ویرایش پروفایل") },
             text = {
                 Column(
@@ -1119,7 +1075,7 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Filled.CameraAlt,
                                 contentDescription = "انتخاب تصویر پروفایل",
-                                tint = Color.White,
+                                tint = palette.onAccent,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -1168,11 +1124,11 @@ fun HomeScreen(
                             Icon(
                                 Icons.Filled.Delete,
                                 contentDescription = null,
-                                tint = CallRejectRed,
+                                tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("بازگشت به آیکن رسمی پیک", color = CallRejectRed)
+                            Text("بازگشت به آیکن رسمی پیک", color = MaterialTheme.colorScheme.error)
                         }
                     }
                     OutlinedTextField(
@@ -1192,9 +1148,13 @@ fun HomeScreen(
                         onUpdateDisplayName(nameInput)
                         showEditProfileDialog = false
                     },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accent,
+                        contentColor = palette.onAccent
+                    ),
                     modifier = Modifier.testTag("save_profile_button")
                 ) {
-                    Text("ذخیره")
+                    Text("ذخیره", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1206,21 +1166,42 @@ fun HomeScreen(
     }
 
     if (showStyleDialog) {
+        val isTelegramSelected = uiState.settings.chatVisualStyle == ChatVisualStyle.TELEGRAM
+        val isWhatsAppSelected = uiState.settings.chatVisualStyle == ChatVisualStyle.WHATSAPP
         AlertDialog(
             onDismissRequest = { showStyleDialog = false },
-            title = { Text("انتخاب ظاهر پیام‌رسان") },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
+            title = {
+                Text(
+                    text = "انتخاب ظاهر پیام‌رسان",
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        tonalElevation = if (uiState.settings.chatVisualStyle == ChatVisualStyle.TELEGRAM) 4.dp else 0.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isTelegramSelected) {
+                            palette.accent.copy(alpha = if (palette.isDark) 0.20f else 0.12f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(
+                            width = if (isTelegramSelected) 1.5.dp else 1.dp,
+                            color = if (isTelegramSelected) palette.accent else MaterialTheme.colorScheme.outlineVariant
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .clickable {
                                 onSetVisualStyle(ChatVisualStyle.TELEGRAM)
                                 showStyleDialog = false
                             }
+                            .testTag("style_option_telegram")
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
@@ -1228,28 +1209,55 @@ fun HomeScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(28.dp)
+                                    .size(30.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFF517DA2))
+                                    .border(1.5.dp, Color.White.copy(alpha = 0.45f), CircleShape)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text("تلگرام کلاسیک", fontWeight = FontWeight.Bold)
-                                Text("نوار آبی و حباب‌های سبز-آبی", style = MaterialTheme.typography.bodySmall)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "تلگرام کلاسیک",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "نوار آبی و حباب‌های سبز-آبی",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isTelegramSelected) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = "انتخاب شده",
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                         }
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        tonalElevation = if (uiState.settings.chatVisualStyle == ChatVisualStyle.WHATSAPP) 4.dp else 0.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isWhatsAppSelected) {
+                            palette.accent.copy(alpha = if (palette.isDark) 0.20f else 0.12f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(
+                            width = if (isWhatsAppSelected) 1.5.dp else 1.dp,
+                            color = if (isWhatsAppSelected) palette.accent else MaterialTheme.colorScheme.outlineVariant
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .clickable {
                                 onSetVisualStyle(ChatVisualStyle.WHATSAPP)
                                 showStyleDialog = false
                             }
+                            .testTag("style_option_whatsapp")
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
@@ -1257,14 +1265,31 @@ fun HomeScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(28.dp)
+                                    .size(30.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF075E54))
+                                    .background(Color(0xFF008069))
+                                    .border(1.5.dp, Color.White.copy(alpha = 0.45f), CircleShape)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text("واتساپ", fontWeight = FontWeight.Bold)
-                                Text("نوار سبز یشمی و حباب‌های زمردی", style = MaterialTheme.typography.bodySmall)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "واتساپ",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "نوار سبز یشمی و حباب‌های زمردی",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isWhatsAppSelected) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = "انتخاب شده",
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                         }
                     }
@@ -1343,6 +1368,14 @@ private fun ChatsTabContent(
     onJumpToNearby: () -> Unit,
     spotlightState: SpotlightTourState
 ) {
+    val palette = LocalChatPalette.current
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = palette.accent.copy(alpha = if (palette.isDark) 0.22f else 0.16f),
+        selectedLabelColor = palette.accent,
+        selectedLeadingIconColor = palette.accent,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
     Column(modifier = Modifier.fillMaxSize()) {
         LazyRow(
             modifier = Modifier
@@ -1358,6 +1391,7 @@ private fun ChatsTabContent(
                     selected = selectedFolder == folder,
                     onClick = { onSelectFolder(folder) },
                     label = { Text(folder.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    colors = chipColors,
                     modifier = Modifier.testTag("folder_chip_${folder.name.lowercase()}")
                 )
             }
@@ -1418,7 +1452,7 @@ private fun ChatsTabContent(
                                 text = if (searchQuery.isNotBlank()) {
                                     "عبارت دیگری جستجو کنید یا جستجو را ببندید."
                                 } else {
-                                    "می‌توانید از منو یا دکمه شناور، گروه یا کانال جدید بسازید یا به تب دستگاه‌های نزدیک بروید."
+                                    "می‌توانید با آیکون مداد شناور، گروه یا کانال جدید بسازید یا به تب دستگاه‌های نزدیک بروید."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1569,7 +1603,7 @@ private fun ChatListRow(
                     ) {
                         Text(
                             text = chat.unreadCount.toString(),
-                            color = Color.White,
+                            color = palette.onAccent,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -1591,7 +1625,8 @@ private fun ChatListRow(
 private fun CallsTabContent(
     callLogs: List<CallLogEntity>,
     onCallClick: (CallLogEntity) -> Unit,
-    onClearLogs: () -> Unit
+    onClearLogs: () -> Unit,
+    spotlightState: SpotlightTourState
 ) {
     if (callLogs.isEmpty()) {
         Box(
@@ -1600,7 +1635,12 @@ private fun CallsTabContent(
                 .padding(horizontal = 24.dp),
             contentAlignment = Alignment.Center
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .padding(16.dp)
+                    .spotlightTarget(spotlightState, "calls_tab_area")
+            ) {
                 Icon(
                     imageVector = Icons.Filled.Call,
                     contentDescription = null,
@@ -1627,7 +1667,9 @@ private fun CallsTabContent(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .spotlightTarget(spotlightState, "calls_tab_area"),
         contentPadding = PaddingValues(bottom = 88.dp)
     ) {
         item {
@@ -1637,7 +1679,12 @@ private fun CallsTabContent(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.End
             ) {
-                TextButton(onClick = onClearLogs) {
+                TextButton(
+                    onClick = onClearLogs,
+                    modifier = Modifier
+                        .spotlightTarget(spotlightState, "calls_clear_button")
+                        .testTag("calls_clear_button")
+                ) {
                     Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("پاک کردن تاریخچه", maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -151,13 +151,26 @@ class GameSessionManager(
         syncMode: String = "turn_based",
         minPlayers: Int = 2,
         maxPlayers: Int = 4,
+        localPlayerCount: Int = 2,
         installedGame: InstalledGameEntity? = null
     ): ActiveGameSession {
         leavePreviousNonLocalSession()
         val settings = prefsRepository.settingsFlow.first()
         val myId = "local_p1"
-        val p2Id = if (isBotMode) "bot_ai" else "local_p2"
-        val p2Name = if (isBotMode) "ربات هوشمند پیک" else "بازیکن ۲"
+        val resolvedCount = localPlayerCount.coerceIn(2, maxPlayers.coerceAtLeast(2))
+        val playersList = buildList {
+            add(GamePlayerInfo(myId, settings.displayName, seat = 0, isHost = true, isReady = true))
+            val botNames = listOf("عقاب آهنی", "شهاب نقره‌ای", "طوفان آبی")
+            for (seat in 1 until resolvedCount) {
+                val peerId = if (isBotMode) "bot_ai_$seat" else "local_p${seat + 1}"
+                val name = if (isBotMode) {
+                    if (resolvedCount == 2) "ربات هوشمند پیک" else botNames.getOrElse(seat - 1) { "ربات ${seat}" }
+                } else {
+                    "بازیکن ${seat + 1}"
+                }
+                add(GamePlayerInfo(peerId, name, seat = seat, isHost = false, isReady = true, isBot = isBotMode))
+            }
+        }
         val resolvedGame = installedGame ?: if (!isBuiltIn) packageManager.getGame(gameId) else null
         outgoingActionSeq.set(0)
         val session = ActiveGameSession(
@@ -174,10 +187,7 @@ class GameSessionManager(
             syncMode = syncMode,
             minPlayers = minPlayers,
             maxPlayers = maxPlayers,
-            players = listOf(
-                GamePlayerInfo(myId, settings.displayName, seat = 0, isHost = true, isReady = true),
-                GamePlayerInfo(p2Id, p2Name, seat = 1, isHost = false, isReady = true, isBot = isBotMode)
-            ),
+            players = playersList,
             turnPeerId = myId,
             installedGame = resolvedGame
         )
