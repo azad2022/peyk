@@ -1,9 +1,6 @@
 package com.example.ui.screens
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -69,6 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -143,6 +141,12 @@ fun ChatInfoScreen(
         completedSections = completedSpotlightSections,
         isPreferencesHydrated = isPreferencesHydrated
     )
+
+    LaunchedEffect(uiState.feedbackMessage) {
+        val msg = uiState.feedbackMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.clearFeedback()
+    }
 
     val chat = uiState.chat
     if (chat == null) {
@@ -227,14 +231,16 @@ fun ChatInfoScreen(
                     )
                 },
                 actions = {
-                    IconButton(
-                        onClick = { scope.launch { spotlightState.startIfReady(force = true) } },
-                        modifier = Modifier.testTag("chat_info_spotlight_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.TipsAndUpdates,
-                            contentDescription = stringResource(R.string.spotlight_button_cd)
-                        )
+                    if (isPreferencesHydrated && PeykSpotlightSections.CHAT_INFO !in completedSpotlightSections) {
+                        IconButton(
+                            onClick = { scope.launch { spotlightState.startIfReady(force = true) } },
+                            modifier = Modifier.testTag("chat_info_spotlight_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.TipsAndUpdates,
+                                contentDescription = stringResource(R.string.spotlight_button_cd)
+                            )
+                        }
                     }
                     if (isRoom && isAdmin) {
                         IconButton(
@@ -605,11 +611,12 @@ fun ChatInfoScreen(
         var publicInput by remember(chat.isPublic) { mutableStateOf(chat.isPublic) }
         var pickedAvatarUri by remember { mutableStateOf<Uri?>(null) }
 
-        val avatarPicker = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.PickVisualMedia()
-        ) { uri ->
-            if (uri != null) pickedAvatarUri = uri
-        }
+        val avatarPicker = com.example.media.rememberPeykMediaLauncher(
+            onUriSelected = { uri -> pickedAvatarUri = uri },
+            onPickerUnavailable = { msg ->
+                scope.launch { snackbarHostState.showSnackbar(msg) }
+            }
+        )
 
         AlertDialog(
             onDismissRequest = { showEditDialog = false },
@@ -628,7 +635,7 @@ fun ChatInfoScreen(
                                 .size(54.dp)
                                 .clip(CircleShape)
                                 .clickable {
-                                    avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    avatarPicker.launchImagePicker()
                                 }
                         ) {
                             if (pickedAvatarUri != null) {

@@ -7,8 +7,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 
 enum class ChatVisualStyle {
     TELEGRAM,
@@ -68,6 +71,7 @@ val LocalChatPalette = staticCompositionLocalOf {
 fun PeykTheme(
     visualStyle: ChatVisualStyle = ChatVisualStyle.TELEGRAM,
     darkMode: AppDarkMode = AppDarkMode.SYSTEM,
+    fontScale: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
     val isDark = when (darkMode) {
@@ -289,7 +293,18 @@ fun PeykTheme(
         }
     }
 
-    CompositionLocalProvider(LocalChatPalette provides chatPalette) {
+    val baseDensity = LocalDensity.current
+    val scaledDensity = remember(baseDensity, fontScale) {
+        Density(
+            density = baseDensity.density,
+            fontScale = (baseDensity.fontScale * fontScale).coerceIn(0.75f, 1.75f)
+        )
+    }
+
+    CompositionLocalProvider(
+        LocalChatPalette provides chatPalette,
+        LocalDensity provides scaledDensity
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,

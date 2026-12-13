@@ -41,6 +41,13 @@ enum class CallStatus {
     REJECTED
 }
 
+enum class FileDownloadState {
+    NONE,
+    DOWNLOADED,
+    PENDING_APPROVAL,
+    DOWNLOADING
+}
+
 @Serializable
 data class PollOption(
     val text: String,
@@ -126,6 +133,7 @@ data class MessageEntity(
     val status: MessageStatus = MessageStatus.SENT,
     val isPinned: Boolean = false,
     val isEdited: Boolean = false,
+    val downloadState: FileDownloadState = FileDownloadState.NONE,
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -160,3 +168,41 @@ data class InstalledGameEntity(
     val checksumSha256: String,
     val installedAt: Long = System.currentTimeMillis()
 )
+
+@Serializable
+@Entity(tableName = "mesh_queued_packets")
+data class MeshQueuedPacketEntity(
+    @PrimaryKey val packetId: String,
+    val originPeerId: String,
+    val targetPeerId: String,
+    val chatId: String,
+    val hopCount: Int = 0,
+    val ttl: Int = 6,
+    val pathCsv: String = "",
+    val isLocalOrigin: Boolean = false,
+    val awaitingTargetKey: Boolean = false,
+    val pendingPayloadKind: String = "",
+    val pendingPlainJson: String = "",
+    val envelopeJson: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val expiresAt: Long
+)
+
+@Serializable
+@Entity(tableName = "mesh_seen_packets")
+data class MeshSeenPacketEntity(
+    @PrimaryKey val packetId: String,
+    val seenAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(tableName = "mesh_known_peers")
+data class MeshKnownPeerEntity(
+    @PrimaryKey val peerId: String,
+    val displayName: String,
+    val publicKeyBase64: String = "",
+    val viaPeerId: String? = null,
+    val hopCount: Int = 1,
+    val lastSeenAt: Long = System.currentTimeMillis()
+)
+

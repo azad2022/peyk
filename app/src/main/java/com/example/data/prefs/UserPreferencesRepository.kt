@@ -12,6 +12,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -26,11 +27,54 @@ import java.io.FileOutputStream
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "peyk_settings")
 
+enum class VideoCallQuality(
+    val label: String,
+    val description: String,
+    val maxDim: Int,
+    val jpegQuality: Int,
+    val minIntervalMs: Long
+) {
+    DATA_SAVER(
+        label = "کم‌مصرف (مناسب گوشی‌های قدیمی)",
+        description = "۲۴۰p • ۱۱ فریم/ثانیه • کمترین مصرف پردازنده",
+        maxDim = 240,
+        jpegQuality = 48,
+        minIntervalMs = 90L
+    ),
+    BALANCED(
+        label = "متعادل (پیشنهادی)",
+        description = "۳۲۰p • ۱۵ فریم/ثانیه • تعادل سرعت و وضوح",
+        maxDim = 320,
+        jpegQuality = 58,
+        minIntervalMs = 66L
+    ),
+    HIGH(
+        label = "کیفیت بالا",
+        description = "۴۸۰p • ۲۰ فریم/ثانیه • وضوح بیشتر",
+        maxDim = 480,
+        jpegQuality = 68,
+        minIntervalMs = 50L
+    )
+}
+
 data class UserSettings(
     val displayName: String = Build.MODEL.ifBlank { "کاربر پیک" },
     val avatarPath: String? = null,
     val chatVisualStyle: ChatVisualStyle = ChatVisualStyle.TELEGRAM,
     val darkMode: AppDarkMode = AppDarkMode.SYSTEM,
+    val fontScale: Float = 1.0f,
+    val requireConnectionPassword: Boolean = false,
+    val connectionPassword: String = "",
+    val appLockEnabled: Boolean = false,
+    val appLockPin: String = "",
+    val confirmDownloadPrivate: Boolean = false,
+    val confirmDownloadRooms: Boolean = false,
+    val sendReadReceipts: Boolean = true,
+    val shareTypingIndicator: Boolean = true,
+    val videoCallQuality: VideoCallQuality = VideoCallQuality.BALANCED,
+    val keepScreenOnInCalls: Boolean = true,
+    val soundEffectsEnabled: Boolean = true,
+    val allowMeshRelay: Boolean = true,
     val hasCompletedSpotlightTour: Boolean = false,
     val completedSpotlightSections: Set<String> = emptySet(),
     val isPreferencesHydrated: Boolean = false
@@ -42,6 +86,19 @@ class UserPreferencesRepository(private val context: Context) {
         val AVATAR_PATH = stringPreferencesKey("avatar_path")
         val VISUAL_STYLE = stringPreferencesKey("visual_style")
         val DARK_MODE = stringPreferencesKey("dark_mode")
+        val FONT_SCALE = floatPreferencesKey("font_scale")
+        val REQUIRE_CONNECTION_PASSWORD = booleanPreferencesKey("require_connection_password")
+        val CONNECTION_PASSWORD = stringPreferencesKey("connection_password")
+        val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        val APP_LOCK_PIN = stringPreferencesKey("app_lock_pin")
+        val CONFIRM_DOWNLOAD_PRIVATE = booleanPreferencesKey("confirm_download_private")
+        val CONFIRM_DOWNLOAD_ROOMS = booleanPreferencesKey("confirm_download_rooms")
+        val SEND_READ_RECEIPTS = booleanPreferencesKey("send_read_receipts")
+        val SHARE_TYPING_INDICATOR = booleanPreferencesKey("share_typing_indicator")
+        val VIDEO_CALL_QUALITY = stringPreferencesKey("video_call_quality")
+        val KEEP_SCREEN_ON_CALLS = booleanPreferencesKey("keep_screen_on_calls")
+        val SOUND_EFFECTS_ENABLED = booleanPreferencesKey("sound_effects_enabled")
+        val ALLOW_MESH_RELAY = booleanPreferencesKey("allow_mesh_relay")
         val SPOTLIGHT_TOUR_COMPLETED = booleanPreferencesKey("spotlight_tour_completed")
         val SPOTLIGHT_COMPLETED_SECTIONS = stringSetPreferencesKey("spotlight_completed_sections")
     }
@@ -52,6 +109,8 @@ class UserPreferencesRepository(private val context: Context) {
         val legacyCompleted = prefs[Keys.SPOTLIGHT_TOUR_COMPLETED] ?: false
         val savedSections = prefs[Keys.SPOTLIGHT_COMPLETED_SECTIONS] ?: emptySet()
         val effectiveSections = if (legacyCompleted) savedSections + "home_chats" else savedSections
+        val connPass = prefs[Keys.CONNECTION_PASSWORD] ?: ""
+        val appPin = prefs[Keys.APP_LOCK_PIN] ?: ""
         UserSettings(
             displayName = prefs[Keys.DISPLAY_NAME] ?: Build.MODEL.ifBlank { "کاربر پیک" },
             avatarPath = validAvatar,
@@ -61,6 +120,21 @@ class UserPreferencesRepository(private val context: Context) {
             darkMode = prefs[Keys.DARK_MODE]?.let {
                 runCatching { AppDarkMode.valueOf(it) }.getOrNull()
             } ?: AppDarkMode.SYSTEM,
+            fontScale = clampFontScale(prefs[Keys.FONT_SCALE] ?: 1.0f),
+            requireConnectionPassword = (prefs[Keys.REQUIRE_CONNECTION_PASSWORD] ?: false) && connPass.isNotBlank(),
+            connectionPassword = connPass,
+            appLockEnabled = (prefs[Keys.APP_LOCK_ENABLED] ?: false) && appPin.length >= 4,
+            appLockPin = appPin,
+            confirmDownloadPrivate = prefs[Keys.CONFIRM_DOWNLOAD_PRIVATE] ?: false,
+            confirmDownloadRooms = prefs[Keys.CONFIRM_DOWNLOAD_ROOMS] ?: false,
+            sendReadReceipts = prefs[Keys.SEND_READ_RECEIPTS] ?: true,
+            shareTypingIndicator = prefs[Keys.SHARE_TYPING_INDICATOR] ?: true,
+            videoCallQuality = prefs[Keys.VIDEO_CALL_QUALITY]?.let {
+                runCatching { VideoCallQuality.valueOf(it) }.getOrNull()
+            } ?: VideoCallQuality.BALANCED,
+            keepScreenOnInCalls = prefs[Keys.KEEP_SCREEN_ON_CALLS] ?: true,
+            soundEffectsEnabled = prefs[Keys.SOUND_EFFECTS_ENABLED] ?: true,
+            allowMeshRelay = prefs[Keys.ALLOW_MESH_RELAY] ?: true,
             hasCompletedSpotlightTour = legacyCompleted || "home_chats" in effectiveSections,
             completedSpotlightSections = effectiveSections,
             isPreferencesHydrated = true
@@ -76,14 +150,7 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun saveProfileAvatarFromUri(uri: Uri): String? = withContext(Dispatchers.IO) {
         val tempFile = File(context.cacheDir, "tmp_avatar_src_${System.currentTimeMillis()}")
         try {
-            val copied = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(tempFile).use { output ->
-                        input.copyTo(output) > 0L
-                    }
-                } ?: false
-            }.getOrDefault(false)
-
+            val copied = com.example.media.copyUriContentToFile(context, uri, tempFile)
             if (!copied || !tempFile.exists() || tempFile.length() == 0L) {
                 return@withContext null
             }
@@ -100,7 +167,8 @@ class UserPreferencesRepository(private val context: Context) {
 
     private suspend fun saveAvatarBitmapFromLocalFile(sourceFile: File): String? {
         val savedPath = runCatching {
-            val decoded = decodeOrientedBitmap(sourceFile, maxDim = 512) ?: return@runCatching null
+            val decoded = com.example.media.decodeOrientedBitmapSafely(sourceFile, maxDim = 512)
+                ?: return@runCatching null
             val scale = minOf(512f / decoded.width, 512f / decoded.height, 1f)
             val targetW = (decoded.width * scale).toInt().coerceAtLeast(1)
             val targetH = (decoded.height * scale).toInt().coerceAtLeast(1)
@@ -138,61 +206,6 @@ class UserPreferencesRepository(private val context: Context) {
         return savedPath
     }
 
-    private fun decodeOrientedBitmap(file: File, maxDim: Int): Bitmap? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val imageDecoderBitmap = runCatching {
-                val source = ImageDecoder.createSource(file)
-                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    val w = info.size.width
-                    val h = info.size.height
-                    if (w > 0 && h > 0 && (w > maxDim * 2 || h > maxDim * 2)) {
-                        val ratio = maxOf(w.toFloat() / (maxDim * 2f), h.toFloat() / (maxDim * 2f))
-                        val sample = ratio.toInt().coerceAtLeast(1)
-                        decoder.setTargetSampleSize(sample)
-                    }
-                }
-            }.getOrNull()
-            if (imageDecoderBitmap != null) return imageDecoderBitmap
-        }
-
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        var inSampleSize = 1
-        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-            while ((bounds.outWidth / inSampleSize) > maxDim * 2 ||
-                (bounds.outHeight / inSampleSize) > maxDim * 2
-            ) {
-                inSampleSize *= 2
-            }
-        }
-        val opts = BitmapFactory.Options().apply {
-            this.inSampleSize = inSampleSize
-            this.inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val raw = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
-        val exifOrientation = runCatching {
-            ExifInterface(file.absolutePath).getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL
-            )
-        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-
-        val degrees = when (exifOrientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> 0f
-        }
-        if (degrees == 0f) return raw
-        val matrix = Matrix().apply { postRotate(degrees) }
-        return runCatching {
-            Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true).also {
-                if (it != raw) raw.recycle()
-            }
-        }.getOrDefault(raw)
-    }
-
     suspend fun clearProfileAvatar() {
         withContext(Dispatchers.IO) {
             val dir = File(context.filesDir, "media")
@@ -212,6 +225,94 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setDarkMode(mode: AppDarkMode) {
         context.dataStore.edit { prefs ->
             prefs[Keys.DARK_MODE] = mode.name
+        }
+    }
+
+    suspend fun setFontScale(scale: Float) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.FONT_SCALE] = clampFontScale(scale)
+        }
+    }
+
+    suspend fun setConnectionPasswordConfig(enabled: Boolean, password: String) {
+        val clean = password.trim()
+        context.dataStore.edit { prefs ->
+            if (!enabled || clean.isEmpty()) {
+                prefs[Keys.REQUIRE_CONNECTION_PASSWORD] = false
+                if (!enabled && clean.isEmpty()) {
+                    prefs.remove(Keys.CONNECTION_PASSWORD)
+                } else if (clean.isNotEmpty()) {
+                    prefs[Keys.CONNECTION_PASSWORD] = clean
+                }
+            } else {
+                prefs[Keys.REQUIRE_CONNECTION_PASSWORD] = true
+                prefs[Keys.CONNECTION_PASSWORD] = clean
+            }
+        }
+    }
+
+    suspend fun setAppLockConfig(enabled: Boolean, pin: String) {
+        val clean = pin.trim()
+        context.dataStore.edit { prefs ->
+            if (!enabled || clean.length < 4) {
+                prefs[Keys.APP_LOCK_ENABLED] = false
+                if (!enabled && clean.isEmpty()) {
+                    prefs.remove(Keys.APP_LOCK_PIN)
+                } else if (clean.length >= 4) {
+                    prefs[Keys.APP_LOCK_PIN] = clean
+                }
+            } else {
+                prefs[Keys.APP_LOCK_ENABLED] = true
+                prefs[Keys.APP_LOCK_PIN] = clean
+            }
+        }
+    }
+
+    suspend fun setConfirmDownloadPrivate(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.CONFIRM_DOWNLOAD_PRIVATE] = enabled
+        }
+    }
+
+    suspend fun setConfirmDownloadRooms(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.CONFIRM_DOWNLOAD_ROOMS] = enabled
+        }
+    }
+
+    suspend fun setSendReadReceipts(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SEND_READ_RECEIPTS] = enabled
+        }
+    }
+
+    suspend fun setShareTypingIndicator(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SHARE_TYPING_INDICATOR] = enabled
+        }
+    }
+
+    suspend fun setVideoCallQuality(quality: VideoCallQuality) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.VIDEO_CALL_QUALITY] = quality.name
+        }
+    }
+
+    suspend fun setKeepScreenOnInCalls(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.KEEP_SCREEN_ON_CALLS] = enabled
+        }
+    }
+
+    suspend fun setSoundEffectsEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SOUND_EFFECTS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setAllowMeshRelay(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.ALLOW_MESH_RELAY] = enabled
         }
     }
 
@@ -235,5 +336,25 @@ class UserPreferencesRepository(private val context: Context) {
                 prefs[Keys.SPOTLIGHT_TOUR_COMPLETED] = true
             }
         }
+    }
+
+    suspend fun resetAllSpotlightTours() {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SPOTLIGHT_TOUR_COMPLETED] = false
+            prefs.remove(Keys.SPOTLIGHT_COMPLETED_SECTIONS)
+        }
+    }
+
+    suspend fun resetAllPreferences() {
+        context.dataStore.edit { prefs ->
+            prefs.clear()
+        }
+    }
+
+    companion object {
+        const val MIN_FONT_SCALE = 0.85f
+        const val MAX_FONT_SCALE = 1.35f
+
+        fun clampFontScale(scale: Float): Float = scale.coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE)
     }
 }

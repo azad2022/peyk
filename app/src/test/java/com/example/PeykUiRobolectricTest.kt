@@ -572,7 +572,7 @@ class PeykUiRobolectricTest {
 
         composeRule.onNodeWithTag("nearby_vpn_warning_chip").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("nearby_gps_warning_chip").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("scan_peers_fab").performClick()
+        composeRule.onNodeWithTag("discover_peers_button").performClick()
         composeRule.waitForIdle()
 
         assertFalse(discoverCalled)
@@ -582,5 +582,186 @@ class PeykUiRobolectricTest {
         // Engine-level hard gate check
         val manager = WifiDirectManager(ApplicationProvider.getApplicationContext())
         assertFalse(manager.discoverPeers())
+    }
+
+    @Test
+    fun `Spotlight header tour icons are visible only for unviewed sections and hidden once viewed`() {
+        var completedSections by mutableStateOf(emptySet<String>())
+        var selectedTab by mutableStateOf(0)
+
+        composeRule.setContent {
+            PeykTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    HomeScreen(
+                        uiState = HomeUiState(
+                            selectedTab = selectedTab,
+                            settings = com.example.data.prefs.UserSettings(
+                                completedSpotlightSections = completedSections,
+                                isPreferencesHydrated = true
+                            )
+                        ),
+                        onOpenChat = {},
+                        onCreateGroup = {},
+                        onCreateChannel = {},
+                        onSearchQueryChange = {},
+                        onSelectTab = { selectedTab = it },
+                        onSelectFolder = {},
+                        onDiscoverPeers = {},
+                        onConnectPeer = {},
+                        onCreateHostGroup = {},
+                        onDisconnectWifiDirect = {},
+                        hasWifiPermissions = { true },
+                        requiredWifiPermissions = { emptyArray() },
+                        onUpdateDisplayName = {},
+                        onUpdateProfileAvatar = {},
+                        onUpdateProfileAvatarFile = {},
+                        onRemoveProfileAvatar = {},
+                        createAvatarCameraFile = { File("tmp.jpg") },
+                        onSetVisualStyle = {},
+                        onSetDarkMode = {},
+                        onStartCallFromLog = {},
+                        onClearCallLogs = {},
+                        suspendAutoSpotlightTour = true
+                    )
+                }
+            }
+        }
+
+        // Unviewed section shows tour icon in header
+        composeRule.onNodeWithTag("home_spotlight_tour_button").assertIsDisplayed()
+
+        // Viewing/completing HOME_CHATS hides the header tour icon on tab 0
+        completedSections = setOf(com.example.ui.spotlight.PeykSpotlightSections.HOME_CHATS)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_spotlight_tour_button").assertDoesNotExist()
+
+        // Switching to unviewed HOME_NEARBY tab makes header tour icon visible for that section
+        selectedTab = 1
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_spotlight_tour_button").assertIsDisplayed()
+
+        // Completing HOME_NEARBY hides it again
+        completedSections = completedSections + com.example.ui.spotlight.PeykSpotlightSections.HOME_NEARBY
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_spotlight_tour_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun `copyUriContentToFile copies legacy file URIs cleanly without ContentResolver query`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val source = File(context.cacheDir, "legacy_src_${System.currentTimeMillis()}.jpg").apply {
+            writeBytes(byteArrayOf(1, 2, 3, 4, 5, 6))
+        }
+        val dest = File(context.cacheDir, "legacy_dest_${System.currentTimeMillis()}.jpg")
+        try {
+            val fileUri = android.net.Uri.fromFile(source)
+            assertTrue(com.example.media.copyUriContentToFile(context, fileUri, dest))
+            assertEquals(6L, dest.length())
+        } finally {
+            source.delete()
+            dest.delete()
+        }
+    }
+
+    @Test
+    fun `NearbyPeersRadarSection aligns status pill with permissions and handles Multi-Hub disconnect and peer states`() {
+        var disconnectClicked = false
+        var openedChatPeerId: String? = null
+        var connectPeerInvokedFor: String? = null
+        var currentState by mutableStateOf(
+            HomeUiState(
+                wifiState = WifiDirectState(
+                    isWifiP2pEnabled = true,
+                    localDeviceName = "TestPhone"
+                )
+            )
+        )
+        var hasPerms by mutableStateOf(false)
+
+        val invitedPeer = WifiP2pDevice().apply {
+            deviceName = "InvitedPeer"
+            deviceAddress = "aa:bb:cc:dd:ee:01"
+            status = WifiP2pDevice.INVITED
+        }
+        val connectedPeer = WifiP2pDevice().apply {
+            deviceName = "ConnectedPeer"
+            deviceAddress = "aa:bb:cc:dd:ee:02"
+            status = WifiP2pDevice.CONNECTED
+        }
+
+        composeRule.setContent {
+            PeykTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    NearbyPeersRadarSection(
+                        uiState = currentState,
+                        hasPermissions = hasPerms,
+                        onRequestPermissions = {},
+                        onDiscoverPeers = {},
+                        onConnectPeer = { connectPeerInvokedFor = it.deviceAddress },
+                        onCreateHostGroup = {},
+                        onDisconnect = { disconnectClicked = true },
+                        onOpenActiveChat = { openedChatPeerId = it }
+                    )
+                }
+            }
+        }
+
+        // Without permissions, top pill must report missing permission rather than "آماده پرواز و جستجو"
+        composeRule.onNodeWithText("نیازمند دسترسی").assertIsDisplayed()
+        composeRule.onNodeWithText("آماده پرواز و جستجو").assertDoesNotExist()
+
+        // Connected via LAN Bridge / socket only (wifiState.isConnected = false) -> Disconnect button must appear
+        hasPerms = true
+        currentState = HomeUiState(
+            scanReadiness = ScanReadinessState(
+                hasLocationPermission = true,
+                hasNearbyWifiPermission = true,
+                isGpsLocationEnabled = true,
+                isWifiEnabled = true,
+                isVpnActive = false
+            ),
+            wifiState = WifiDirectState(
+                isWifiP2pEnabled = true,
+                isConnected = false,
+                peers = listOf(invitedPeer, connectedPeer)
+            ),
+            activeConnection = com.example.p2p.ActivePeerConnection(
+                isSocketConnected = true,
+                peerId = "peer_xyz",
+                peerName = "ConnectedPeer",
+                peerIp = "192.168.1.44",
+                connectedPeerCount = 1
+            )
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("اسکادران متصل").assertIsDisplayed()
+        composeRule.onNodeWithTag("host_or_disconnect_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(disconnectClicked)
+
+        val nearbyList = composeRule.onNodeWithTag("nearby_peers_list")
+        nearbyList.performScrollToNode(hasTestTag("peer_card_aa:bb:cc:dd:ee:01"))
+        composeRule.onNodeWithText("لغو دعوت").performClick()
+        composeRule.waitForIdle()
+        assertEquals("aa:bb:cc:dd:ee:01", connectPeerInvokedFor)
+
+        connectPeerInvokedFor = null
+        nearbyList.performScrollToNode(hasTestTag("peer_card_aa:bb:cc:dd:ee:02"))
+        composeRule.onNodeWithText("متصل").performClick()
+        composeRule.waitForIdle()
+        assertEquals("peer_xyz", openedChatPeerId)
+        assertEquals(null, connectPeerInvokedFor)
+    }
+
+    @Test
+    fun `WifiDirectManager disconnect always invokes onConnectionLost and clears local state`() {
+        val manager = WifiDirectManager(ApplicationProvider.getApplicationContext())
+        var connectionLostCalled = false
+        manager.onConnectionLost = { connectionLostCalled = true }
+        manager.disconnect()
+        assertTrue(connectionLostCalled)
+        assertFalse(manager.state.value.isConnected)
+        assertFalse(manager.state.value.isDiscovering)
     }
 }

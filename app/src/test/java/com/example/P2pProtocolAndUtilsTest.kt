@@ -4,12 +4,16 @@ import com.example.data.local.PollData
 import com.example.data.local.PollOption
 import com.example.data.repository.ChatRepository
 import com.example.p2p.FileTransferHeader
+import com.example.p2p.MeshPeerRouteDto
 import com.example.p2p.P2pJson
 import com.example.p2p.P2pPacket
 import com.example.p2p.RemoteMemberDto
+import com.example.media.InstalledAppsHelper
+import com.example.media.PeykFileFilters
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -22,9 +26,39 @@ class P2pProtocolAndUtilsTest {
     @Test
     fun `all P2pPacket subtypes serialize and deserialize losslessly`() {
         val packets: List<P2pPacket> = listOf(
-            P2pPacket.Handshake(peerId = "peer_1", displayName = "علی", avatarBase64 = "AAAA"),
-            P2pPacket.ProfileUpdate(peerId = "peer_1", displayName = "سارا", avatarBase64 = null),
+            P2pPacket.Handshake(peerId = "peer_1", displayName = "علی", avatarBase64 = "AAAA", publicKeyBase64 = "PUB_KEY_B64"),
+            P2pPacket.ProfileUpdate(peerId = "peer_1", displayName = "سارا", avatarBase64 = null, publicKeyBase64 = "PUB_KEY_B64"),
             P2pPacket.Heartbeat,
+            P2pPacket.MeshPeerAnnouncement(
+                senderPeerId = "peer_b",
+                peers = listOf(
+                    MeshPeerRouteDto(
+                        peerId = "peer_c",
+                        displayName = "رضا",
+                        publicKeyBase64 = "PUB_C",
+                        hopCount = 1,
+                        viaPeerId = "peer_b",
+                        lastSeenAt = 1700000001L
+                    )
+                )
+            ),
+            P2pPacket.MeshEnvelope(
+                packetId = "env_1",
+                originPeerId = "peer_a",
+                originName = "علی",
+                originPublicKeyBase64 = "PUB_A",
+                targetPeerId = "peer_c",
+                chatId = "peer_c",
+                hopCount = 1,
+                ttl = 5,
+                visitedPeerIds = listOf("peer_a", "peer_b"),
+                payloadKind = "TEXT_MSG",
+                isEncrypted = true,
+                ivBase64 = "IV_123",
+                payloadBase64 = "CIPHER_XYZ",
+                signatureBase64 = "SIG_ABC",
+                timestamp = 1700000005L
+            ),
             P2pPacket.TextMessage(
                 messageId = "m1",
                 senderName = "علی",
@@ -81,7 +115,8 @@ class P2pProtocolAndUtilsTest {
             P2pPacket.CallAccept(callId = "c1"),
             P2pPacket.CallReject(callId = "c1"),
             P2pPacket.CallEnd(callId = "c1", durationSec = 42),
-            P2pPacket.CallMediaState(callId = "c1", isMuted = true, isCameraOn = false)
+            P2pPacket.CallMediaState(callId = "c1", isMuted = true, isCameraOn = false),
+            P2pPacket.CallMediaState(callId = "c2", isMuted = false, isCameraOn = true, isScreenSharing = true)
         )
 
         packets.forEach { original ->
@@ -89,6 +124,17 @@ class P2pProtocolAndUtilsTest {
             val decoded = P2pJson.decodePacket(encoded)
             assertEquals(original, decoded)
         }
+
+        val legacyHandshakeJson = """{"type":"com.example.p2p.P2pPacket.Handshake","peerId":"legacy_1","displayName":"قدیمی"}"""
+        val legacyHandshake = P2pJson.decodePacket(legacyHandshakeJson) as P2pPacket.Handshake
+        assertNull(legacyHandshake.publicKeyBase64)
+
+        val legacyMediaJson = """{"type":"com.example.p2p.P2pPacket.CallMediaState","callId":"c9","isMuted":false,"isCameraOn":true}"""
+        val legacyDecoded = P2pJson.decodePacket(legacyMediaJson)
+        assertEquals(
+            P2pPacket.CallMediaState(callId = "c9", isMuted = false, isCameraOn = true, isScreenSharing = false),
+            legacyDecoded
+        )
     }
 
     @Test
@@ -163,5 +209,77 @@ class P2pProtocolAndUtilsTest {
         val encoded = json.encodeToString(poll)
         val decoded = json.decodeFromString<PollData>(encoded)
         assertEquals(poll, decoded)
+    }
+
+    @Test
+    fun `file filters separate ZIP archives from Android APK packages`() {
+        val zipSet = PeykFileFilters.ZIP_MIME_TYPES.toSet()
+        val apkSet = PeykFileFilters.APK_MIME_TYPES.toSet()
+        assertTrue(zipSet.contains("application/zip"))
+        assertTrue(apkSet.contains("application/vnd.android.package-archive"))
+        assertFalse(zipSet.contains("application/vnd.android.package-archive"))
+        assertFalse(apkSet.contains("application/zip"))
+        assertTrue(PeykFileFilters.ALL_FILES_MIME_TYPES.contains("*/*"))
+    }
+
+    @Test
+    fun `buildSafeApkFileName produces sanitized apk filenames for Persian and special names`() {
+        val persianName = InstalledAppsHelper.buildSafeApkFileName(
+            appName = "پیام‌رسان پیک",
+            versionName = "2.4.1",
+            packageName = "com.aistudio.wifichat.krmpzx"
+        )
+        assertEquals("پیام‌رسان_پیک_v2.4.1.apk", persianName)
+
+        val unsafeChars = InstalledAppsHelper.buildSafeApkFileName(
+            appName = "My:App/Tool*? v2",
+            versionName = "1.0 (beta)",
+            packageName = "com.example.tool"
+        )
+        assertTrue(unsafeChars.endsWith(".apk"))
+        assertFalse(unsafeChars.contains('/'))
+        assertFalse(unsafeChars.contains(':'))
+        assertFalse(unsafeChars.contains('*'))
+
+        val blankFallback = InstalledAppsHelper.buildSafeApkFileName(
+            appName = "   ",
+            versionName = "",
+            packageName = "org.demo.messenger"
+        )
+        assertEquals("messenger.apk", blankFallback)
+    }
+
+    @Test
+    fun `Quick Duel starter HTML v2 meets offline sandbox constraints and includes upgraded modes and guards`() {
+        assertEquals("com.peyk.sample.mathduel", com.example.games.STARTER_SAMPLE_GAME_ID)
+        assertEquals("2.0.0", com.example.games.STARTER_SAMPLE_GAME_VERSION)
+
+        val html = com.example.games.STARTER_EXAMPLE_GAME_HTML
+        assertTrue(html.contains("<html lang=\"fa\" dir=\"rtl\">"))
+        assertTrue(html.contains("direction: ltr;"))
+        assertTrue(html.contains("REQUEST_RESTART"))
+        assertTrue(html.contains("wrongPlayers"))
+        assertTrue(html.contains("roundLocked"))
+        assertTrue(html.contains("buildRenderSignature"))
+        assertTrue(html.contains("pendingByActor"))
+        assertTrue(html.contains("local_p2"))
+        assertTrue(html.contains("bot_peyk"))
+
+        // Strict offline sandbox compliance: no external URLs, storage, or blocking dialogs
+        assertFalse(html.contains("http://"))
+        assertFalse(html.contains("https://"))
+        assertFalse(html.contains("localStorage"))
+        assertFalse(html.contains("sessionStorage"))
+        assertFalse(html.contains("indexedDB"))
+        assertFalse(html.contains("alert("))
+        assertFalse(html.contains("confirm("))
+        assertFalse(html.contains("prompt("))
+        // Ensure Kotlin string interpolation did not leak '$ctx' or similar unresolved tokens
+        assertFalse(html.contains("Instance@"))
+    }
+
+    @Test
+    fun `splash duration constant is set to 6 seconds`() {
+        assertEquals(6000, com.example.ui.components.SPLASH_DURATION_MS)
     }
 }

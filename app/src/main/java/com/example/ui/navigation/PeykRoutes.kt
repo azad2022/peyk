@@ -40,3 +40,5 @@ data class GamesHubRoute(val chatId: String? = null)
 @Serializable
 data class GamePlayRoute(val sessionId: String)
 
+@Serializable
+object SettingsRoute

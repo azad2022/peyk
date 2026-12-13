@@ -54,9 +54,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.games.BUILT_IN_NEON_CITY_ID
+import com.example.games.BUILT_IN_BACKGAMMON_ID
+import com.example.games.BUILT_IN_CHESS_ID
 import com.example.games.GameSessionManager
-import com.example.ui.components.NeonCity3DGameView
+import com.example.ui.components.Backgammon3DGameView
+import com.example.ui.components.Chess3DGameView
 import com.example.ui.components.SandboxedGameWebView
 import com.example.ui.components.TicTacToeGameView
 import com.example.ui.theme.LocalChatPalette
@@ -270,18 +272,28 @@ fun GamePlayScreen(
             ) {
                 when {
                     currentSession.isBuiltIn -> {
-                        if (currentSession.gameId == BUILT_IN_NEON_CITY_ID) {
-                            NeonCity3DGameView(
-                                session = currentSession,
-                                sessionManager = sessionManager,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            TicTacToeGameView(
-                                session = currentSession,
-                                sessionManager = sessionManager,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                        when (currentSession.gameId) {
+                            BUILT_IN_BACKGAMMON_ID -> {
+                                Backgammon3DGameView(
+                                    session = currentSession,
+                                    sessionManager = sessionManager,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            BUILT_IN_CHESS_ID -> {
+                                Chess3DGameView(
+                                    session = currentSession,
+                                    sessionManager = sessionManager,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            else -> {
+                                TicTacToeGameView(
+                                    session = currentSession,
+                                    sessionManager = sessionManager,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
                     currentSession.isTransferringPackage -> {

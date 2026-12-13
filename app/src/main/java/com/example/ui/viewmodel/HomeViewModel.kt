@@ -13,6 +13,7 @@ import com.example.data.prefs.UserSettings
 import com.example.p2p.ActivePeerConnection
 import com.example.p2p.ScanReadinessState
 import com.example.p2p.WifiDirectState
+import com.example.p2p.mesh.PeerReachability
 import com.example.ui.theme.AppDarkMode
 import com.example.ui.theme.ChatVisualStyle
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +37,7 @@ data class HomeUiState(
     val wifiState: WifiDirectState = WifiDirectState(),
     val scanReadiness: ScanReadinessState = ScanReadinessState(),
     val activeConnection: ActivePeerConnection = ActivePeerConnection(),
+    val peerReachability: Map<String, PeerReachability> = emptyMap(),
     val settings: UserSettings = UserSettings(),
     val searchQuery: String = "",
     val selectedTab: Int = 0,
@@ -77,7 +79,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         container.transportEngine.connection,
         container.prefsRepository.settingsFlow,
         uiControlsFlow,
-        container.wifiDirectManager.scanReadiness
+        container.wifiDirectManager.scanReadiness,
+        container.transportEngine.peerReachability
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val allChats = values[0] as List<PeerChatEntity>
@@ -93,6 +96,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val feedback = controls.feedback
         val tourTrigger = controls.tourTrigger
         val readiness = values[6] as ScanReadinessState
+        @Suppress("UNCHECKED_CAST")
+        val reachability = values[7] as Map<String, PeerReachability>
 
         val folderFiltered = when (folder) {
             ChatFolderFilter.ALL -> allChats
@@ -117,6 +122,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             wifiState = wifi,
             scanReadiness = readiness,
             activeConnection = conn,
+            peerReachability = reachability,
             settings = settings,
             searchQuery = query,
             selectedTab = tab,
@@ -151,20 +157,24 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun discoverPeers() {
+        container.transportEngine.clearManualDisconnectCooldown()
         container.wifiDirectManager.discoverPeers()
     }
 
     fun refreshScanReadiness(): ScanReadinessState = container.wifiDirectManager.refreshScanReadiness()
 
     fun connectToPeer(device: WifiP2pDevice) {
+        container.transportEngine.clearManualDisconnectCooldown()
         container.wifiDirectManager.connectToPeer(device)
     }
 
     fun createHostGroup() {
+        container.transportEngine.clearManualDisconnectCooldown()
         container.wifiDirectManager.createGroup()
     }
 
     fun disconnectWifiDirect() {
+        container.transportEngine.disconnectAllSessions()
         container.wifiDirectManager.disconnect()
     }
 

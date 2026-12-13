@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import android.content.Intent
 import androidx.camera.core.ImageProxy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
@@ -11,6 +12,7 @@ import com.example.data.local.CallStatus
 import com.example.data.local.MessageEntity
 import com.example.data.local.MessageStatus
 import com.example.data.local.MessageType
+import com.example.media.ScreenCaptureForegroundService
 import com.example.p2p.CallSignalingEvent
 import com.example.p2p.P2pPacket
 import kotlinx.coroutines.Job
@@ -42,8 +44,12 @@ data class CallUiState(
     val isSpeakerOn: Boolean = false,
     val isCameraOn: Boolean = true,
     val isFrontCamera: Boolean = true,
+    val isScreenSharing: Boolean = false,
     val isRemoteMuted: Boolean = false,
     val isRemoteCameraOn: Boolean = true,
+    val isRemoteScreenSharing: Boolean = false,
+    val keepScreenOnInCalls: Boolean = true,
+    val screenShareNotice: String? = null,
     val statusText: String = ""
 )
 
@@ -76,8 +82,17 @@ class CallViewModel(
 
     private var timerJob: Job? = null
 
+    private var noticeJob: Job? = null
+
     init {
         observeSignaling()
+        observeScreenCaptureService()
+        viewModelScope.launch {
+            container.prefsRepository.settingsFlow.collect { prefs ->
+                container.callMediaEngine.setVideoQuality(prefs.videoCallQuality)
+                _uiState.update { it.copy(keepScreenOnInCalls = prefs.keepScreenOnInCalls) }
+            }
+        }
         if (autoAccept) {
             startActiveMediaSession()
         } else if (!isIncoming) {
@@ -88,6 +103,56 @@ class CallViewModel(
                 }
             }
         }
+    }
+
+    private fun observeScreenCaptureService() {
+        viewModelScope.launch {
+            ScreenCaptureForegroundService.isCapturing.collect { capturing ->
+                val state = _uiState.value
+                if (state.stage == CallStage.ENDED) {
+                    if (capturing) {
+                        ScreenCaptureForegroundService.stop(container.appContext)
+                    }
+                    return@collect
+                }
+                if (capturing != state.isScreenSharing) {
+                    _uiState.update { it.copy(isScreenSharing = capturing) }
+                    if (state.stage == CallStage.CONNECTED) {
+                        sendMediaStatePacket()
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            ScreenCaptureForegroundService.lastError.collect { err ->
+                if (!err.isNullOrBlank()) {
+                    showNotice(err)
+                    ScreenCaptureForegroundService.clearError()
+                }
+            }
+        }
+    }
+
+    private fun showNotice(message: String) {
+        noticeJob?.cancel()
+        _uiState.update { it.copy(screenShareNotice = message) }
+        noticeJob = viewModelScope.launch {
+            delay(3200L)
+            _uiState.update { it.copy(screenShareNotice = null) }
+        }
+    }
+
+    private fun sendMediaStatePacket() {
+        val st = _uiState.value
+        container.transportEngine.sendPacketToPeer(
+            peerId,
+            P2pPacket.CallMediaState(
+                callId = callId,
+                isMuted = st.isMuted,
+                isCameraOn = st.isCameraOn || st.isScreenSharing,
+                isScreenSharing = st.isScreenSharing
+            )
+        )
     }
 
     private fun observeSignaling() {
@@ -101,7 +166,14 @@ class CallViewModel(
                     }
                     is CallSignalingEvent.Rejected -> {
                         if (event.callId == callId) {
-                            _uiState.update { it.copy(stage = CallStage.ENDED, statusText = "تماس رد شد") }
+                            ScreenCaptureForegroundService.stop(container.appContext)
+                            _uiState.update {
+                                it.copy(
+                                    stage = CallStage.ENDED,
+                                    isScreenSharing = false,
+                                    statusText = "تماس رد شد"
+                                )
+                            }
                             container.callMediaEngine.stopAll()
                         }
                     }
@@ -112,10 +184,15 @@ class CallViewModel(
                     }
                     is CallSignalingEvent.MediaStateChanged -> {
                         if (event.callId == callId) {
+                            val remoteVideoActive = event.isCameraOn || event.isScreenSharing
+                            if (!remoteVideoActive) {
+                                container.callMediaEngine.clearRemoteVideoFrame()
+                            }
                             _uiState.update {
                                 it.copy(
                                     isRemoteMuted = event.isMuted,
-                                    isRemoteCameraOn = event.isCameraOn
+                                    isRemoteCameraOn = event.isCameraOn,
+                                    isRemoteScreenSharing = event.isScreenSharing
                                 )
                             }
                         }
@@ -144,7 +221,9 @@ class CallViewModel(
             container.callMediaEngine.startAudioCall(peerIp)
         }
         if (hasCamera && _uiState.value.isVideo) {
-            container.callMediaEngine.startVideoStream(peerIp)
+            container.callMediaEngine.startVideoStream(peerIp) {
+                container.transportEngine.getPeerIp(peerId)
+            }
         }
     }
 
@@ -154,7 +233,9 @@ class CallViewModel(
         container.callMediaEngine.setSpeakerphoneOn(_uiState.value.isSpeakerOn)
         container.callMediaEngine.startAudioCall(peerIp)
         if (_uiState.value.isVideo) {
-            container.callMediaEngine.startVideoStream(peerIp)
+            container.callMediaEngine.startVideoStream(peerIp) {
+                container.transportEngine.getPeerIp(peerId)
+            }
         }
         _uiState.update { it.copy(stage = CallStage.CONNECTED, statusText = "متصل • صدای HD آفلاین") }
         startTimer()
@@ -174,10 +255,7 @@ class CallViewModel(
         val next = !_uiState.value.isMuted
         _uiState.update { it.copy(isMuted = next) }
         container.callMediaEngine.setMuted(next)
-        container.transportEngine.sendPacketToPeer(
-            peerId,
-            P2pPacket.CallMediaState(callId, isMuted = next, isCameraOn = _uiState.value.isCameraOn)
-        )
+        sendMediaStatePacket()
     }
 
     fun toggleSpeaker() {
@@ -187,21 +265,46 @@ class CallViewModel(
     }
 
     fun toggleCamera() {
-        val next = !_uiState.value.isCameraOn
-        _uiState.update { it.copy(isCameraOn = next) }
-        container.transportEngine.sendPacketToPeer(
-            peerId,
-            P2pPacket.CallMediaState(callId, isMuted = _uiState.value.isMuted, isCameraOn = next)
-        )
+        val wasScreenSharing = _uiState.value.isScreenSharing
+        if (wasScreenSharing) {
+            ScreenCaptureForegroundService.stop(container.appContext)
+            _uiState.update { it.copy(isScreenSharing = false, isCameraOn = true) }
+        } else {
+            val next = !_uiState.value.isCameraOn
+            _uiState.update { it.copy(isCameraOn = next) }
+        }
+        sendMediaStatePacket()
     }
 
     fun flipCamera() {
         _uiState.update { it.copy(isFrontCamera = !it.isFrontCamera) }
     }
 
+    fun notifyScreenShareRequiresConnection() {
+        showNotice("پس از برقراری تماس می‌توانید صفحه گوشی را به اشتراک بگذارید.")
+    }
+
+    fun onScreenSharePermissionResult(resultCode: Int, data: Intent?) {
+        if (_uiState.value.stage != CallStage.CONNECTED || !_uiState.value.isVideo) return
+        if (data == null) {
+            showNotice("اشتراک‌گذاری صفحه لغو شد.")
+            return
+        }
+        ScreenCaptureForegroundService.start(container.appContext, resultCode, data)
+    }
+
+    fun stopScreenShare() {
+        ScreenCaptureForegroundService.stop(container.appContext)
+        if (_uiState.value.isScreenSharing) {
+            _uiState.update { it.copy(isScreenSharing = false) }
+            sendMediaStatePacket()
+        }
+    }
+
     fun pushCameraFrame(imageProxy: ImageProxy) {
-        if (_uiState.value.isCameraOn && _uiState.value.isVideo) {
-            container.callMediaEngine.pushLocalVideoFrame(imageProxy, _uiState.value.isFrontCamera)
+        val st = _uiState.value
+        if (st.isVideo && st.isCameraOn && !st.isScreenSharing) {
+            container.callMediaEngine.pushLocalVideoFrame(imageProxy, st.isFrontCamera)
         } else {
             imageProxy.close()
         }
@@ -217,12 +320,20 @@ class CallViewModel(
 
     private fun finishCallInternal(sendSignal: Boolean, status: CallStatus) {
         timerJob?.cancel()
+        noticeJob?.cancel()
+        ScreenCaptureForegroundService.stop(container.appContext)
         val duration = _uiState.value.elapsedSeconds
         if (sendSignal) {
             container.transportEngine.sendPacketToPeer(peerId, P2pPacket.CallEnd(callId, duration))
         }
         container.callMediaEngine.stopAll()
-        _uiState.update { it.copy(stage = CallStage.ENDED, statusText = "تماس پایان یافت") }
+        _uiState.update {
+            it.copy(
+                stage = CallStage.ENDED,
+                isScreenSharing = false,
+                statusText = "تماس پایان یافت"
+            )
+        }
 
         viewModelScope.launch {
             container.chatRepository.insertCallLog(
@@ -265,6 +376,8 @@ class CallViewModel(
     override fun onCleared() {
         super.onCleared()
         timerJob?.cancel()
+        noticeJob?.cancel()
+        ScreenCaptureForegroundService.stop(container.appContext)
         container.callMediaEngine.stopAll()
     }
 

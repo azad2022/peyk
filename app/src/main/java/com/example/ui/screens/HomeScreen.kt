@@ -10,7 +10,6 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.compose.foundation.BorderStroke
@@ -66,6 +65,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material.icons.filled.Videocam
@@ -80,7 +80,6 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -148,6 +147,9 @@ import com.example.data.local.PeerChatEntity
 import com.example.data.local.PeykDatabase
 import com.example.data.repository.ChatRepository
 import com.example.p2p.ScanReadinessState
+import com.example.p2p.mesh.PeerLinkKind
+import com.example.p2p.mesh.PeerReachability
+import com.example.ui.components.AnimatedDrawerRocket3DIcon
 import com.example.ui.components.MessageStatusTicks
 import com.example.ui.components.NearbyPeersRadarSection
 import com.example.ui.components.PeerAvatar
@@ -203,6 +205,7 @@ fun HomeScreen(
     onClearCallLogs: () -> Unit,
     onOpenUserGuide: () -> Unit = {},
     onOpenGamesHub: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onClearFeedback: () -> Unit = {},
     onCompleteSpotlightTour: () -> Unit = {},
     onCompleteSpotlightSection: (String) -> Unit = { onCompleteSpotlightTour() },
@@ -257,44 +260,28 @@ fun HomeScreen(
         onSearchQueryChange("")
     }
 
-    val avatarFallbackGalleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        uri?.let(onUpdateProfileAvatar)
-    }
-
-    val avatarGalleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        uri?.let(onUpdateProfileAvatar)
-    }
+    val avatarMediaLauncher = com.example.media.rememberPeykMediaLauncher(
+        onUriSelected = onUpdateProfileAvatar,
+        onPickerUnavailable = { msg ->
+            scope.launch { snackbarHostState.showSnackbar(msg) }
+        }
+    )
 
     fun launchAvatarGalleryPicker() {
-        val launchedPickVisualMedia = runCatching {
-            avatarGalleryLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-            )
-            true
-        }.getOrDefault(false)
-        if (!launchedPickVisualMedia) {
-            runCatching {
-                avatarFallbackGalleryLauncher.launch("image/*")
-            }.onFailure {
-                scope.launch {
-                    snackbarHostState.showSnackbar("گالری یا انتخابگر تصویر در دسترس نیست")
-                }
-            }
-        }
+        avatarMediaLauncher.launchImagePicker()
     }
 
     val avatarCameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
         val file = pendingAvatarCameraFile
-        if (success && file != null) {
+        if (success && file != null && file.exists() && file.length() > 0L) {
             onUpdateProfileAvatarFile(file)
-        } else if (file != null) {
-            runCatching { file.delete() }
+        } else {
+            file?.let { runCatching { it.delete() } }
+            if (success) {
+                scope.launch { snackbarHostState.showSnackbar("دوربین تصویری ذخیره نکرد؛ از گالری استفاده کنید") }
+            }
         }
         pendingAvatarCameraFile = null
     }
@@ -307,8 +294,11 @@ fun HomeScreen(
                 val file = createAvatarCameraFile()
                 pendingAvatarCameraFile = file
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                com.example.media.grantCameraUriPermissions(context, uri, isVideo = false)
                 avatarCameraLauncher.launch(uri)
             }.onFailure {
+                pendingAvatarCameraFile?.let { f -> runCatching { f.delete() } }
+                pendingAvatarCameraFile = null
                 scope.launch { snackbarHostState.showSnackbar("خطا در آماده‌سازی دوربین") }
             }
         } else {
@@ -324,8 +314,11 @@ fun HomeScreen(
                 val file = createAvatarCameraFile()
                 pendingAvatarCameraFile = file
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                com.example.media.grantCameraUriPermissions(context, uri, isVideo = false)
                 avatarCameraLauncher.launch(uri)
             }.onFailure {
+                pendingAvatarCameraFile?.let { f -> runCatching { f.delete() } }
+                pendingAvatarCameraFile = null
                 scope.launch { snackbarHostState.showSnackbar("دوربین در دسترس نیست؛ از گالری استفاده کنید") }
             }
         } else {
@@ -603,6 +596,20 @@ fun HomeScreen(
                             },
                             modifier = Modifier.padding(horizontal = 12.dp)
                         )
+                        NavigationDrawerItem(
+                            label = { Text("تنظیمات", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            selected = false,
+                            icon = { Icon(Icons.Filled.SettingsIcon, contentDescription = null) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = drawerItemColors,
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                onOpenSettings()
+                            },
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .testTag("drawer_settings")
+                        )
 
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
@@ -672,71 +679,69 @@ fun HomeScreen(
                         )
                     }
 
-                    // Pinned Full-Width Footer at Bottom of Drawer
-                    Box(
+                    // Pinned Footer at Bottom of Drawer (Borderless Developer Credit)
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 18.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    )
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (uiState.wifiState.isWifiP2pEnabled) OnlineGreen else Color(0xFFFFB74D)
-                                                )
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "شبکه آفلاین Wi-Fi Direct",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.accent
-                                        )
-                                    }
-                                    Text(
-                                        text = if (uiState.wifiState.isConnected) "متصل" else if (uiState.wifiState.isWifiP2pEnabled) "فعال" else "خاموش",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (uiState.wifiState.isWifiP2pEnabled) OnlineGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.SemiBold
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                val openedTgApp = runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?domain=azadazerakhsh")).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
                                     )
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = uiState.wifiState.statusMessage,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (uiState.wifiState.isConnected) {
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    OutlinedButton(
-                                        onClick = onDisconnectWifiDirect,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 42.dp)
-                                    ) {
-                                        Text("قطع اتصال وای‌فای دایرکت", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    true
+                                }.getOrDefault(false)
+                                if (!openedTgApp) {
+                                    val openedWeb = runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/azadazerakhsh")).apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                        )
+                                        true
+                                    }.getOrDefault(false)
+                                    if (!openedWeb) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("ارتباط با توسعه‌دهنده در تلگرام: @azadazerakhsh")
+                                        }
                                     }
                                 }
                             }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("drawer_developer_credit"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AnimatedDrawerRocket3DIcon(
+                            accent = palette.accent,
+                            isDark = palette.isDark,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "توسعه‌دهنده آزاد آذرخش",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "@azadazerakhsh • تلگرام",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = palette.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -814,7 +819,10 @@ fun HomeScreen(
                         }
                     },
                     actions = {
-                        if (!isSearchVisible) {
+                        val showSectionTourIcon = !isSearchVisible &&
+                            uiState.settings.isPreferencesHydrated &&
+                            activeSectionId !in uiState.settings.completedSpotlightSections
+                        if (showSectionTourIcon) {
                             IconButton(
                                 onClick = { scope.launch { spotlightState.startIfReady(force = true) } },
                                 modifier = Modifier.testTag("home_spotlight_tour_button")
@@ -890,8 +898,8 @@ fun HomeScreen(
                 }
             },
             floatingActionButton = {
-                Box {
-                    if (uiState.selectedTab == 0) {
+                if (uiState.selectedTab == 0) {
+                    Box {
                         FloatingActionButton(
                             onClick = { showFabMenu = true },
                             containerColor = palette.fabContainer,
@@ -906,30 +914,6 @@ fun HomeScreen(
                                 contentDescription = "ایجاد گروه یا کانال"
                             )
                         }
-                    } else {
-                        ExtendedFloatingActionButton(
-                            onClick = { triggerPrincipledScan() },
-                            containerColor = palette.fabContainer,
-                            contentColor = palette.fabContent,
-                            shape = RoundedCornerShape(18.dp),
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "اسکن دستگاه‌های نزدیک"
-                                )
-                            },
-                            text = {
-                                Text(
-                                    text = if (uiState.wifiState.isDiscovering) "در حال پویش..." else "پویش سریع",
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            },
-                            modifier = Modifier
-                                .spotlightTarget(spotlightState, "scan_peers_fab")
-                                .testTag("scan_peers_fab")
-                        )
-                    }
 
                     DropdownMenu(
                         expanded = showFabMenu,
@@ -964,6 +948,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         ) { innerPadding ->
             Box(
                 modifier = Modifier
@@ -977,22 +962,27 @@ fun HomeScreen(
                         searchQuery = uiState.searchQuery,
                         onSelectFolder = onSelectFolder,
                         activePeerId = if (uiState.activeConnection.isSocketConnected) uiState.activeConnection.peerId else null,
+                        peerReachability = uiState.peerReachability,
                         onOpenChat = onOpenChat,
                         onJumpToNearby = { onSelectTab(1) },
                         spotlightState = spotlightState
                     )
 
-                    1 -> NearbyPeersRadarSection(
-                        uiState = uiState,
-                        hasPermissions = hasWifiPermissions(),
-                        onRequestPermissions = {
-                            val readiness = onRefreshScanReadiness()
-                            if (readiness.isReadyToScan) {
-                                onDiscoverPeers()
-                            } else {
-                                showScanPrerequisitesDialog = true
-                            }
-                        },
+                    1 -> {
+                        val hasWifiPerms = remember(uiState.scanReadiness.hasAllPermissions) {
+                            hasWifiPermissions()
+                        }
+                        NearbyPeersRadarSection(
+                            uiState = uiState,
+                            hasPermissions = hasWifiPerms,
+                            onRequestPermissions = {
+                                val readiness = onRefreshScanReadiness()
+                                if (readiness.isReadyToScan) {
+                                    onDiscoverPeers()
+                                } else {
+                                    showScanPrerequisitesDialog = true
+                                }
+                            },
                         onDiscoverPeers = { triggerPrincipledScan() },
                         onConnectPeer = onConnectPeer,
                         onCreateHostGroup = {
@@ -1007,6 +997,7 @@ fun HomeScreen(
                         onOpenActiveChat = { peerId -> onOpenChat(peerId) },
                         spotlightState = spotlightState
                     )
+                    }
 
                     else -> CallsTabContent(
                         callLogs = uiState.callLogs,
@@ -1308,7 +1299,9 @@ fun HomeScreen(
         val showSettingsFallback = hasAttemptedPermissionPrompt &&
             activity != null &&
             !uiState.scanReadiness.hasAllPermissions &&
-            !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_FINE_LOCATION)
+            requiredWifiPermissions().none { perm ->
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, perm)
+            }
 
         ScanPrerequisitesDialog(
             readiness = uiState.scanReadiness,
@@ -1364,6 +1357,7 @@ private fun ChatsTabContent(
     searchQuery: String,
     onSelectFolder: (ChatFolderFilter) -> Unit,
     activePeerId: String?,
+    peerReachability: Map<String, PeerReachability>,
     onOpenChat: (String) -> Unit,
     onJumpToNearby: () -> Unit,
     spotlightState: SpotlightTourState
@@ -1403,7 +1397,10 @@ private fun ChatsTabContent(
         ) {
             items(chats, key = { it.peerId }) { chat ->
                 val isSaved = chat.peerId == PeykDatabase.SAVED_MESSAGES_ID
-                val isOnline = activePeerId != null && chat.peerId == activePeerId
+                val linkKind = peerReachability[chat.peerId]?.kind
+                val isOnline = (activePeerId != null && chat.peerId == activePeerId) ||
+                    linkKind == PeerLinkKind.DIRECT ||
+                    linkKind == PeerLinkKind.RELAY
                 ChatListRow(
                     chat = chat,
                     isSavedMessages = isSaved,

@@ -1,9 +1,6 @@
 package com.example.ui.screens
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -125,11 +122,13 @@ fun CreateRoomScreen(
     var avatarUri by remember { mutableStateOf<Uri?>(null) }
     val selectedPeerIds = remember { mutableStateListOf<String>() }
 
-    val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) avatarUri = uri
-    }
+    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+    val imagePicker = com.example.media.rememberPeykMediaLauncher(
+        onUriSelected = { uri -> avatarUri = uri },
+        onPickerUnavailable = { msg ->
+            scope.launch { snackbarHostState.showSnackbar(msg) }
+        }
+    )
 
     val submit = {
         if (title.trim().isNotEmpty()) {
@@ -176,14 +175,16 @@ fun CreateRoomScreen(
                     )
                 },
                 actions = {
-                    IconButton(
-                        onClick = { scope.launch { spotlightState.startIfReady(force = true) } },
-                        modifier = Modifier.testTag("create_room_spotlight_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.TipsAndUpdates,
-                            contentDescription = stringResource(R.string.spotlight_button_cd)
-                        )
+                    if (isPreferencesHydrated && PeykSpotlightSections.CREATE_ROOM !in completedSpotlightSections) {
+                        IconButton(
+                            onClick = { scope.launch { spotlightState.startIfReady(force = true) } },
+                            modifier = Modifier.testTag("create_room_spotlight_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.TipsAndUpdates,
+                                contentDescription = stringResource(R.string.spotlight_button_cd)
+                            )
+                        }
                     }
                     IconButton(
                         onClick = submit,
@@ -220,9 +221,7 @@ fun CreateRoomScreen(
                             .background(palette.accent)
                             .border(2.dp, palette.accent.copy(alpha = 0.35f), CircleShape)
                             .clickable {
-                                imagePicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
+                                imagePicker.launchImagePicker()
                             }
                             .spotlightTarget(spotlightState, "pick_room_avatar_button")
                             .testTag("pick_room_avatar_button"),
@@ -459,6 +458,11 @@ fun CreateRoomScreen(
             }
         }
     }
+
+    com.example.ui.components.PeykCenterNoticeHost(
+        hostState = snackbarHostState,
+        modifier = Modifier.align(Alignment.Center)
+    )
 
     SpotlightTourOverlay(state = spotlightState)
     }

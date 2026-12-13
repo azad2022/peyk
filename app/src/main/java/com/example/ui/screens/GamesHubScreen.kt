@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -63,7 +61,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -129,7 +126,8 @@ fun GamesHubScreen(
     onUninstallGame: (String) -> Unit,
     onOpenGuide: () -> Unit,
     onClearFeedback: () -> Unit,
-    onLaunchNeonCity: (GameLaunchMode, Int) -> Unit = { _, _ -> },
+    onLaunchBackgammon: (GameLaunchMode) -> Unit = {},
+    onLaunchChess: (GameLaunchMode) -> Unit = {},
     completedSpotlightSections: Set<String> = emptySet(),
     isPreferencesHydrated: Boolean = false,
     onCompleteSpotlightSection: (String) -> Unit = {}
@@ -155,11 +153,12 @@ fun GamesHubScreen(
         restartTrigger = spotlightRestartTrigger
     )
 
-    val packagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri?.let(onImportPackageUri)
-    }
+    val packagePickerLauncher = com.example.media.rememberPeykMediaLauncher(
+        onUriSelected = onImportPackageUri,
+        onPickerUnavailable = { msg ->
+            scope.launch { snackbarHostState.showSnackbar(msg) }
+        }
+    )
 
     LaunchedEffect(uiState.feedbackMessage) {
         val msg = uiState.feedbackMessage
@@ -232,16 +231,18 @@ fun GamesHubScreen(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = { spotlightRestartTrigger++ },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("games_hub_spotlight_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.TipsAndUpdates,
-                            contentDescription = stringResource(R.string.spotlight_button_cd)
-                        )
+                    if (isPreferencesHydrated && PeykSpotlightSections.GAMES_HUB !in completedSpotlightSections) {
+                        IconButton(
+                            onClick = { spotlightRestartTrigger++ },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("games_hub_spotlight_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.TipsAndUpdates,
+                                contentDescription = stringResource(R.string.spotlight_button_cd)
+                            )
+                        }
                     }
                     IconButton(
                         onClick = onOpenGuide,
@@ -279,11 +280,20 @@ fun GamesHubScreen(
                 }
             }
 
-            // 0. Flagship Neon City 3D Flight Race Card (4 Themes, 60fps, 2-4 Players)
+            // 0. Flagship 3D Backgammon Card (Khatam, Walnut & Ebony Boards, 2 Players)
             item {
-                FeaturedNeonCityCard(
+                FeaturedBackgammonCard(
                     accent = palette.accent,
-                    onLaunchNeonCity = onLaunchNeonCity,
+                    onLaunchBackgammon = onLaunchBackgammon,
+                    spotlightState = spotlightState
+                )
+            }
+
+            // 0.5. Flagship 3D Official Chess Card (FIDE Rules + Tactical AI + P2P)
+            item {
+                FeaturedChessCard(
+                    accent = palette.accent,
+                    onLaunchChess = onLaunchChess,
                     spotlightState = spotlightState
                 )
             }
@@ -301,7 +311,7 @@ fun GamesHubScreen(
             item {
                 QuickGameStudioBar(
                     accent = palette.accent,
-                    onImportFile = { packagePickerLauncher.launch(arrayOf("*/*")) },
+                    onImportFile = { packagePickerLauncher.launchDocumentPicker(arrayOf("*/*")) },
                     onInstallSample = onInstallSampleGame,
                     onOpenAiStudio = { showAiCreatorSheet = true },
                     spotlightState = spotlightState
@@ -446,7 +456,7 @@ fun GamesHubScreen(
                 },
                 onImportPackage = {
                     showAiCreatorSheet = false
-                    packagePickerLauncher.launch(arrayOf("*/*"))
+                    packagePickerLauncher.launchDocumentPicker(arrayOf("*/*"))
                 }
             )
         }
@@ -489,87 +499,99 @@ fun GamesHubScreen(
 }
 
 @Composable
-private fun MiniNeonCityEmblem() {
+private fun MiniBackgammonBoardEmblem() {
     Box(
         modifier = Modifier
             .size(56.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF070A1C), Color(0xFF231144))
+                    colors = listOf(Color(0xFF4A2815), Color(0xFF281409))
                 )
             ),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
             val w = size.width
             val h = size.height
-            // Cyber sun
-            drawCircle(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFFFFE066), Color(0xFFFF2A85))
-                ),
-                radius = w * 0.24f,
-                center = Offset(w * 0.50f, h * 0.42f)
+            // Wood playing bed
+            drawRoundRect(
+                color = Color(0xFFD5B079),
+                topLeft = Offset.Zero,
+                size = Size(w, h),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f)
             )
-            // Neon skyscrapers flanking corridor
-            drawRect(Color(0xFF10203F), Offset(w * 0.08f, h * 0.46f), Size(w * 0.20f, h * 0.54f))
-            drawLine(Color(0xFF00E5FF), Offset(w * 0.08f, h * 0.46f), Offset(w * 0.28f, h * 0.46f), strokeWidth = 2.4f)
-            drawRect(Color(0xFF1A153F), Offset(w * 0.72f, h * 0.36f), Size(w * 0.20f, h * 0.64f))
-            drawLine(Color(0xFFFF2A85), Offset(w * 0.72f, h * 0.36f), Offset(w * 0.92f, h * 0.36f), strokeWidth = 2.4f)
-            // Energy ring
-            drawCircle(
-                color = Color(0xFFFFCA3A),
-                radius = w * 0.20f,
-                center = Offset(w * 0.50f, h * 0.54f),
-                style = Stroke(width = 2.6f)
+            // Center bar spine
+            drawRect(
+                color = Color(0xFF3E2213),
+                topLeft = Offset(w * 0.45f, 0f),
+                size = Size(w * 0.10f, h)
             )
-            // Origami Cyber-Jet silhouette
-            val jet = Path().apply {
-                moveTo(w * 0.50f, h * 0.48f)
-                lineTo(w * 0.68f, h * 0.80f)
-                lineTo(w * 0.50f, h * 0.71f)
-                lineTo(w * 0.32f, h * 0.80f)
-                close()
+            // Top & bottom triangles
+            val pts = listOf(0.12f, 0.28f, 0.68f, 0.84f)
+            pts.forEachIndexed { idx, cx ->
+                val fill = if (idx % 2 == 0) Color(0xFF1A3A5C) else Color(0xFF8A272D)
+                val topTri = Path().apply {
+                    moveTo(w * (cx - 0.07f), 0f)
+                    lineTo(w * (cx + 0.07f), 0f)
+                    lineTo(w * cx, h * 0.42f)
+                    close()
+                }
+                drawPath(topTri, fill)
+                val botTri = Path().apply {
+                    moveTo(w * (cx - 0.07f), h)
+                    lineTo(w * (cx + 0.07f), h)
+                    lineTo(w * cx, h * 0.58f)
+                    close()
+                }
+                drawPath(botTri, fill)
             }
-            drawPath(jet, Color.White)
-            drawPath(jet, Color(0xFF00E5FF), style = Stroke(width = 1.6f))
+            // Ivory & Ebony 3D checkers
+            drawCircle(Color(0xFFFBF3E2), radius = w * 0.095f, center = Offset(w * 0.22f, h * 0.72f))
+            drawCircle(Color(0xFF1E1B1E), radius = w * 0.095f, center = Offset(w * 0.78f, h * 0.28f))
+            // Mini die in center
+            drawRoundRect(
+                color = Color(0xFFFFF8EC),
+                topLeft = Offset(w * 0.62f, h * 0.56f),
+                size = Size(w * 0.20f, w * 0.20f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f)
+            )
+            drawCircle(Color(0xFFB91C1C), radius = w * 0.025f, center = Offset(w * 0.72f, h * 0.66f))
         }
     }
 }
 
 @Composable
-private fun FeaturedNeonCityCard(
+private fun FeaturedBackgammonCard(
     accent: Color,
-    onLaunchNeonCity: (GameLaunchMode, Int) -> Unit,
+    onLaunchBackgammon: (GameLaunchMode) -> Unit,
     spotlightState: SpotlightTourState? = null
 ) {
-    val cyberGold = Color(0xFFFFCA3A)
-    var botRaceCount by remember { mutableIntStateOf(4) }
+    val khatamGold = Color(0xFFE0B85A)
     val onAccent = LocalChatPalette.current.onAccent
 
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.2.dp, cyberGold.copy(alpha = 0.48f)),
+        border = BorderStroke(1.2.dp, khatamGold.copy(alpha = 0.50f)),
         shadowElevation = 10.dp,
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 600.dp)
             .then(
                 if (spotlightState != null) {
-                    Modifier.spotlightTarget(spotlightState, "builtin_neon_city_card")
+                    Modifier.spotlightTarget(spotlightState, "builtin_backgammon_card")
                 } else {
                     Modifier
                 }
             )
-            .testTag("builtin_neon_city_card")
+            .testTag("builtin_backgammon_card")
     ) {
         Box(
             modifier = Modifier
                 .background(
                     Brush.linearGradient(
-                        colors = listOf(Color(0xFF0A0F1E), Color(0xFF1A1438), Color(0xFF102542))
+                        colors = listOf(Color(0xFF28160C), Color(0xFF3E2212), Color(0xFF1C2738))
                     )
                 )
                 .padding(18.dp)
@@ -579,7 +601,7 @@ private fun FeaturedNeonCityCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    MiniNeonCityEmblem()
+                    MiniBackgammonBoardEmblem()
 
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
@@ -587,7 +609,7 @@ private fun FeaturedNeonCityCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "پرواز شهر نئونی ۳بعدی",
+                                text = "تخته نرد سه‌بعدی",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
@@ -597,13 +619,13 @@ private fun FeaturedNeonCityCard(
                             )
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = cyberGold.copy(alpha = 0.20f),
-                                border = BorderStroke(1.dp, cyberGold.copy(alpha = 0.55f))
+                                color = khatamGold.copy(alpha = 0.20f),
+                                border = BorderStroke(1.dp, khatamGold.copy(alpha = 0.55f))
                             ) {
                                 Text(
-                                    text = "۴ تم • ۶۰ فریم",
+                                    text = "خاتم • ۳D",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = cyberGold,
+                                    color = khatamGold,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -612,54 +634,17 @@ private fun FeaturedNeonCityCard(
                         }
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = "عبور از میان برج‌های نئونی، شکار حلقه‌های کمبو، سپر برخورد و ۴ تم رنگی",
+                            text = "تخته چوبی و خاتم سه‌بعدی، تاس و مهره واقعی با تمام قوانین استاندارد تخته نرد",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.78f),
+                            color = Color.White.copy(alpha = 0.80f),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "تعداد رقیب در مسابقه:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.72f),
-                        modifier = Modifier.weight(1f)
-                    )
-                    listOf(2 to "۲ خلبان", 4 to "۴ خلبان").forEach { (count, label) ->
-                        val selected = botRaceCount == count
-                        Surface(
-                            onClick = { botRaceCount = count },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) cyberGold.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
-                            border = BorderStroke(1.dp, if (selected) cyberGold else Color.White.copy(alpha = 0.18f)),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("neon_city_count_${count}")
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = label,
-                                    color = if (selected) cyberGold else Color.White.copy(alpha = 0.85f),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
-
                 Button(
-                    onClick = { onLaunchNeonCity(GameLaunchMode.MULTIPLAYER_P2P, 4) },
+                    onClick = { onLaunchBackgammon(GameLaunchMode.MULTIPLAYER_P2P) },
                     shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -669,14 +654,14 @@ private fun FeaturedNeonCityCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 50.dp)
-                        .testTag("play_neon_multiplayer_button")
+                        .testTag("play_backgammon_multiplayer_button")
                 ) {
                     Icon(Icons.Filled.WifiTethering, contentDescription = null, modifier = Modifier.size(19.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "مسابقه هم‌زمان با Wi-Fi Direct (۲ تا ۴ نفر)",
+                        text = "بازی دونفره با Wi-Fi Direct",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp,
+                        fontSize = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -688,21 +673,200 @@ private fun FeaturedNeonCityCard(
                 ) {
                     ArcadeSecondaryModeButton(
                         icon = Icons.Filled.SmartToy,
-                        label = "مسابقه با ربات ($botRaceCount×)",
-                        iconTint = cyberGold,
-                        onClick = { onLaunchNeonCity(GameLaunchMode.VS_BOT, botRaceCount) },
+                        label = "با ربات هوشمند",
+                        iconTint = khatamGold,
+                        onClick = { onLaunchBackgammon(GameLaunchMode.VS_BOT) },
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("play_neon_bot_button")
+                            .testTag("play_backgammon_bot_button")
                     )
                     ArcadeSecondaryModeButton(
-                        icon = Icons.Filled.PlayArrow,
-                        label = "پرواز آزاد آفلاین",
-                        iconTint = ArcadeCyan,
-                        onClick = { onLaunchNeonCity(GameLaunchMode.LOCAL_TWO_PLAYER, 2) },
+                        icon = Icons.Filled.Group,
+                        label = "دونفره روی گوشی",
+                        iconTint = OnlineGreen,
+                        onClick = { onLaunchBackgammon(GameLaunchMode.LOCAL_TWO_PLAYER) },
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("play_neon_local_button")
+                            .testTag("play_backgammon_local_button")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniChessBoardEmblem() {
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF1E3A34), Color(0xFF0E1D1A))
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+            val cell = size.width / 4f
+            for (r in 0..3) {
+                for (c in 0..3) {
+                    val isLight = ((r + c) and 1) == 0
+                    drawRect(
+                        color = if (isLight) Color(0xFFF0EDE3) else Color(0xFF1F6351),
+                        topLeft = Offset(c * cell, r * cell),
+                        size = Size(cell, cell)
+                    )
+                }
+            }
+            // Sculpted white crown + black crown silhouette discs
+            drawCircle(
+                color = Color(0xFF1C2128),
+                radius = cell * 0.42f,
+                center = Offset(cell * 1.5f, cell * 1.5f)
+            )
+            drawCircle(
+                color = Color(0xFFE0C068),
+                radius = cell * 0.42f,
+                center = Offset(cell * 2.5f, cell * 2.5f)
+            )
+            drawCircle(
+                color = Color(0xFFFFFBF2),
+                radius = cell * 0.30f,
+                center = Offset(cell * 2.5f, cell * 2.5f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeaturedChessCard(
+    accent: Color,
+    onLaunchChess: (GameLaunchMode) -> Unit,
+    spotlightState: SpotlightTourState? = null
+) {
+    val royalGold = Color(0xFFE0C068)
+    val onAccent = LocalChatPalette.current.onAccent
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.2.dp, royalGold.copy(alpha = 0.48f)),
+        shadowElevation = 10.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 600.dp)
+            .then(
+                if (spotlightState != null) {
+                    Modifier.spotlightTarget(spotlightState, "builtin_chess_card")
+                } else {
+                    Modifier
+                }
+            )
+            .testTag("builtin_chess_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(Color(0xFF102420), Color(0xFF18362F), Color(0xFF1B1926))
+                    )
+                )
+                .padding(18.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    MiniChessBoardEmblem()
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "شطرنج سه‌بعدی",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = royalGold.copy(alpha = 0.20f),
+                                border = BorderStroke(1.dp, royalGold.copy(alpha = 0.55f))
+                            ) {
+                                Text(
+                                    text = "فیده • ۳D",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = royalGold,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "مهره‌های سه‌بعدی با قلعه، آن‌پاسان، ترفیع و کیش‌ومات رسمی با ربات یا دوست",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.80f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = { onLaunchChess(GameLaunchMode.MULTIPLAYER_P2P) },
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = onAccent
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("play_chess_multiplayer_button")
+                ) {
+                    Icon(Icons.Filled.WifiTethering, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "بازی دونفره با Wi-Fi Direct",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ArcadeSecondaryModeButton(
+                        icon = Icons.Filled.SmartToy,
+                        label = "با ربات هوشمند",
+                        iconTint = royalGold,
+                        onClick = { onLaunchChess(GameLaunchMode.VS_BOT) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("play_chess_bot_button")
+                    )
+                    ArcadeSecondaryModeButton(
+                        icon = Icons.Filled.Group,
+                        label = "دونفره روی گوشی",
+                        iconTint = OnlineGreen,
+                        onClick = { onLaunchChess(GameLaunchMode.LOCAL_TWO_PLAYER) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("play_chess_local_button")
                     )
                 }
             }

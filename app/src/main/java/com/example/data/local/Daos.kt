@@ -37,6 +37,12 @@ interface ChatDao {
 
     @Query("DELETE FROM peer_chats WHERE peerId = :peerId")
     suspend fun deleteChat(peerId: String)
+
+    @Query("SELECT COUNT(*) FROM peer_chats")
+    suspend fun countChats(): Int
+
+    @Query("DELETE FROM peer_chats")
+    suspend fun clearAllChats()
 }
 
 @Dao
@@ -67,6 +73,9 @@ interface GroupMemberDao {
 
     @Query("DELETE FROM group_members WHERE chatId = :chatId")
     suspend fun clearMembers(chatId: String)
+
+    @Query("DELETE FROM group_members")
+    suspend fun clearAllMembers()
 }
 
 @Dao
@@ -112,6 +121,21 @@ interface MessageDao {
 
     @Query("DELETE FROM messages WHERE chatId = :chatId")
     suspend fun clearChatMessages(chatId: String)
+
+    @Query("UPDATE messages SET downloadState = :state WHERE id = :id")
+    suspend fun updateDownloadState(id: String, state: FileDownloadState)
+
+    @Query("UPDATE messages SET filePath = :filePath, downloadState = :state WHERE id = :id")
+    suspend fun updateFileDownloadResult(id: String, filePath: String?, state: FileDownloadState)
+
+    @Query("UPDATE messages SET filePath = NULL, downloadState = :state WHERE filePath IS NOT NULL")
+    suspend fun clearAllMediaFilePaths(state: FileDownloadState = FileDownloadState.NONE)
+
+    @Query("SELECT COUNT(*) FROM messages")
+    suspend fun countMessages(): Int
+
+    @Query("DELETE FROM messages")
+    suspend fun clearAllMessages()
 }
 
 @Dao
@@ -121,6 +145,9 @@ interface CallLogDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCallLog(log: CallLogEntity)
+
+    @Query("SELECT COUNT(*) FROM call_logs")
+    suspend fun countCallLogs(): Int
 
     @Query("DELETE FROM call_logs")
     suspend fun clearAll()
@@ -142,4 +169,63 @@ interface InstalledGameDao {
 
     @Query("DELETE FROM installed_games WHERE gameId = :gameId")
     suspend fun deleteGame(gameId: String)
+
+    @Query("DELETE FROM installed_games")
+    suspend fun clearAllGames()
 }
+
+@Dao
+interface MeshDao {
+    @Query("SELECT * FROM mesh_queued_packets WHERE expiresAt > :now ORDER BY createdAt ASC")
+    suspend fun getQueuedPackets(now: Long): List<MeshQueuedPacketEntity>
+
+    @Query("SELECT * FROM mesh_queued_packets WHERE awaitingTargetKey = 1 AND targetPeerId = :targetPeerId AND expiresAt > :now ORDER BY createdAt ASC")
+    suspend fun getAwaitingKeyPackets(targetPeerId: String, now: Long): List<MeshQueuedPacketEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertQueuedPacket(packet: MeshQueuedPacketEntity)
+
+    @Query("DELETE FROM mesh_queued_packets WHERE packetId = :packetId")
+    suspend fun deleteQueuedPacket(packetId: String)
+
+    @Query("DELETE FROM mesh_queued_packets WHERE expiresAt <= :now")
+    suspend fun pruneExpiredQueuedPackets(now: Long)
+
+    @Query("SELECT COUNT(*) FROM mesh_queued_packets WHERE isLocalOrigin = 0")
+    suspend fun countThirdPartyQueuedPackets(): Int
+
+    @Query(
+        "DELETE FROM mesh_queued_packets WHERE packetId IN (" +
+            "SELECT packetId FROM mesh_queued_packets WHERE isLocalOrigin = 0 ORDER BY createdAt ASC LIMIT :deleteCount" +
+            ")"
+    )
+    suspend fun deleteOldestThirdPartyQueuedPackets(deleteCount: Int)
+
+    @Query("DELETE FROM mesh_queued_packets")
+    suspend fun clearAllQueuedPackets()
+
+    @Query("SELECT EXISTS(SELECT 1 FROM mesh_seen_packets WHERE packetId = :packetId)")
+    suspend fun hasSeenPacket(packetId: String): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun markPacketSeen(seen: MeshSeenPacketEntity)
+
+    @Query("DELETE FROM mesh_seen_packets WHERE seenAt < :cutoffMs")
+    suspend fun pruneOldSeenPackets(cutoffMs: Long)
+
+    @Query("DELETE FROM mesh_seen_packets")
+    suspend fun clearAllSeenPackets()
+
+    @Query("SELECT * FROM mesh_known_peers ORDER BY lastSeenAt DESC")
+    suspend fun getAllKnownPeers(): List<MeshKnownPeerEntity>
+
+    @Query("SELECT * FROM mesh_known_peers WHERE peerId = :peerId LIMIT 1")
+    suspend fun getKnownPeer(peerId: String): MeshKnownPeerEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertKnownPeer(peer: MeshKnownPeerEntity)
+
+    @Query("DELETE FROM mesh_known_peers")
+    suspend fun clearAllKnownPeers()
+}
+

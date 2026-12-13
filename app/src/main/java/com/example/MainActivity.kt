@@ -28,6 +28,45 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Pin
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.p2p.AuthSignalingEvent
 import com.example.p2p.CallSignalingEvent
 import com.example.p2p.P2pPacket
 import com.example.ui.components.IncomingCallBanner
@@ -41,6 +80,7 @@ import com.example.ui.navigation.GamePlayRoute
 import com.example.ui.navigation.GamesHubRoute
 import com.example.ui.navigation.HomeRoute
 import com.example.ui.navigation.MediaViewerRoute
+import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.UserGuideRoute
 import com.example.ui.screens.CallScreen
 import com.example.ui.screens.ChatInfoScreen
@@ -50,7 +90,9 @@ import com.example.ui.screens.GamePlayScreen
 import com.example.ui.screens.GamesHubScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MediaViewerScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.UserGuideScreen
+import com.example.ui.theme.LocalChatPalette
 import com.example.ui.theme.PeykTheme
 import com.example.ui.viewmodel.CallViewModel
 import com.example.ui.viewmodel.ChatInfoViewModel
@@ -58,6 +100,7 @@ import com.example.ui.viewmodel.ChatViewModel
 import com.example.ui.viewmodel.CreateRoomViewModel
 import com.example.ui.viewmodel.GamesViewModel
 import com.example.ui.viewmodel.HomeViewModel
+import com.example.ui.viewmodel.SettingsViewModel
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -74,7 +117,8 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 PeykTheme(
                     visualStyle = settings.chatVisualStyle,
-                    darkMode = settings.darkMode
+                    darkMode = settings.darkMode,
+                    fontScale = settings.fontScale
                 ) {
                     PeykNavApp(
                         container = container,
@@ -106,6 +150,27 @@ private fun PeykNavApp(
     var incomingInvite by remember { mutableStateOf<CallSignalingEvent.IncomingInvite?>(null) }
     val incomingGameInvite by container.gameSessionManager.incomingInvite.collectAsStateWithLifecycle()
     var showSplash by rememberSaveable { mutableStateOf(true) }
+    var mountMainContent by remember { mutableStateOf(false) }
+    var isAppUnlocked by rememberSaveable { mutableStateOf(false) }
+    var activeAuthChallenge by remember { mutableStateOf<AuthSignalingEvent.ChallengeReceived?>(null) }
+    var authChallengeError by remember { mutableStateOf<String?>(null) }
+    var authChallengeBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (!mountMainContent) {
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
+            mountMainContent = true
+        }
+    }
+
+    val requiresAppLock = isPreferencesHydrated && settings.appLockEnabled && !isAppUnlocked
+
+    LaunchedEffect(isPreferencesHydrated) {
+        if (isPreferencesHydrated && !settings.appLockEnabled) {
+            isAppUnlocked = true
+        }
+    }
 
     LaunchedEffect(Unit) {
         container.transportEngine.callEvents.collect { event ->
@@ -122,11 +187,33 @@ private fun PeykNavApp(
         }
     }
 
+    LaunchedEffect(Unit) {
+        container.transportEngine.authEvents.collect { event ->
+            when (event) {
+                is AuthSignalingEvent.ChallengeReceived -> {
+                    activeAuthChallenge = event
+                    authChallengeError = null
+                    authChallengeBusy = false
+                }
+                is AuthSignalingEvent.ResultReceived -> {
+                    authChallengeBusy = false
+                    if (event.accepted) {
+                        activeAuthChallenge = null
+                        authChallengeError = null
+                    } else {
+                        authChallengeError = event.message.ifBlank { "رمز عبور وارد شده اشتباه است." }
+                    }
+                }
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        NavHost(
-            navController = navController,
-            startDestination = HomeRoute
-        ) {
+        if (mountMainContent || !showSplash) {
+            NavHost(
+                navController = navController,
+                startDestination = HomeRoute
+            ) {
             composable<HomeRoute> {
                 val vm: HomeViewModel = viewModel(factory = HomeViewModel.Factory(container))
                 val state by vm.uiState.collectAsStateWithLifecycle()
@@ -193,9 +280,12 @@ private fun PeykNavApp(
                     onOpenGamesHub = {
                         navController.navigate(GamesHubRoute())
                     },
+                    onOpenSettings = {
+                        navController.navigate(SettingsRoute)
+                    },
                     onCompleteSpotlightSection = vm::completeSpotlightSection,
                     onRestartSpotlightTour = vm::restartSpotlightTour,
-                    suspendAutoSpotlightTour = showSplash
+                    suspendAutoSpotlightTour = showSplash || requiresAppLock
                 )
             }
 
@@ -360,8 +450,13 @@ private fun PeykNavApp(
                     onImportPackageUri = vm::importPackage,
                     onInstallSampleGame = vm::installSampleGame,
                     onShareSampleTemplate = vm::shareSampleTemplatePackage,
-                    onLaunchNeonCity = { mode, playerCount ->
-                        vm.launchBuiltInNeonCity(mode, playerCount, route.chatId) { sessionId ->
+                    onLaunchBackgammon = { mode ->
+                        vm.launchBuiltInBackgammon(mode, route.chatId) { sessionId ->
+                            navController.navigate(GamePlayRoute(sessionId))
+                        }
+                    },
+                    onLaunchChess = { mode ->
+                        vm.launchBuiltInChess(mode, route.chatId) { sessionId ->
                             navController.navigate(GamePlayRoute(sessionId))
                         }
                     },
@@ -391,6 +486,18 @@ private fun PeykNavApp(
                     onExit = { navController.popBackStack() }
                 )
             }
+
+            composable<SettingsRoute> {
+                val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory(container))
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                SettingsScreen(
+                    uiState = state,
+                    viewModel = vm,
+                    onBack = { navController.popBackStack() },
+                    onOpenUserGuide = { navController.navigate(UserGuideRoute) }
+                )
+            }
+        }
         }
 
         IncomingCallBanner(
@@ -442,5 +549,223 @@ private fun PeykNavApp(
                 onFinished = { showSplash = false }
             )
         }
+
+        if (!showSplash && requiresAppLock) {
+            AppLockPinGateOverlay(
+                expectedPin = settings.appLockPin,
+                onUnlocked = { isAppUnlocked = true }
+            )
+        }
     }
+
+    activeAuthChallenge?.let { challenge ->
+        RemoteConnectionPasswordPromptDialog(
+            peerName = challenge.displayName.ifBlank { "دستگاه مقابل" },
+            errorMessage = authChallengeError,
+            isBusy = authChallengeBusy,
+            onDismiss = {
+                activeAuthChallenge = null
+                authChallengeError = null
+                authChallengeBusy = false
+            },
+            onSubmit = { password ->
+                authChallengeBusy = true
+                authChallengeError = null
+                container.transportEngine.submitConnectionPassword(challenge.peerId, password)
+            }
+        )
+    }
+}
+
+@Composable
+private fun AppLockPinGateOverlay(
+    expectedPin: String,
+    onUnlocked: () -> Unit
+) {
+    val palette = LocalChatPalette.current
+    var pinInput by remember { mutableStateOf("") }
+    var showPin by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(enabled = true) {}
+
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                tonalElevation = 4.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 380.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(palette.accent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Pin,
+                            contentDescription = "قفل برنامه",
+                            tint = palette.accent,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                    Text(
+                        text = "برنامه پیک قفل است",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "برای ورود و مشاهده پیام‌ها، کد PIN امنیتی را وارد کنید.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { raw ->
+                            val clean = raw.filter { it.isDigit() }.take(8)
+                            pinInput = clean
+                            errorMsg = null
+                            if (clean == expectedPin) {
+                                onUnlocked()
+                            }
+                        },
+                        label = { Text("کد PIN") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        visualTransformation = if (showPin) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showPin = !showPin }) {
+                                Icon(
+                                    imageVector = if (showPin) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (showPin) "مخفی کردن PIN" else "نمایش PIN"
+                                )
+                            }
+                        },
+                        isError = errorMsg != null,
+                        supportingText = errorMsg?.let { err -> { Text(err) } },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("app_lock_gate_pin_input")
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Button(
+                        onClick = {
+                            if (pinInput == expectedPin) {
+                                onUnlocked()
+                            } else {
+                                errorMsg = "کد PIN وارد شده نادرست است."
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.accent,
+                            contentColor = palette.onAccent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("app_lock_gate_unlock_button")
+                    ) {
+                        Text("باز کردن قفل", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoteConnectionPasswordPromptDialog(
+    peerName: String,
+    errorMessage: String?,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit
+) {
+    val palette = LocalChatPalette.current
+    var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
+        icon = {
+            Icon(
+                imageVector = Icons.Filled.Lock,
+                contentDescription = null,
+                tint = palette.accent
+            )
+        },
+        title = { Text("رمز عبور ارتباط با $peerName") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "دستگاه «$peerName» برای برقراری ارتباط Wi-Fi Direct رمز عبور امنیتی تنظیم کرده است.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("رمز عبور ارتباط") },
+                    singleLine = true,
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(
+                                imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (showPassword) "مخفی کردن رمز" else "نمایش رمز"
+                            )
+                        }
+                    },
+                    isError = errorMessage != null,
+                    supportingText = errorMessage?.let { err -> { Text(err) } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("remote_auth_password_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(password.trim()) },
+                enabled = !isBusy && password.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.accent,
+                    contentColor = palette.onAccent
+                ),
+                modifier = Modifier.testTag("remote_auth_submit_button")
+            ) {
+                Text(if (isBusy) "در حال بررسی..." else "تایید و اتصال", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("انصراف")
+            }
+        }
+    )
 }

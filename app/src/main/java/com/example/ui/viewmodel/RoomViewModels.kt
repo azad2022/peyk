@@ -81,7 +81,8 @@ data class ChatInfoUiState(
     val chat: PeerChatEntity? = null,
     val members: List<GroupMemberEntity> = emptyList(),
     val messages: List<MessageEntity> = emptyList(),
-    val availableDirectPeers: List<PeerChatEntity> = emptyList()
+    val availableDirectPeers: List<PeerChatEntity> = emptyList(),
+    val feedbackMessage: String? = null
 )
 
 class ChatInfoViewModel(
@@ -90,6 +91,7 @@ class ChatInfoViewModel(
 ) : ViewModel() {
 
     private val availablePeers = MutableStateFlow<List<PeerChatEntity>>(emptyList())
+    private val feedbackMessage = MutableStateFlow<String?>(null)
 
     init {
         viewModelScope.launch {
@@ -101,19 +103,29 @@ class ChatInfoViewModel(
         container.chatRepository.observeChat(chatId),
         container.chatRepository.observeMembers(chatId),
         container.chatRepository.observeMessages(chatId),
-        availablePeers
-    ) { chat, members, messages, peers ->
+        availablePeers,
+        feedbackMessage
+    ) { chat, members, messages, peers, feedback ->
         ChatInfoUiState(
             chat = chat,
             members = members,
             messages = messages,
-            availableDirectPeers = peers
+            availableDirectPeers = peers,
+            feedbackMessage = feedback
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = ChatInfoUiState()
     )
+
+    fun showFeedback(message: String) {
+        feedbackMessage.value = message
+    }
+
+    fun clearFeedback() {
+        feedbackMessage.value = null
+    }
 
     fun toggleMuted() {
         val current = uiState.value.chat ?: return
@@ -225,9 +237,18 @@ class ChatInfoViewModel(
         }
     }
 
-    fun openFile(message: MessageEntity) {
-        val path = message.filePath ?: return
-        container.chatRepository.openFileWithSystem(path, message.mimeType)
+    fun openFile(message: MessageEntity): Boolean {
+        val path = message.filePath ?: return false
+        val opened = container.chatRepository.openFileWithSystem(path, message.mimeType)
+        if (!opened) {
+            val isApk = message.fileName?.endsWith(".apk", ignoreCase = true) == true
+            feedbackMessage.value = if (isApk) {
+                "باز کردن مستقیم APK توسط سیستم یا گوگل پلی محدود است؛ می‌توانید آن را ذخیره یا اشتراک‌گذاری کنید"
+            } else {
+                "برنامه‌ای برای باز کردن این فرمت روی گوشی یافت نشد"
+            }
+        }
+        return opened
     }
 
     class Factory(

@@ -42,6 +42,12 @@ import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DownloadForOffline
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
@@ -51,11 +57,15 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -83,6 +93,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.data.local.FileDownloadState
 import com.example.data.local.MessageEntity
 import com.example.data.local.MessageType
 import com.example.data.local.PollData
@@ -142,7 +153,9 @@ fun TelegramMessageBubble(
     onSeekVoice: (MessageEntity, Float) -> Unit,
     onVotePoll: (MessageEntity, Int) -> Unit = { _, _ -> },
     onToggleReaction: (MessageEntity, String) -> Unit,
-    onShowActions: (MessageEntity) -> Unit
+    onShowActions: (MessageEntity) -> Unit,
+    onApproveDownload: (MessageEntity) -> Unit = {},
+    onDeclineDownload: (MessageEntity) -> Unit = {}
 ) {
     val palette = LocalChatPalette.current
     val haptics = LocalHapticFeedback.current
@@ -261,6 +274,14 @@ fun TelegramMessageBubble(
         val bubbleColor = if (isOutgoing) palette.outgoingBubble else palette.incomingBubble
         val textColor = if (isOutgoing) palette.outgoingText else palette.incomingText
         val metaColor = if (isOutgoing) palette.outgoingMeta else palette.incomingMeta
+        val isPendingApproval = !isOutgoing && message.downloadState == FileDownloadState.PENDING_APPROVAL
+        val isDownloading = !isOutgoing && message.downloadState == FileDownloadState.DOWNLOADING
+        val isAwaitingMediaFetch = message.type in setOf(
+            MessageType.IMAGE,
+            MessageType.VIDEO,
+            MessageType.VOICE,
+            MessageType.FILE
+        ) && (isPendingApproval || isDownloading)
 
         Column(
             modifier = Modifier
@@ -277,12 +298,16 @@ fun TelegramMessageBubble(
                     .clip(bubbleShape)
                     .combinedClickable(
                         onClick = {
-                            when (message.type) {
-                                MessageType.IMAGE -> onOpenImage(message)
-                                MessageType.VIDEO -> onOpenVideo(message)
-                                MessageType.FILE -> onOpenFile(message)
-                                MessageType.VOICE -> onToggleVoicePlay(message)
-                                else -> onShowActions(message)
+                            if (isAwaitingMediaFetch) {
+                                if (isPendingApproval) onApproveDownload(message) else onShowActions(message)
+                            } else {
+                                when (message.type) {
+                                    MessageType.IMAGE -> onOpenImage(message)
+                                    MessageType.VIDEO -> onOpenVideo(message)
+                                    MessageType.FILE -> onOpenFile(message)
+                                    MessageType.VOICE -> onToggleVoicePlay(message)
+                                    else -> onShowActions(message)
+                                }
                             }
                         },
                         onLongClick = {
@@ -369,7 +394,18 @@ fun TelegramMessageBubble(
                         }
                     }
 
-                    when (message.type) {
+                    if (isAwaitingMediaFetch) {
+                        PendingFileDownloadCard(
+                            message = message,
+                            isDownloading = isDownloading || transferProgress != null,
+                            textColor = textColor,
+                            metaColor = metaColor,
+                            accentColor = palette.accent,
+                            onAccentColor = palette.onAccent,
+                            onApprove = { onApproveDownload(message) },
+                            onDecline = { onDeclineDownload(message) }
+                        )
+                    } else when (message.type) {
                         MessageType.TEXT -> {
                             Text(
                                 text = message.content,
@@ -778,6 +814,126 @@ fun TelegramMessageBubble(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingFileDownloadCard(
+    message: MessageEntity,
+    isDownloading: Boolean,
+    textColor: Color,
+    metaColor: Color,
+    accentColor: Color,
+    onAccentColor: Color,
+    onApprove: () -> Unit,
+    onDecline: () -> Unit
+) {
+    val (typeTitle, typeIcon) = when (message.type) {
+        MessageType.IMAGE -> "تصویر در انتظار تایید" to Icons.Filled.Image
+        MessageType.VIDEO -> "ویدیو در انتظار تایید" to Icons.Filled.Videocam
+        MessageType.VOICE -> "پیام صوتی در انتظار تایید" to Icons.Filled.Mic
+        else -> "فایل در انتظار تایید" to Icons.Filled.Description
+    }
+    Column(
+        modifier = Modifier
+            .widthIn(min = 225.dp)
+            .padding(vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(accentColor.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isDownloading) {
+                    CircularProgressIndicator(
+                        color = accentColor,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(22.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = typeIcon,
+                        contentDescription = typeTitle,
+                        tint = accentColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = message.fileName ?: typeTitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = textColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (isDownloading) {
+                        "در حال دریافت و ذخیره..."
+                    } else {
+                        "$typeTitle • ${ChatRepository.formatFileSize(message.fileSizeBytes)}"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = metaColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (message.content.isNotBlank()) {
+            Text(
+                text = message.content,
+                style = MaterialTheme.typography.bodySmall,
+                color = textColor
+            )
+        }
+        if (!isDownloading) {
+            Text(
+                text = "برای امنیت حافظه، دریافت این فایل نیاز به تایید شما دارد.",
+                style = MaterialTheme.typography.labelSmall,
+                color = metaColor
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onApprove,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentColor,
+                        contentColor = onAccentColor
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("approve_download_${message.id}")
+                ) {
+                    Icon(Icons.Filled.DownloadForOffline, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("دانلود و ذخیره", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onDecline,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("decline_download_${message.id}")
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("لغو", fontSize = 12.sp, maxLines = 1)
                 }
             }
         }

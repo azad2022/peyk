@@ -51,18 +51,12 @@
     <string name="spotlight_nearby_host_title">ایجاد میزبان یا قطع اتصال</string>
     <string name="spotlight_nearby_host_desc">برای تشکیل شبکه محلی یک گوشی «ایجاد میزبان» را بزند تا بقیه دستگاه‌ها به‌راحتی به آن متصل شوند.</string>
 
-    <string name="spotlight_nearby_fab_title">دکمه پویش سریع</string>
-    <string name="spotlight_nearby_fab_desc">در تب دستگاه‌های نزدیک و تماس‌ها همیشه از اینجا پویش سریع و بررسی پیش‌نیازها را اجرا کنید.</string>
-
     <!-- Home: Calls Tab -->
     <string name="spotlight_calls_history_title">تاریخچه تماس‌های آفلاین</string>
     <string name="spotlight_calls_history_desc">تماس‌های صوتی و تصویری Wi-Fi Direct همراه با مدت مکالمه در اینجا ثبت شده و با یک لمس قابل شماره‌گیری مجدد هستند.</string>
 
     <string name="spotlight_calls_clear_title">پاک کردن تاریخچه تماس</string>
     <string name="spotlight_calls_clear_desc">برای خلوت کردن لیست تماس‌ها می‌توانید تمام سوابق مکالمه را با یک لمس پاک کنید.</string>
-
-    <string name="spotlight_calls_fab_title">اتصال سریع برای تماس</string>
-    <string name="spotlight_calls_fab_desc">قبل از تماس مستقیم کافی است از طریق پویش سریع با گوشی مقصد از راه Wi-Fi Direct متصل شوید.</string>
 
     <string name="spotlight_calls_chats_title">بازگشت به گفتگوها</string>
     <string name="spotlight_calls_chats_desc">هر زمان خواستید با لمس تب چت‌ها به فهرست پیام‌ها، گروه‌ها و کانال‌های خود برگردید.</string>
@@ -81,7 +75,7 @@
     <string name="spotlight_chat_more_desc">جستجو در پیام‌ها، ارسال بی‌صدا در گروه‌ها و تغییر ظاهر چت (تلگرام یا واتساپ) در این منو قرار دارد.</string>
 
     <string name="spotlight_chat_attach_title">پیوست فایل، عکس، دوربین و نظرسنجی</string>
-    <string name="spotlight_chat_attach_desc">تصویر، ویدیو، اسناد ZIP/APK یا نظرسنجی گروهی را مستقیماً برای دستگاه متصل ارسال کنید.</string>
+    <string name="spotlight_chat_attach_desc">تصویر، ویدیو، سند، فایل ZIP، برنامه اندروید (APK) یا نظرسنجی گروهی را مستقیماً برای دستگاه متصل ارسال کنید.</string>
 
     <string name="spotlight_chat_mic_title">ضبط پیام صوتی یا ارسال متن</string>
     <string name="spotlight_chat_mic_desc">هنگام خالی بودن کادر متن با لمس میکروفون ویس ضبط کنید و پس از نوشتن متن پیام را بفرستید.</string>
@@ -110,8 +104,11 @@
     <string name="spotlight_create_confirm_desc">پس از وارد کردن نام و انتخاب اعضای حاضر، تیک بالا را بزنید تا اتاق ساخته شود.</string>
 
     <!-- Games Hub Screen -->
-    <string name="spotlight_games_neon_title">پرواز در شهر نئونی ۳بعدی</string>
-    <string name="spotlight_games_neon_desc">از میان آسمان‌خراش‌های نئونی عبور کنید، حلقه‌های انرژی را بگیرید، از برخورد با برج‌ها جاخالی دهید و با دوستان یا ربات‌ها مسابقه بدهید.</string>
+    <string name="spotlight_games_backgammon_title">تخته نرد سه‌بعدی</string>
+    <string name="spotlight_games_backgammon_desc">روی تخته چوبی و خاتم سه‌بعدی با تاس و مهره‌های واقعی، به‌صورت دونفره در Wi-Fi Direct، مقابل ربات هوشمند یا روی یک گوشی رقابت کنید.</string>
+
+    <string name="spotlight_games_chess_title">شطرنج سه‌بعدی استاندارد</string>
+    <string name="spotlight_games_chess_desc">مهره‌های سه‌بعدی با قوانین کامل فیده (قلعه، آن‌پاسان، ترفیع و کیش‌ومات)؛ دونفره در Wi-Fi Direct، با ربات هوشمند یا روی یک گوشی بازی کنید.</string>
 
     <string name="spotlight_games_ttt_title">دوز حرفه‌ای آنلاین‌آفلاین</string>
     <string name="spotlight_games_ttt_desc">دونفره با Wi-Fi Direct رقابت کنید، مقابل ربات هوشمند تمرین کنید یا دو نفره روی یک گوشی بازی کنید.</string>

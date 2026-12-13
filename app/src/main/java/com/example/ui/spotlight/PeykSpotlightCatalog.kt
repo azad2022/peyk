@@ -46,15 +46,11 @@ fun rememberHomeSectionSpotlightSteps(sectionId: String): List<SpotlightStep> {
     val nearbyScanDesc = stringResource(R.string.spotlight_nearby_scan_desc)
     val nearbyHostTitle = stringResource(R.string.spotlight_nearby_host_title)
     val nearbyHostDesc = stringResource(R.string.spotlight_nearby_host_desc)
-    val nearbyFabTitle = stringResource(R.string.spotlight_nearby_fab_title)
-    val nearbyFabDesc = stringResource(R.string.spotlight_nearby_fab_desc)
 
     val callsHistTitle = stringResource(R.string.spotlight_calls_history_title)
     val callsHistDesc = stringResource(R.string.spotlight_calls_history_desc)
     val callsClearTitle = stringResource(R.string.spotlight_calls_clear_title)
     val callsClearDesc = stringResource(R.string.spotlight_calls_clear_desc)
-    val callsFabTitle = stringResource(R.string.spotlight_calls_fab_title)
-    val callsFabDesc = stringResource(R.string.spotlight_calls_fab_desc)
     val callsChatsTitle = stringResource(R.string.spotlight_calls_chats_title)
     val callsChatsDesc = stringResource(R.string.spotlight_calls_chats_desc)
 
@@ -92,14 +88,6 @@ fun rememberHomeSectionSpotlightSteps(sectionId: String): List<SpotlightStep> {
                     description = nearbyHostDesc,
                     cutoutPadding = 6.dp,
                     cutoutCornerRadius = 18.dp
-                ),
-                SpotlightStep(
-                    id = "nearby_fab",
-                    targetId = "scan_peers_fab",
-                    title = nearbyFabTitle,
-                    description = nearbyFabDesc,
-                    cutoutPadding = 8.dp,
-                    cutoutCornerRadius = 20.dp
                 )
             )
             PeykSpotlightSections.HOME_CALLS -> listOf(
@@ -118,14 +106,6 @@ fun rememberHomeSectionSpotlightSteps(sectionId: String): List<SpotlightStep> {
                     description = callsClearDesc,
                     cutoutPadding = 6.dp,
                     cutoutCornerRadius = 16.dp
-                ),
-                SpotlightStep(
-                    id = "calls_fab",
-                    targetId = "scan_peers_fab",
-                    title = callsFabTitle,
-                    description = callsFabDesc,
-                    cutoutPadding = 8.dp,
-                    cutoutCornerRadius = 20.dp
                 ),
                 SpotlightStep(
                     id = "calls_chats_tab",
@@ -341,8 +321,10 @@ fun rememberCreateRoomSpotlightSteps(): List<SpotlightStep> {
 
 @Composable
 fun rememberGamesHubSpotlightSteps(): List<SpotlightStep> {
-    val neonTitle = stringResource(R.string.spotlight_games_neon_title)
-    val neonDesc = stringResource(R.string.spotlight_games_neon_desc)
+    val backgammonTitle = stringResource(R.string.spotlight_games_backgammon_title)
+    val backgammonDesc = stringResource(R.string.spotlight_games_backgammon_desc)
+    val chessTitle = stringResource(R.string.spotlight_games_chess_title)
+    val chessDesc = stringResource(R.string.spotlight_games_chess_desc)
     val tttTitle = stringResource(R.string.spotlight_games_ttt_title)
     val tttDesc = stringResource(R.string.spotlight_games_ttt_desc)
     val studioTitle = stringResource(R.string.spotlight_games_studio_title)
@@ -355,10 +337,18 @@ fun rememberGamesHubSpotlightSteps(): List<SpotlightStep> {
     return remember {
         listOf(
             SpotlightStep(
-                id = "games_neon",
-                targetId = "builtin_neon_city_card",
-                title = neonTitle,
-                description = neonDesc,
+                id = "games_backgammon",
+                targetId = "builtin_backgammon_card",
+                title = backgammonTitle,
+                description = backgammonDesc,
+                cutoutPadding = 6.dp,
+                cutoutCornerRadius = 24.dp
+            ),
+            SpotlightStep(
+                id = "games_chess",
+                targetId = "builtin_chess_card",
+                title = chessTitle,
+                description = chessDesc,
                 cutoutPadding = 6.dp,
                 cutoutCornerRadius = 24.dp
             ),

@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class AppContainer(application: Application) {
+    val appContext: android.content.Context = application.applicationContext
     val database: PeykDatabase = PeykDatabase.build(application)
     val prefsRepository = UserPreferencesRepository(application)
     val chatRepository = ChatRepository(
@@ -30,7 +31,8 @@ class AppContainer(application: Application) {
         context = application,
         chatRepository = chatRepository,
         prefsRepository = prefsRepository,
-        wifiDirectManager = wifiDirectManager
+        wifiDirectManager = wifiDirectManager,
+        meshDao = database.meshDao()
     )
     val voiceRecorderPlayer = VoiceRecorderPlayer(application)
     val callMediaEngine = CallMediaEngine(application)
@@ -42,6 +44,12 @@ class AppContainer(application: Application) {
         transportEngine = transportEngine,
         prefsRepository = prefsRepository,
         packageManager = gamePackageManager
+    )
+    val storageManager = com.example.data.repository.PeykStorageManager(
+        context = application,
+        database = database,
+        chatRepository = chatRepository,
+        prefsRepository = prefsRepository
     )
 }
 

@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -9,10 +10,15 @@ import android.provider.OpenableColumns
 import android.util.Base64
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import com.example.media.InstalledAppItem
+import com.example.media.InstalledAppsHelper
+import com.example.media.copyUriContentToFile
+import com.example.media.decodeOrientedBitmapSafely
 import com.example.data.local.CallLogDao
 import com.example.data.local.CallLogEntity
 import com.example.data.local.ChatDao
 import com.example.data.local.ChatType
+import com.example.data.local.FileDownloadState
 import com.example.data.local.GroupMemberDao
 import com.example.data.local.GroupMemberEntity
 import com.example.data.local.MemberRole
@@ -55,7 +61,16 @@ class ChatRepository(
     suspend fun getRooms(): List<PeerChatEntity> = chatDao.getRooms()
     suspend fun getChat(chatId: String): PeerChatEntity? = chatDao.getChat(chatId)
     suspend fun getMembers(chatId: String): List<GroupMemberEntity> = groupMemberDao.getMembers(chatId)
+    suspend fun getMessageById(messageId: String): MessageEntity? = messageDao.getMessageById(messageId)
     suspend fun getMessageChatId(messageId: String): String? = messageDao.getMessageById(messageId)?.chatId
+
+    suspend fun updateDownloadState(messageId: String, state: FileDownloadState) {
+        messageDao.updateDownloadState(messageId, state)
+    }
+
+    suspend fun completeApprovedFileDownload(messageId: String, filePath: String) {
+        messageDao.updateFileDownloadResult(messageId, filePath, FileDownloadState.DOWNLOADED)
+    }
 
     private val viewedChannelPrefs by lazy {
         context.getSharedPreferences("peyk_viewed_channel_msgs", Context.MODE_PRIVATE)
@@ -334,22 +349,36 @@ class ChatRepository(
     }
 
     suspend fun saveRoomAvatarFromUri(chatId: String, uri: Uri): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            val raw = decodeSampledBitmapFromUri(context, uri, 512) ?: return@runCatching null
+        val tempFile = File(context.cacheDir, "tmp_room_avatar_${System.currentTimeMillis()}")
+        try {
+            val copied = copyUriContentToFile(context, uri, tempFile)
+            if (!copied) return@withContext null
+            val raw = decodeOrientedBitmapSafely(tempFile, 512) ?: return@withContext null
             val maxDim = 512
             val scale = minOf(maxDim.toFloat() / raw.width, maxDim.toFloat() / raw.height, 1f)
-            val scaled = Bitmap.createScaledBitmap(
-                raw,
-                (raw.width * scale).toInt().coerceAtLeast(1),
-                (raw.height * scale).toInt().coerceAtLeast(1),
-                true
-            )
-            if (scaled != raw) raw.recycle()
+            val targetW = (raw.width * scale).toInt().coerceAtLeast(1)
+            val targetH = (raw.height * scale).toInt().coerceAtLeast(1)
+            val scaled = if (targetW != raw.width || targetH != raw.height) {
+                Bitmap.createScaledBitmap(raw, targetW, targetH, true).also {
+                    if (it != raw) raw.recycle()
+                }
+            } else {
+                raw
+            }
             val outFile = File(getMediaDir(), "room_avatar_${chatId}_${System.currentTimeMillis()}.jpg")
-            FileOutputStream(outFile).use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            FileOutputStream(outFile).use {
+                if (!scaled.compress(Bitmap.CompressFormat.JPEG, 85, it)) {
+                    scaled.recycle()
+                    return@withContext null
+                }
+            }
             scaled.recycle()
-            outFile.absolutePath
-        }.getOrNull()
+            if (outFile.exists() && outFile.length() > 0L) outFile.absolutePath else null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { tempFile.delete() }
+        }
     }
 
     suspend fun ensurePeerChat(
@@ -418,6 +447,7 @@ class ChatRepository(
     }
 
     suspend fun saveMessage(message: MessageEntity, incrementUnread: Boolean = false) {
+        val alreadyExists = messageDao.getMessageById(message.id) != null
         messageDao.insertMessage(message)
         val preview = when (message.type) {
             MessageType.TEXT -> message.content
@@ -429,7 +459,7 @@ class ChatRepository(
             MessageType.CALL_EVENT -> message.content
         }
         val existing = chatDao.getChat(message.chatId)
-        val newUnread = if (incrementUnread) (existing?.unreadCount ?: 0) + 1 else (existing?.unreadCount ?: 0)
+        val newUnread = if (incrementUnread && !alreadyExists) (existing?.unreadCount ?: 0) + 1 else (existing?.unreadCount ?: 0)
         val updatedChat = (existing ?: PeerChatEntity(
             peerId = message.chatId,
             displayName = message.senderName,
@@ -513,6 +543,11 @@ class ChatRepository(
 
     suspend fun updateMessageStatus(messageId: String, status: MessageStatus) {
         messageDao.updateStatus(messageId, status)
+        val msg = messageDao.getMessageById(messageId) ?: return
+        val chat = chatDao.getChat(msg.chatId) ?: return
+        if (chat.lastMessageIsOutgoing && msg.timestamp >= chat.lastMessageTimestamp) {
+            chatDao.upsertChat(chat.copy(lastMessageStatus = status))
+        }
     }
 
     suspend fun markChatRead(chatId: String) {
@@ -615,35 +650,60 @@ class ChatRepository(
     suspend fun copyUriToMediaStorage(uri: Uri): CopiedFileInfo? = withContext(Dispatchers.IO) {
         runCatching {
             val resolver = context.contentResolver
-            var displayName = "file_${System.currentTimeMillis()}"
+            val fallbackSeg = uri.lastPathSegment
+                ?.substringAfterLast('/')
+                ?.substringAfterLast(':')
+                ?.takeIf { it.isNotBlank() }
+            var displayName = fallbackSeg ?: "file_${System.currentTimeMillis()}"
             var size = 0L
-            resolver.query(uri, null, null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                    if (nameIdx >= 0) displayName = cursor.getString(nameIdx) ?: displayName
-                    if (sizeIdx >= 0) size = cursor.getLong(sizeIdx)
+
+            // Isolate metadata query: older OEM content providers (API 24-26) may throw
+            // SecurityException or UnsupportedOperationException on query() even when stream is readable.
+            runCatching {
+                resolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (nameIdx >= 0) {
+                            cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let {
+                                displayName = it
+                            }
+                        }
+                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                            size = cursor.getLong(sizeIdx)
+                        }
+                    }
                 }
             }
-            val rawMime = resolver.getType(uri)
+
+            val rawMime = runCatching { resolver.getType(uri) }.getOrNull()
             val extFromName = displayName.substringAfterLast('.', "").lowercase()
+                .ifBlank { fallbackSeg?.substringAfterLast('.', "")?.lowercase().orEmpty() }
             val resolvedMime = resolveMimeType(extFromName, rawMime)
 
             val finalDisplayName = if (displayName.contains('.')) {
                 displayName
             } else {
-                val guessedExt = MimeTypeMap.getSingleton().getExtensionFromMimeType(resolvedMime)
+                val guessedExt = runCatching {
+                    MimeTypeMap.getSingleton().getExtensionFromMimeType(resolvedMime)
+                }.getOrNull()
                 if (!guessedExt.isNullOrBlank()) "$displayName.$guessedExt" else displayName
             }
 
             val sanitized = finalDisplayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .trim('_')
+                .ifBlank { "media_${System.currentTimeMillis()}" }
             val safeName = "${System.currentTimeMillis()}_$sanitized"
             val outFile = File(getMediaDir(), safeName)
-            resolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(outFile).use { output ->
-                    input.copyTo(output)
-                }
-            } ?: return@runCatching null
+            if (!copyUriContentToFile(context, uri, outFile)) {
+                return@runCatching null
+            }
 
             val durationSec = if (resolvedMime.startsWith("video/") || resolvedMime.startsWith("audio/")) {
                 extractMediaDurationSec(outFile.absolutePath)
@@ -654,11 +714,71 @@ class ChatRepository(
             CopiedFileInfo(
                 filePath = outFile.absolutePath,
                 fileName = finalDisplayName,
-                fileSizeBytes = if (size > 0) size else outFile.length(),
+                fileSizeBytes = if (size > 0L) size else outFile.length(),
                 mimeType = resolvedMime,
                 durationSec = durationSec
             )
         }.getOrNull()
+    }
+
+    suspend fun loadInstalledApps(): List<InstalledAppItem> =
+        InstalledAppsHelper.loadInstalledApps(context)
+
+    suspend fun copyLocalApkToMediaStorage(
+        sourceApkPath: String,
+        desiredFileName: String
+    ): CopiedFileInfo? = withContext(Dispatchers.IO) {
+        runCatching {
+            val srcFile = File(sourceApkPath)
+            if (!srcFile.exists() || !srcFile.canRead() || srcFile.length() <= 0L) {
+                return@runCatching null
+            }
+            val normalizedDisplay = if (desiredFileName.endsWith(".apk", ignoreCase = true)) {
+                desiredFileName
+            } else {
+                "$desiredFileName.apk"
+            }
+            val diskSanitized = normalizedDisplay
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .trim('_')
+                .ifBlank { "app_${System.currentTimeMillis()}.apk" }
+                .let { if (it.endsWith(".apk", ignoreCase = true)) it else "$it.apk" }
+            val outFile = File(getMediaDir(), "${System.currentTimeMillis()}_$diskSanitized")
+            srcFile.inputStream().use { input ->
+                FileOutputStream(outFile).use { output ->
+                    input.copyTo(output, bufferSize = 32 * 1024)
+                }
+            }
+            if (!outFile.exists() || outFile.length() <= 0L) {
+                runCatching { outFile.delete() }
+                return@runCatching null
+            }
+            CopiedFileInfo(
+                filePath = outFile.absolutePath,
+                fileName = normalizedDisplay,
+                fileSizeBytes = outFile.length(),
+                mimeType = "application/vnd.android.package-archive",
+                durationSec = 0
+            )
+        }.getOrNull()
+    }
+
+    suspend fun persistCapturedCameraFile(tempFile: File, isVideo: Boolean): File? = withContext(Dispatchers.IO) {
+        if (!tempFile.exists() || tempFile.length() == 0L) {
+            runCatching { tempFile.delete() }
+            return@withContext null
+        }
+        val ext = if (isVideo) "mp4" else "jpg"
+        val destFile = File(getMediaDir(), "cam_${System.currentTimeMillis()}.$ext")
+        val saved = runCatching {
+            tempFile.copyTo(destFile, overwrite = true)
+            destFile.exists() && destFile.length() > 0L
+        }.getOrDefault(false)
+        runCatching { tempFile.delete() }
+        if (saved) destFile else {
+            runCatching { destFile.delete() }
+            null
+        }
     }
 
     fun extractMediaDurationSec(filePath: String): Int {
@@ -696,52 +816,60 @@ class ChatRepository(
         if (!file.exists()) return false
         val ext = file.name.substringAfterLast('.', "").lowercase()
         val finalMime = resolveMimeType(ext, mimeType)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val uri = runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }.getOrNull() ?: return false
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, finalMime)
+            clipData = ClipData.newUri(context.contentResolver, file.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        val canHandle = runCatching {
+            intent.resolveActivity(context.packageManager) != null
+        }.getOrDefault(false)
+        if (!canHandle) return false
         return runCatching {
-            context.startActivity(Intent.createChooser(intent, "باز کردن فایل").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
+            val chooser = Intent.createChooser(intent, "باز کردن فایل").apply {
+                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
             true
         }.getOrDefault(false)
     }
 
-    fun shareFileWithSystem(filePath: String, mimeType: String?) {
+    fun shareFileWithSystem(filePath: String, mimeType: String?): Boolean {
         val file = File(filePath)
-        if (!file.exists()) return
+        if (!file.exists()) return false
         val ext = file.name.substringAfterLast('.', "").lowercase()
         val finalMime = resolveMimeType(ext, mimeType)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val uri = runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }.getOrNull() ?: return false
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = finalMime
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newUri(context.contentResolver, file.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching {
-            context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری فایل").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
-        }
+        return runCatching {
+            val chooser = Intent.createChooser(intent, "اشتراک‌گذاری فایل").apply {
+                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
     }
 
     companion object {
         fun decodeSampledBitmapFromUri(context: Context, uri: Uri, maxDim: Int): Bitmap? {
-            val boundsOpts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use {
-                android.graphics.BitmapFactory.decodeStream(it, null, boundsOpts)
-            } ?: return null
-            var inSampleSize = 1
-            while ((boundsOpts.outWidth / inSampleSize) > maxDim * 2 ||
-                (boundsOpts.outHeight / inSampleSize) > maxDim * 2
-            ) {
-                inSampleSize *= 2
-            }
-            val decodeOpts = android.graphics.BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
-            return context.contentResolver.openInputStream(uri)?.use {
-                android.graphics.BitmapFactory.decodeStream(it, null, decodeOpts)
+            val tempFile = File(context.cacheDir, "tmp_decode_${System.currentTimeMillis()}")
+            return try {
+                if (!copyUriContentToFile(context, uri, tempFile)) return null
+                decodeOrientedBitmapSafely(tempFile, maxDim)
+            } finally {
+                runCatching { tempFile.delete() }
             }
         }
 

@@ -139,17 +139,10 @@ internal fun evaluateRocketArcPoint(
     return p0 * (inv * inv) + p1 * (2f * inv * e) + p2 * (e * e)
 }
 
-private fun project3D(
-    world: RocketVec3,
-    targetCenter: Offset,
-    perspectiveDist: Float = 960f
-): Pair<Offset, Float> {
-    val depth = (perspectiveDist - world.z).coerceAtLeast(180f)
-    val scale = perspectiveDist / depth
-    val sx = targetCenter.x + (world.x - targetCenter.x) * scale
-    val sy = targetCenter.y + (world.y - targetCenter.y) * scale
-    return Offset(sx, sy) to depth
-}
+private val ROCKET_SUN_DIR = RocketVec3(-0.35f, -0.75f, 0.56f).normalized()
+private val ROCKET_SLATE_SHADE = Color(0xFF475569)
+private val ROCKET_FACET_STROKE = Stroke(width = 1.45f, join = StrokeJoin.Round)
+private val ROCKET_KEEL_DARK = Color(0xFF0C4A6E)
 
 internal fun DrawScope.drawOrigamiPaperRocketMesh(
     centerWorld: RocketVec3,
@@ -165,10 +158,18 @@ internal fun DrawScope.drawOrigamiPaperRocketMesh(
     paperShade: Color = Color(0xFFDBEAFE),
     paperEdge: Color = Color.White
 ) {
-    val sunDir = RocketVec3(-0.35f, -0.75f, 0.56f).normalized()
+    val perspectiveDist = 960f
 
-    fun worldVertex(lx: Float, ly: Float, lz: Float): RocketVec3 =
-        centerWorld + right * (lx * modelScale) + up * (ly * modelScale) + forward * (lz * modelScale)
+    fun worldVertex(lx: Float, ly: Float, lz: Float): RocketVec3 {
+        val sx = lx * modelScale
+        val sy = ly * modelScale
+        val sz = lz * modelScale
+        return RocketVec3(
+            x = centerWorld.x + right.x * sx + up.x * sy + forward.x * sz,
+            y = centerWorld.y + right.y * sx + up.y * sy + forward.y * sz,
+            z = centerWorld.z + right.z * sx + up.z * sy + forward.z * sz
+        )
+    }
 
     val nose = worldVertex(0f, 0.03f, 1.25f)
     val tailValley = worldVertex(0f, -0.02f, -0.82f)
@@ -193,28 +194,42 @@ internal fun DrawScope.drawOrigamiPaperRocketMesh(
         drawLeading: Boolean
     ) {
         val f = buffer.facets[slot]
-        val pa = project3D(a, projectionPivot)
-        val pb = project3D(b, projectionPivot)
-        val pc = project3D(c, projectionPivot)
-        val normal = (b - a).cross(c - a).normalized()
-        val sunDot = ((normal.dot(sunDir) + 1f) * 0.5f).coerceIn(0f, 1f)
-        val grazing = abs(normal.dot(sunDir))
+        val da = (perspectiveDist - a.z).coerceAtLeast(180f)
+        val sa = perspectiveDist / da
+        f.p0 = Offset(projectionPivot.x + (a.x - projectionPivot.x) * sa, projectionPivot.y + (a.y - projectionPivot.y) * sa)
+
+        val db = (perspectiveDist - b.z).coerceAtLeast(180f)
+        val sb = perspectiveDist / db
+        f.p1 = Offset(projectionPivot.x + (b.x - projectionPivot.x) * sb, projectionPivot.y + (b.y - projectionPivot.y) * sb)
+
+        val dc = (perspectiveDist - c.z).coerceAtLeast(180f)
+        val sc = perspectiveDist / dc
+        f.p2 = Offset(projectionPivot.x + (c.x - projectionPivot.x) * sc, projectionPivot.y + (c.y - projectionPivot.y) * sc)
+
+        val bax = b.x - a.x
+        val bay = b.y - a.y
+        val baz = b.z - a.z
+        val cax = c.x - a.x
+        val cay = c.y - a.y
+        val caz = c.z - a.z
+        val nx = bay * caz - baz * cay
+        val ny = baz * cax - bax * caz
+        val nz = bax * cay - bay * cax
+        val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+        val dotSun = (nx * ROCKET_SUN_DIR.x + ny * ROCKET_SUN_DIR.y + nz * ROCKET_SUN_DIR.z) / nLen
+        val sunDot = ((dotSun + 1f) * 0.5f).coerceIn(0f, 1f)
+        val grazing = abs(dotSun)
         val light = (0.38f + 0.42f * sunDot + 0.20f * grazing).coerceIn(0f, 1f)
 
-        f.p0 = pa.first
-        f.p1 = pb.first
-        f.p2 = pc.first
-        f.depth = (pa.second + pb.second + pc.second) / 3f
+        f.depth = (da + db + dc) / 3f
         f.fill = lerp(darkColor, litColor, light)
         f.edge = edgeColor
         f.drawLeading = drawLeading
     }
 
-    val slateShade = Color(0xFF475569)
-
-    populateFacet(0, nose, tailValley, keelTail, trimColor, Color(0xFF0C4A6E), trimColor, true)
-    populateFacet(1, nose, leftCrease, tailValley, paperShade, slateShade, paperEdge.copy(alpha = 0.55f), false)
-    populateFacet(2, nose, tailValley, rightCrease, paperShade, slateShade, paperEdge.copy(alpha = 0.55f), false)
+    populateFacet(0, nose, tailValley, keelTail, trimColor, ROCKET_KEEL_DARK, trimColor, true)
+    populateFacet(1, nose, leftCrease, tailValley, paperShade, ROCKET_SLATE_SHADE, paperEdge.copy(alpha = 0.55f), false)
+    populateFacet(2, nose, tailValley, rightCrease, paperShade, ROCKET_SLATE_SHADE, paperEdge.copy(alpha = 0.55f), false)
     populateFacet(3, nose, leftWingTip, leftCrease, paperLight, paperShade, paperEdge, true)
     populateFacet(4, nose, rightCrease, rightWingTip, paperLight, paperShade, paperEdge, true)
     populateFacet(5, leftWingMid, leftWinglet, leftWingTip, accent, paperShade, trimColor, false)
@@ -241,7 +256,7 @@ internal fun DrawScope.drawOrigamiPaperRocketMesh(
         drawPath(
             path = tri,
             color = facet.edge.copy(alpha = 0.70f),
-            style = Stroke(width = 1.45f, join = StrokeJoin.Round)
+            style = ROCKET_FACET_STROKE
         )
         if (facet.drawLeading) {
             drawLine(
@@ -292,8 +307,12 @@ internal fun DrawScope.drawSpotlightPaperRocketSequence(
             val age = i / (trailSteps - 1f)
             val sampleU = (flightU - age * 0.26f).coerceAtLeast(0f)
             val pt3 = evaluateRocketArcPoint(launchOrigin, targetCenter, w, h, sampleU)
-            val (proj, _) = project3D(pt3, targetCenter)
-            buffer.trailOffsets[i] = proj
+            val depth = (960f - pt3.z).coerceAtLeast(180f)
+            val pScale = 960f / depth
+            buffer.trailOffsets[i] = Offset(
+                targetCenter.x + (pt3.x - targetCenter.x) * pScale,
+                targetCenter.y + (pt3.y - targetCenter.y) * pScale
+            )
             buffer.trailAlphas[i] = (1f - age).pow(1.6f) * 0.78f
             buffer.trailWidths[i] = (1f - age) * 7.5f + 1.2f
         }

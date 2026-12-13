@@ -229,10 +229,10 @@ private val guideSections = listOf(
         stepNumber = 8,
         category = GuideCategory.GAMES,
         title = "مرکز بازی‌ها و استاندارد .peykgame",
-        summary = "دوز حرفه‌ای، بازی با هوش مصنوعی و ساخت بازی دلخواه با پرامپت آماده.",
+        summary = "تخته نرد سه‌بعدی، شطرنج سه‌بعدی، دوز حرفه‌ای و ساخت بازی دلخواه.",
         icon = Icons.Filled.SportsEsports,
         subSteps = listOf(
-            "بازی «دوز حرفه‌ای» به‌صورت پیش‌فرض با پشتیبانی از جدول ۳×۳، ۴×۴، ربات هوشمند و رقابت Wi-Fi Direct آماده است.",
+            "بازی‌های «تخته نرد سه‌بعدی»، «شطرنج سه‌بعدی» و «دوز حرفه‌ای» به‌صورت پیش‌فرض با پشتیبانی از ربات هوشمند، دونفره محلی و رقابت Wi-Fi Direct آماده هستند.",
             "بسته‌های اختصاصی .peykgame فایل‌های ZIP شامل manifest.json و index.html هستند که کاملاً آفلاین و ایزوله اجرا می‌شوند.",
             "هنگام دعوت دوستان به بازی اختصاصی، اگر بسته روی گوشی آن‌ها نباشد به‌صورت خودکار با Wi-Fi Direct ارسال و نصب می‌شود."
         ),
@@ -326,16 +326,18 @@ fun UserGuideScreen(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = { spotlightRestartTrigger++ },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("user_guide_spotlight_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.TipsAndUpdates,
-                            contentDescription = stringResource(R.string.spotlight_button_cd)
-                        )
+                    if (isPreferencesHydrated && PeykSpotlightSections.USER_GUIDE !in completedSpotlightSections) {
+                        IconButton(
+                            onClick = { spotlightRestartTrigger++ },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("user_guide_spotlight_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.TipsAndUpdates,
+                                contentDescription = stringResource(R.string.spotlight_button_cd)
+                            )
+                        }
                     }
                 }
             )

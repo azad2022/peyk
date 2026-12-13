@@ -232,6 +232,11 @@ private fun classifyNoticeTone(message: String): CenterNoticeTone {
             normalized.contains("هدایت شد") ||
             normalized.contains("ذخیره") ||
             normalized.contains("فعال شد") ||
+            normalized.contains("غیرفعال شد") ||
+            normalized.contains("اعمال شد") ||
+            normalized.contains("پاکسازی شد") ||
+            normalized.contains("پاک شد") ||
+            normalized.contains("بازنشانی") ||
             normalized.contains("آماده اجراست") ||
             normalized.contains("حذف شد") -> CenterNoticeTone.SUCCESS
 

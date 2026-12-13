@@ -365,3 +365,118 @@ fun PeykMascotHangar3DStage(
         }
     }
 }
+
+/**
+ * Compact 3D animated origami rocket badge for the side drawer developer credit.
+ */
+@Composable
+fun AnimatedDrawerRocket3DIcon(
+    accent: Color,
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val buffer = remember { RocketStageScratchBuffer() }
+    val transition = rememberInfiniteTransition(label = "drawer_rocket_3d")
+    val orbitAngleState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "drawer_rocket_orbit"
+    )
+    val glowPulseState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "drawer_rocket_glow"
+    )
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 1f || h <= 1f) return@Canvas
+        val minDim = min(w, h)
+        val orbitAngle = orbitAngleState.value
+        val glowPulse = glowPulseState.value
+
+        val hoverY = sin(orbitAngle * 2f) * (minDim * 0.065f)
+        val centerPt = Offset(w * 0.50f, h * 0.50f + hoverY)
+
+        // Subtle glowing thruster ring & halo
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    accent.copy(alpha = (if (isDark) 0.30f else 0.20f) + 0.08f * glowPulse),
+                    Color.Transparent
+                ),
+                center = centerPt,
+                radius = minDim * 0.50f
+            ),
+            radius = minDim * 0.50f,
+            center = centerPt
+        )
+
+        val yaw = 0.45f + sin(orbitAngle) * 0.55f
+        val pitch = 0.34f + cos(orbitAngle * 2f) * 0.09f
+        val roll = sin(orbitAngle * 1.5f) * 0.22f
+
+        val cosP = cos(pitch)
+        val sinP = sin(pitch)
+        val forward = RocketVec3(
+            x = sin(yaw) * cosP,
+            y = -sinP,
+            z = cos(yaw) * cosP
+        ).normalized()
+
+        val worldUp = RocketVec3(0f, -1f, 0f)
+        val rawRight = forward.cross(worldUp).let {
+            if (it.dot(it) < 1e-4f) RocketVec3(1f, 0f, 0f) else it.normalized()
+        }
+        val rawUp = rawRight.cross(forward).normalized()
+        val cosR = cos(roll)
+        val sinR = sin(roll)
+        val right = (rawRight * cosR + rawUp * sinR).normalized()
+        val up = right.cross(forward).normalized()
+
+        val modelScale = minDim * 0.32f
+        val rocketWorld = RocketVec3(centerPt.x, centerPt.y, 40f)
+
+        // Mini glowing thruster sparks trailing the rocket
+        val tailWorld = rocketWorld - forward * (modelScale * 0.85f)
+        val perspective = 960f
+        val tScale = perspective / (perspective - tailWorld.z).coerceAtLeast(180f)
+        val tailX = centerPt.x + (tailWorld.x - centerPt.x) * tScale
+        val tailY = centerPt.y + (tailWorld.y - centerPt.y) * tScale
+        for (i in 0 until 4) {
+            val phase = (glowPulse + i * 0.25f) % 1f
+            val dist = minDim * (0.08f + phase * 0.22f)
+            val spread = ((i % 2) * 2 - 1) * 2.2f * phase
+            drawCircle(
+                color = (if (i % 2 == 0) OnlineGreen else accent).copy(alpha = (1f - phase) * 0.82f),
+                radius = (2.6f - phase * 1.5f).coerceAtLeast(0.8f),
+                center = Offset(tailX - forward.x * dist + spread, tailY - forward.y * dist + phase * 2f)
+            )
+        }
+
+        drawOrigamiPaperRocketMesh(
+            centerWorld = rocketWorld,
+            forward = forward,
+            right = right,
+            up = up,
+            modelScale = modelScale,
+            projectionPivot = centerPt,
+            accent = accent,
+            trimColor = if (isDark) HangarCyanDark else OnlineGreen,
+            buffer = buffer,
+            paperLight = if (isDark) Color(0xFFF8FAFC) else Color(0xFFFFFFFF),
+            paperShade = if (isDark) Color(0xFFDBEAFE) else Color(0xFFCBD5E1),
+            paperEdge = if (isDark) Color.White else Color(0xFF1E3A5F).copy(alpha = 0.85f)
+        )
+    }
+}
+

@@ -176,7 +176,9 @@ class GameSystemTest {
         // 2. Starter example install & export
         val starterInstall = packageManager.installStarterExampleGame()
         assertTrue(starterInstall.isSuccess)
-        assertEquals("com.peyk.sample.mathduel", starterInstall.getOrThrow().gameId)
+        val installedStarter = starterInstall.getOrThrow()
+        assertEquals(com.example.games.STARTER_SAMPLE_GAME_ID, installedStarter.gameId)
+        assertEquals(com.example.games.STARTER_SAMPLE_GAME_VERSION, installedStarter.version)
         val exported = packageManager.exportStarterExamplePackage()
         assertTrue(exported.isSuccess)
         assertTrue(exported.getOrThrow().exists())

@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -112,6 +111,8 @@ import com.example.R
 import com.example.data.local.MessageEntity
 import com.example.data.local.MessageType
 import com.example.data.repository.ChatRepository
+import com.example.media.PeykFileFilters
+import com.example.ui.components.ApkPickerBottomSheet
 import com.example.ui.components.AttachmentBottomSheet
 import com.example.ui.components.CreatePollDialog
 import com.example.ui.components.DateSeparatorPill
@@ -177,6 +178,7 @@ fun ChatScreen(
     var composeText by remember { mutableStateOf("") }
     var showEmojiPanel by remember { mutableStateOf(false) }
     var showAttachSheet by remember { mutableStateOf(false) }
+    var showApkPickerSheet by remember { mutableStateOf(false) }
     var showPollDialog by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
@@ -194,6 +196,12 @@ fun ChatScreen(
         }
     }
 
+    LaunchedEffect(uiState.feedbackMessage) {
+        val msg = uiState.feedbackMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.clearFeedback()
+    }
+
     LaunchedEffect(uiState.editingMessage?.id) {
         uiState.editingMessage?.let {
             composeText = it.content
@@ -206,23 +214,15 @@ fun ChatScreen(
         }
     }
 
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        uri?.let { viewModel.sendMediaOrFile(it) }
-    }
-
-    val documentPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri?.let { viewModel.sendMediaOrFile(it, MessageType.FILE) }
-    }
-
-    val audioPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri?.let { viewModel.sendMediaOrFile(it, MessageType.FILE) }
-    }
+    var pendingForcedMediaType by remember { mutableStateOf<MessageType?>(null) }
+    val chatMediaLauncher = com.example.media.rememberPeykMediaLauncher(
+        onUriSelected = { uri ->
+            viewModel.sendMediaOrFile(uri, pendingForcedMediaType)
+        },
+        onPickerUnavailable = { msg ->
+            scope.launch { snackbarHostState.showSnackbar(msg) }
+        }
+    )
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -230,6 +230,8 @@ fun ChatScreen(
         val file = pendingCameraFile
         if (success && file != null) {
             viewModel.sendCapturedPhoto(file)
+        } else if (file != null) {
+            runCatching { file.delete() }
         }
         pendingCameraFile = null
     }
@@ -240,6 +242,8 @@ fun ChatScreen(
         val file = pendingVideoFile
         if (success && file != null) {
             viewModel.sendCapturedVideo(file)
+        } else if (file != null) {
+            runCatching { file.delete() }
         }
         pendingVideoFile = null
     }
@@ -253,14 +257,24 @@ fun ChatScreen(
                     val file = viewModel.createCameraTempFile("mp4")
                     pendingVideoFile = file
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    com.example.media.grantCameraUriPermissions(context, uri, isVideo = true)
                     captureVideoLauncher.launch(uri)
                 } else {
                     val file = viewModel.createCameraTempFile("jpg")
                     pendingCameraFile = file
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    com.example.media.grantCameraUriPermissions(context, uri, isVideo = false)
                     takePictureLauncher.launch(uri)
                 }
+            }.onFailure {
+                pendingCameraFile?.let { f -> runCatching { f.delete() } }
+                pendingVideoFile?.let { f -> runCatching { f.delete() } }
+                pendingCameraFile = null
+                pendingVideoFile = null
+                scope.launch { snackbarHostState.showSnackbar("دوربین روی این گوشی در دسترس نیست") }
             }
+        } else {
+            scope.launch { snackbarHostState.showSnackbar("دسترسی دوربین داده نشد") }
         }
     }
 
@@ -269,6 +283,8 @@ fun ChatScreen(
     ) { granted ->
         if (granted) {
             viewModel.startVoiceRecording()
+        } else {
+            scope.launch { snackbarHostState.showSnackbar("دسترسی میکروفون داده نشد") }
         }
     }
 
@@ -286,13 +302,21 @@ fun ChatScreen(
                     val file = viewModel.createCameraTempFile("mp4")
                     pendingVideoFile = file
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    com.example.media.grantCameraUriPermissions(context, uri, isVideo = true)
                     captureVideoLauncher.launch(uri)
                 } else {
                     val file = viewModel.createCameraTempFile("jpg")
                     pendingCameraFile = file
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    com.example.media.grantCameraUriPermissions(context, uri, isVideo = false)
                     takePictureLauncher.launch(uri)
                 }
+            }.onFailure {
+                pendingCameraFile?.let { f -> runCatching { f.delete() } }
+                pendingVideoFile?.let { f -> runCatching { f.delete() } }
+                pendingCameraFile = null
+                pendingVideoFile = null
+                scope.launch { snackbarHostState.showSnackbar("دوربین روی این گوشی در دسترس نیست") }
             }
         } else {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
@@ -301,9 +325,14 @@ fun ChatScreen(
 
     fun launchCall(isVideo: Boolean) {
         val chat = uiState.chat ?: return
-        if (!uiState.isPeerOnline) {
+        if (!uiState.isDirectOnline) {
             scope.launch {
-                snackbarHostState.showSnackbar("مخاطب به Wi-Fi Direct متصل نیست. ابتدا از تب دستگاه‌های نزدیک متصل شوید.")
+                val notice = if (uiState.isMeshRelayOnline) {
+                    "تماس صوتی و تصویری فقط در اتصال مستقیم (بدون واسطه) انجام می‌شود."
+                } else {
+                    "مخاطب به Wi-Fi Direct متصل نیست. ابتدا از تب دستگاه‌های نزدیک متصل شوید."
+                }
+                snackbarHostState.showSnackbar(notice)
             }
             return
         }
@@ -418,15 +447,18 @@ fun ChatScreen(
                                     )
                                 }
                                 val memberTotal = uiState.members.size.coerceAtLeast(uiState.chat?.memberCount ?: 1)
+                                val typingMatchesChat = uiState.connection.typingChatId.isNotBlank() &&
+                                    uiState.connection.typingChatId == uiState.chat?.peerId
                                 val subtitle = when {
                                     uiState.isSavedMessages -> "فضای شخصی و ذخیره فایل"
                                     uiState.isChannel -> "$memberTotal مشترک • کانال"
-                                    uiState.isGroup && uiState.connection.isPeerTyping -> "در حال نوشتن..."
+                                    uiState.isGroup && typingMatchesChat && uiState.connection.isPeerTyping -> "در حال نوشتن..."
                                     uiState.isGroup -> "$memberTotal عضو • گروه"
-                                    uiState.connection.isPeerRecordingVoice && uiState.isPeerOnline -> "در حال ضبط پیام صوتی..."
-                                    uiState.connection.isPeerTyping && uiState.isPeerOnline -> "در حال نوشتن..."
-                                    uiState.isPeerOnline -> "آنلاین • Wi-Fi Direct"
-                                    else -> "آماده اتصال Wi-Fi Direct"
+                                    typingMatchesChat && uiState.connection.isPeerRecordingVoice && uiState.isDirectOnline -> "در حال ضبط پیام صوتی..."
+                                    typingMatchesChat && uiState.connection.isPeerTyping && uiState.isDirectOnline -> "در حال نوشتن..."
+                                    uiState.isDirectOnline -> "آنلاین • اتصال مستقیم"
+                                    uiState.isMeshRelayOnline -> "آنلاین • از طریق ${uiState.reachability?.viaPeerName ?: "شبکه مش"}"
+                                    else -> "آماده ارسال خودکار در شبکه مش"
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (uiState.isPeerOnline && !uiState.isSavedMessages && !uiState.isGroupOrChannel) {
@@ -568,21 +600,23 @@ fun ChatScreen(
                                         viewModel.toggleVisualStyle(visualStyle)
                                     }
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.spotlight_restart_menu)) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Filled.TipsAndUpdates,
-                                            contentDescription = null,
-                                            tint = palette.accent
-                                        )
-                                    },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        scope.launch { spotlightState.startIfReady(force = true) }
-                                    },
-                                    modifier = Modifier.testTag("chat_spotlight_tour_menu_item")
-                                )
+                                if (isPreferencesHydrated && PeykSpotlightSections.CHAT_ROOM !in completedSpotlightSections) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.spotlight_restart_menu)) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Filled.TipsAndUpdates,
+                                                contentDescription = null,
+                                                tint = palette.accent
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            scope.launch { spotlightState.startIfReady(force = true) }
+                                        },
+                                        modifier = Modifier.testTag("chat_spotlight_tour_menu_item")
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text("پاک کردن تاریخچه چت") },
                                     onClick = {
@@ -733,17 +767,26 @@ fun ChatScreen(
                             },
                             onOpenImage = {
                                 val path = it.filePath
-                                if (!path.isNullOrBlank()) {
+                                if (!path.isNullOrBlank() && File(path).exists()) {
                                     onOpenMediaViewer(path, it.fileName ?: "تصویر", false)
+                                } else {
+                                    viewModel.showFeedback("فایل این تصویر از حافظه پاک شده است.")
                                 }
                             },
                             onOpenVideo = {
                                 val path = it.filePath
-                                if (!path.isNullOrBlank()) {
+                                if (!path.isNullOrBlank() && File(path).exists()) {
                                     onOpenMediaViewer(path, it.fileName ?: "ویدیو", true)
+                                } else {
+                                    viewModel.showFeedback("فایل این ویدیو از حافظه پاک شده است.")
                                 }
                             },
                             onOpenFile = { targetMsg ->
+                                val filePath = targetMsg.filePath
+                                if (filePath.isNullOrBlank() || !File(filePath).exists()) {
+                                    viewModel.showFeedback("فایل در حافظه گوشی یافت نشد.")
+                                    return@TelegramMessageBubble
+                                }
                                 val ext = targetMsg.fileName?.substringAfterLast('.', "")?.lowercase().orEmpty()
                                 if (ext == com.example.games.GAME_PACKAGE_EXTENSION) {
                                     viewModel.installGamePackageFromMessage(targetMsg) { res ->
@@ -770,9 +813,14 @@ fun ChatScreen(
                                 } else {
                                     val opened = viewModel.openFile(targetMsg)
                                     if (!opened) {
+                                        val isApk = targetMsg.fileName?.endsWith(".apk", ignoreCase = true) == true
                                         scope.launch {
                                             val res = snackbarHostState.showSnackbar(
-                                                message = "برنامه‌ای برای باز کردن این فرمت نصب نیست",
+                                                message = if (isApk) {
+                                                    "باز کردن مستقیم APK توسط سیستم یا گوگل پلی محدود است؛ می‌توانید فایل را اشتراک‌گذاری یا ذخیره کنید"
+                                                } else {
+                                                    "برنامه‌ای برای باز کردن این فرمت نصب نیست"
+                                                },
                                                 actionLabel = "اشتراک‌گذاری",
                                                 duration = SnackbarDuration.Short
                                             )
@@ -787,7 +835,9 @@ fun ChatScreen(
                             onSeekVoice = { m, frac -> viewModel.seekVoicePlayback(m, frac) },
                             onVotePoll = { m, idx -> viewModel.votePoll(m, idx) },
                             onToggleReaction = { m, emoji -> viewModel.toggleReaction(m, emoji) },
-                            onShowActions = { actionTargetMessage = it }
+                            onShowActions = { actionTargetMessage = it },
+                            onApproveDownload = { viewModel.approveAndDownloadFile(it) },
+                            onDeclineDownload = { viewModel.declinePendingFile(it) }
                         )
                     }
                 }
@@ -1217,12 +1267,20 @@ fun ChatScreen(
         AttachmentBottomSheet(
             onDismiss = { showAttachSheet = false },
             onPickGallery = {
-                photoPickerLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                )
+                pendingForcedMediaType = null
+                chatMediaLauncher.launchImageAndVideoPicker()
             },
             onPickFile = {
-                documentPickerLauncher.launch(arrayOf("*/*"))
+                pendingForcedMediaType = MessageType.FILE
+                chatMediaLauncher.launchDocumentPicker(PeykFileFilters.ALL_FILES_MIME_TYPES)
+            },
+            onPickZip = {
+                pendingForcedMediaType = MessageType.FILE
+                chatMediaLauncher.launchDocumentPicker(PeykFileFilters.ZIP_MIME_TYPES)
+            },
+            onPickApk = {
+                viewModel.loadInstalledApps()
+                showApkPickerSheet = true
             },
             onOpenCamera = {
                 launchCameraCapture(isVideo = false)
@@ -1231,10 +1289,27 @@ fun ChatScreen(
                 launchCameraCapture(isVideo = true)
             },
             onPickAudio = {
-                audioPickerLauncher.launch(arrayOf("audio/*"))
+                pendingForcedMediaType = MessageType.FILE
+                chatMediaLauncher.launchDocumentPicker(arrayOf("audio/*"), fallbackMime = "audio/*")
             },
             showPollOption = uiState.isGroupOrChannel || uiState.isSavedMessages,
             onCreatePoll = { showPollDialog = true }
+        )
+    }
+
+    if (showApkPickerSheet) {
+        ApkPickerBottomSheet(
+            apps = uiState.installedApps,
+            isLoading = uiState.isLoadingInstalledApps,
+            onDismiss = { showApkPickerSheet = false },
+            onRefreshApps = { viewModel.loadInstalledApps(forceRefresh = true) },
+            onPickApkFromStorage = {
+                pendingForcedMediaType = MessageType.FILE
+                chatMediaLauncher.launchDocumentPicker(PeykFileFilters.APK_MIME_TYPES)
+            },
+            onSelectInstalledApp = { app ->
+                viewModel.sendInstalledApp(app)
+            }
         )
     }
 

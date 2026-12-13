@@ -120,9 +120,18 @@ fun NearbyPeersRadarSection(
     ) {
         // 1. Borderless, Cardless 3D Paper Squadron Airspace Integrated Directly into App Theme
         item {
-            val isConnected = uiState.activeConnection.isSocketConnected || uiState.wifiState.isConnected
+            val isSocketConnected = uiState.activeConnection.isSocketConnected && uiState.activeConnection.peerId != null
+            val isWifiConnected = uiState.wifiState.isConnected
+            val isWifiPendingSocket = isWifiConnected && !uiState.wifiState.isGroupOwner && !isSocketConnected
+            val isConnected = isSocketConnected || isWifiConnected
             val isDiscovering = uiState.wifiState.isDiscovering
-            val activeGlow = if (isConnected) OnlineGreen else palette.accent
+            val activeGlow = when {
+                !hasPermissions -> Color(0xFFF59E0B)
+                uiState.scanReadiness.isVpnActive -> CallRejectRed
+                !uiState.scanReadiness.isGpsLocationEnabled -> Color(0xFFF59E0B)
+                isConnected -> OnlineGreen
+                else -> palette.accent
+            }
 
             Column(
                 modifier = Modifier
@@ -180,7 +189,12 @@ fun NearbyPeersRadarSection(
                                         .clip(CircleShape)
                                         .background(
                                             when {
-                                                isConnected -> OnlineGreen
+                                                !hasPermissions -> Color(0xFFF59E0B)
+                                                uiState.scanReadiness.isVpnActive -> CallRejectRed
+                                                !uiState.scanReadiness.isGpsLocationEnabled -> Color(0xFFF59E0B)
+                                                isSocketConnected -> OnlineGreen
+                                                isWifiPendingSocket -> OnlineGreen.copy(alpha = pulseAlpha)
+                                                isWifiConnected -> OnlineGreen
                                                 isDiscovering -> palette.accent.copy(alpha = pulseAlpha)
                                                 uiState.wifiState.isWifiP2pEnabled -> OnlineGreen
                                                 else -> Color(0xFFF59E0B)
@@ -190,7 +204,12 @@ fun NearbyPeersRadarSection(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = when {
-                                        isConnected -> "اسکادران متصل"
+                                        !hasPermissions -> "نیازمند دسترسی"
+                                        uiState.scanReadiness.isVpnActive -> "تداخل VPN"
+                                        !uiState.scanReadiness.isGpsLocationEnabled -> "GPS خاموش"
+                                        isSocketConnected -> "اسکادران متصل"
+                                        isWifiPendingSocket -> "لینک وای‌فای • اتصال سوکت..."
+                                        isWifiConnected && uiState.wifiState.isGroupOwner -> "برج میزبان فعال"
                                         isDiscovering -> "در حال گشت‌زنی و اسکن..."
                                         uiState.wifiState.isWifiP2pEnabled -> "آماده پرواز و جستجو"
                                         else -> "وای‌فای خاموش"
@@ -351,17 +370,19 @@ fun NearbyPeersRadarSection(
                                 )
                             }
 
+                            val showDisconnectButton = uiState.wifiState.isConnected ||
+                                (uiState.activeConnection.isSocketConnected && uiState.activeConnection.peerId != null)
                             OutlinedButton(
-                                onClick = if (uiState.wifiState.isConnected) onDisconnect else onCreateHostGroup,
+                                onClick = if (showDisconnectButton) onDisconnect else onCreateHostGroup,
                                 shape = RoundedCornerShape(16.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 border = BorderStroke(
                                     1.dp,
-                                    if (uiState.wifiState.isConnected) CallRejectRed.copy(alpha = 0.55f)
+                                    if (showDisconnectButton) CallRejectRed.copy(alpha = 0.55f)
                                     else palette.accent.copy(alpha = 0.45f)
                                 ),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = if (uiState.wifiState.isConnected) CallRejectRed else palette.accent
+                                    contentColor = if (showDisconnectButton) CallRejectRed else palette.accent
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
@@ -370,7 +391,7 @@ fun NearbyPeersRadarSection(
                                     .testTag("host_or_disconnect_button")
                             ) {
                                 Icon(
-                                    imageVector = if (uiState.wifiState.isConnected) {
+                                    imageVector = if (showDisconnectButton) {
                                         Icons.Filled.LinkOff
                                     } else {
                                         Icons.Filled.Hub
@@ -380,7 +401,7 @@ fun NearbyPeersRadarSection(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (uiState.wifiState.isConnected) "قطع اتصال" else "ایجاد میزبان",
+                                    text = if (showDisconnectButton) "قطع اتصال" else "ایجاد میزبان",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -504,11 +525,21 @@ fun NearbyPeersRadarSection(
                 )
             }
         } else {
+            val activeSocketPeerId = uiState.activeConnection.peerId
             items(uiState.wifiState.peers, key = { it.deviceAddress }) { device ->
                 PeerDevice3DCard(
                     device = device,
                     accent = palette.accent,
-                    onConnect = { onConnectPeer(device) },
+                    onAction = {
+                        when (device.status) {
+                            WifiP2pDevice.CONNECTED -> {
+                                if (uiState.activeConnection.isSocketConnected && !activeSocketPeerId.isNullOrBlank()) {
+                                    onOpenActiveChat(activeSocketPeerId)
+                                }
+                            }
+                            else -> onConnectPeer(device)
+                        }
+                    },
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -611,11 +642,16 @@ private fun FlightEmptyAirspaceDeck(
 private fun PeerDevice3DCard(
     device: WifiP2pDevice,
     accent: Color,
-    onConnect: () -> Unit,
+    onAction: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isConnected = device.status == WifiP2pDevice.CONNECTED
-    val highlight = if (isConnected) OnlineGreen else accent
+    val isInvited = device.status == WifiP2pDevice.INVITED
+    val highlight = when {
+        isConnected -> OnlineGreen
+        isInvited -> Color(0xFFF59E0B)
+        else -> accent
+    }
     Surface(
         shape = RoundedCornerShape(20.dp),
         tonalElevation = 4.dp,
@@ -674,17 +710,25 @@ private fun PeerDevice3DCard(
             Spacer(modifier = Modifier.width(10.dp))
             val palette = LocalChatPalette.current
             Button(
-                onClick = onConnect,
+                onClick = onAction,
                 shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = highlight,
-                    contentColor = if (isConnected) Color(0xFF042914) else palette.onAccent
+                    contentColor = when {
+                        isConnected -> Color(0xFF042914)
+                        isInvited -> Color(0xFF1F1600)
+                        else -> palette.onAccent
+                    }
                 ),
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Text(
-                    text = if (isConnected) "متصل" else "اتصال",
+                    text = when {
+                        isConnected -> "متصل"
+                        isInvited -> "لغو دعوت"
+                        else -> "اتصال"
+                    },
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     maxLines = 1,

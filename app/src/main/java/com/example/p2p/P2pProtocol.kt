@@ -18,14 +18,42 @@ sealed interface P2pPacket {
     data class Handshake(
         val peerId: String,
         val displayName: String,
-        val avatarBase64: String? = null
+        val avatarBase64: String? = null,
+        val requiresAuth: Boolean = false,
+        val confirmDownloadPrivate: Boolean = false,
+        val confirmDownloadRooms: Boolean = false,
+        val publicKeyBase64: String? = null
+    ) : P2pPacket
+
+    @Serializable
+    data class PeerCapabilities(
+        val confirmDownloadPrivate: Boolean = false,
+        val confirmDownloadRooms: Boolean = false
+    ) : P2pPacket
+
+    @Serializable
+    data class AuthChallenge(
+        val peerId: String,
+        val displayName: String
+    ) : P2pPacket
+
+    @Serializable
+    data class AuthSubmit(
+        val password: String
+    ) : P2pPacket
+
+    @Serializable
+    data class AuthResult(
+        val accepted: Boolean,
+        val message: String = ""
     ) : P2pPacket
 
     @Serializable
     data class ProfileUpdate(
         val peerId: String,
         val displayName: String,
-        val avatarBase64: String? = null
+        val avatarBase64: String? = null,
+        val publicKeyBase64: String? = null
     ) : P2pPacket
 
     @Serializable
@@ -167,7 +195,8 @@ sealed interface P2pPacket {
     data class CallMediaState(
         val callId: String,
         val isMuted: Boolean,
-        val isCameraOn: Boolean
+        val isCameraOn: Boolean,
+        val isScreenSharing: Boolean = false
     ) : P2pPacket
 
     @Serializable
@@ -237,7 +266,53 @@ sealed interface P2pPacket {
         val sessionId: String,
         val peerId: String
     ) : P2pPacket
+
+    @Serializable
+    data class FileOffer(
+        val header: FileTransferHeader
+    ) : P2pPacket
+
+    @Serializable
+    data class FileDownloadRequest(
+        val messageId: String,
+        val requesterPeerId: String
+    ) : P2pPacket
+
+    @Serializable
+    data class MeshPeerAnnouncement(
+        val senderPeerId: String,
+        val peers: List<MeshPeerRouteDto> = emptyList()
+    ) : P2pPacket
+
+    @Serializable
+    data class MeshEnvelope(
+        val packetId: String,
+        val originPeerId: String,
+        val originName: String,
+        val originPublicKeyBase64: String,
+        val targetPeerId: String,
+        val chatId: String,
+        val hopCount: Int = 0,
+        val ttl: Int = 6,
+        val visitedPeerIds: List<String> = emptyList(),
+        val payloadKind: String,
+        val isEncrypted: Boolean = true,
+        val ivBase64: String = "",
+        val payloadBase64: String,
+        val signatureBase64: String,
+        val timestamp: Long
+    ) : P2pPacket
 }
+
+@Serializable
+data class MeshPeerRouteDto(
+    val peerId: String,
+    val displayName: String,
+    val publicKeyBase64: String = "",
+    val hopCount: Int = 1,
+    val viaPeerId: String? = null,
+    val lastSeenAt: Long = 0L
+)
 
 @Serializable
 data class FileTransferHeader(

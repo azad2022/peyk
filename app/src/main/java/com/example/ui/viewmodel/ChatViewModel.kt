@@ -15,10 +15,14 @@ import com.example.data.local.PeerChatEntity
 import com.example.data.local.PeykDatabase
 import com.example.data.local.PollData
 import com.example.data.local.PollOption
+import com.example.media.InstalledAppItem
+import com.example.media.InstalledAppsHelper
 import com.example.media.VoicePlaybackState
 import com.example.media.VoiceRecorderState
 import com.example.p2p.ActivePeerConnection
 import com.example.p2p.P2pPacket
+import com.example.p2p.mesh.PeerLinkKind
+import com.example.p2p.mesh.PeerReachability
 import com.example.ui.theme.ChatVisualStyle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -40,6 +44,7 @@ data class ChatUiState(
     val allChats: List<PeerChatEntity> = emptyList(),
     val pinnedMessage: MessageEntity? = null,
     val connection: ActivePeerConnection = ActivePeerConnection(),
+    val reachability: PeerReachability? = null,
     val fileProgress: Map<String, Float> = emptyMap(),
     val voiceRecorderState: VoiceRecorderState = VoiceRecorderState(),
     val voicePlaybackState: VoicePlaybackState = VoicePlaybackState(),
@@ -48,7 +53,10 @@ data class ChatUiState(
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
     val isSilentMode: Boolean = false,
-    val slowModeRemainingSec: Int = 0
+    val slowModeRemainingSec: Int = 0,
+    val feedbackMessage: String? = null,
+    val installedApps: List<InstalledAppItem> = emptyList(),
+    val isLoadingInstalledApps: Boolean = false
 ) {
     val isSavedMessages: Boolean
         get() = chat?.peerId == PeykDatabase.SAVED_MESSAGES_ID
@@ -62,8 +70,22 @@ data class ChatUiState(
     val isGroup: Boolean
         get() = chat?.chatType == ChatType.GROUP
 
+    val isDirectOnline: Boolean
+        get() = !isSavedMessages && !isGroupOrChannel && (
+            reachability?.kind == PeerLinkKind.DIRECT ||
+                (connection.isSocketConnected && connection.peerId == chat?.peerId)
+            )
+
+    val isMeshRelayOnline: Boolean
+        get() = !isSavedMessages && !isGroupOrChannel && !isDirectOnline &&
+            reachability?.kind == PeerLinkKind.RELAY
+
     val isPeerOnline: Boolean
-        get() = connection.isSocketConnected && (connection.peerId == chat?.peerId || isGroupOrChannel)
+        get() = if (isGroupOrChannel) {
+            connection.isSocketConnected
+        } else {
+            isDirectOnline || isMeshRelayOnline
+        }
 
     val canCurrentUserPost: Boolean
         get() {
@@ -90,6 +112,9 @@ class ChatViewModel(
     private val isSearchActive = MutableStateFlow(false)
     private val isSilentMode = MutableStateFlow(false)
     private val slowModeRemainingSec = MutableStateFlow(0)
+    private val feedbackMessage = MutableStateFlow<String?>(null)
+    private val installedApps = MutableStateFlow<List<InstalledAppItem>>(emptyList())
+    private val isLoadingInstalledApps = MutableStateFlow(false)
 
     private var lastTypingSentMs = 0L
     private var slowModeJob: Job? = null
@@ -113,6 +138,43 @@ class ChatViewModel(
         ChatMetaBundle(chat, msgs, members, allChats, pinned)
     }
 
+    private data class UiExtrasBundle(
+        val activeSearch: Boolean,
+        val silent: Boolean,
+        val slowSec: Int,
+        val feedback: String?,
+        val reachabilityMap: Map<String, PeerReachability>,
+        val apps: List<InstalledAppItem>,
+        val appsLoading: Boolean
+    )
+
+    private val appsBundleFlow = combine(installedApps, isLoadingInstalledApps) { apps, loading ->
+        apps to loading
+    }
+
+    private val uiExtrasFlow = combine(
+        isSearchActive,
+        isSilentMode,
+        slowModeRemainingSec,
+        feedbackMessage,
+        container.transportEngine.peerReachability,
+        appsBundleFlow
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val reachMap = values[4] as Map<String, PeerReachability>
+        @Suppress("UNCHECKED_CAST")
+        val appsPair = values[5] as Pair<List<InstalledAppItem>, Boolean>
+        UiExtrasBundle(
+            activeSearch = values[0] as Boolean,
+            silent = values[1] as Boolean,
+            slowSec = values[2] as Int,
+            feedback = values[3] as String?,
+            reachabilityMap = reachMap,
+            apps = appsPair.first,
+            appsLoading = appsPair.second
+        )
+    }
+
     private val mediaAndUiFlow = combine(
         container.transportEngine.connection,
         container.transportEngine.fileProgress,
@@ -121,16 +183,15 @@ class ChatViewModel(
         replyingTo,
         editingMessage,
         searchQuery,
-        isSearchActive,
-        isSilentMode,
-        slowModeRemainingSec
+        uiExtrasFlow
     ) { values ->
         values
     }
 
     val uiState: StateFlow<ChatUiState> = combine(metaFlow, mediaAndUiFlow) { meta, ui ->
         val query = ui[6] as String
-        val activeSearch = ui[7] as Boolean
+        val extras = ui[7] as UiExtrasBundle
+        val activeSearch = extras.activeSearch
         val filtered = if (activeSearch && query.isNotBlank()) {
             meta.messages.filter {
                 it.content.contains(query, ignoreCase = true) ||
@@ -139,6 +200,7 @@ class ChatViewModel(
         } else {
             meta.messages
         }
+        val targetPeerKey = meta.chat?.peerId ?: chatId
         @Suppress("UNCHECKED_CAST")
         ChatUiState(
             chat = meta.chat,
@@ -147,6 +209,7 @@ class ChatViewModel(
             allChats = meta.allChats,
             pinnedMessage = meta.pinned,
             connection = ui[0] as ActivePeerConnection,
+            reachability = extras.reachabilityMap[targetPeerKey],
             fileProgress = ui[1] as Map<String, Float>,
             voiceRecorderState = ui[2] as VoiceRecorderState,
             voicePlaybackState = ui[3] as VoicePlaybackState,
@@ -154,8 +217,11 @@ class ChatViewModel(
             editingMessage = ui[5] as MessageEntity?,
             searchQuery = query,
             isSearchActive = activeSearch,
-            isSilentMode = ui[8] as Boolean,
-            slowModeRemainingSec = ui[9] as Int
+            isSilentMode = extras.silent,
+            slowModeRemainingSec = extras.slowSec,
+            feedbackMessage = extras.feedback,
+            installedApps = extras.apps,
+            isLoadingInstalledApps = extras.appsLoading
         )
     }.stateIn(
         scope = viewModelScope,
@@ -167,9 +233,13 @@ class ChatViewModel(
         container.transportEngine.activeOpenChatId = chatId
         viewModelScope.launch {
             container.chatRepository.markChatRead(chatId)
-            val conn = container.transportEngine.connection.value
-            if (conn.isSocketConnected && conn.peerId == chatId) {
-                container.transportEngine.sendPacket(P2pPacket.ChatRead)
+            val settings = container.prefsRepository.settingsFlow.first()
+            if (settings.sendReadReceipts && chatId != PeykDatabase.SAVED_MESSAGES_ID) {
+                val chatEntity = container.chatRepository.getChat(chatId)
+                val isRoom = chatEntity?.chatType == ChatType.GROUP || chatEntity?.chatType == ChatType.CHANNEL
+                if (!isRoom) {
+                    container.transportEngine.sendChatReadReceipt(chatId)
+                }
             }
         }
         viewModelScope.launch {
@@ -191,11 +261,29 @@ class ChatViewModel(
 
     fun onComposeTextChanged(text: String) {
         val now = System.currentTimeMillis()
-        if (text.isNotEmpty() && now - lastTypingSentMs > 1500L && canSendOverSocket()) {
+        if (text.isNotEmpty() && now - lastTypingSentMs > 1500L && canSendDirectSocket()) {
             lastTypingSentMs = now
-            container.transportEngine.sendPacket(P2pPacket.TypingState(isTyping = true, chatId = chatId))
-        } else if (text.isEmpty() && canSendOverSocket()) {
-            container.transportEngine.sendPacket(P2pPacket.TypingState(isTyping = false, chatId = chatId))
+            viewModelScope.launch {
+                if (container.prefsRepository.settingsFlow.first().shareTypingIndicator) {
+                    val pkt = P2pPacket.TypingState(isTyping = true, chatId = chatId)
+                    if (uiState.value.isGroupOrChannel) {
+                        container.transportEngine.sendPacket(pkt)
+                    } else {
+                        container.transportEngine.sendPacketToPeer(chatId, pkt)
+                    }
+                }
+            }
+        } else if (text.isEmpty() && canSendDirectSocket()) {
+            viewModelScope.launch {
+                if (container.prefsRepository.settingsFlow.first().shareTypingIndicator) {
+                    val pkt = P2pPacket.TypingState(isTyping = false, chatId = chatId)
+                    if (uiState.value.isGroupOrChannel) {
+                        container.transportEngine.sendPacket(pkt)
+                    } else {
+                        container.transportEngine.sendPacketToPeer(chatId, pkt)
+                    }
+                }
+            }
         }
     }
 
@@ -220,8 +308,12 @@ class ChatViewModel(
         if (editing != null) {
             viewModelScope.launch {
                 container.chatRepository.editMessage(editing.id, trimmed)
-                if (canSendOverSocket()) {
-                    container.transportEngine.sendPacket(P2pPacket.EditMessage(editing.id, trimmed))
+                if (chatId != PeykDatabase.SAVED_MESSAGES_ID) {
+                    container.transportEngine.sendMeshChatMutation(
+                        chatId = chatId,
+                        isRoom = uiState.value.isGroupOrChannel,
+                        packet = P2pPacket.EditMessage(editing.id, trimmed)
+                    )
                 }
                 editingMessage.value = null
             }
@@ -234,7 +326,14 @@ class ChatViewModel(
             val reply = replyingTo.value
             val msgId = UUID.randomUUID().toString()
             val now = System.currentTimeMillis()
-            val active = canSendOverSocket()
+            val isSaved = chatId == PeykDatabase.SAVED_MESSAGES_ID
+            val isRoom = uiState.value.isGroupOrChannel
+            val initialStatus = when {
+                isSaved -> MessageStatus.READ
+                isRoom -> MessageStatus.SENT
+                uiState.value.isPeerOnline -> MessageStatus.SENT
+                else -> MessageStatus.SENDING
+            }
             val signature = if (chat?.chatType == ChatType.CHANNEL && chat.signMessages) settings.displayName else null
             val silent = isSilentMode.value
 
@@ -250,21 +349,16 @@ class ChatViewModel(
                 replyToMessageId = reply?.id,
                 replyToSenderName = reply?.senderName,
                 replyToSnippet = reply?.let { snippetFor(it) },
-                status = when {
-                    chatId == PeykDatabase.SAVED_MESSAGES_ID -> MessageStatus.READ
-                    uiState.value.isGroupOrChannel -> MessageStatus.SENT
-                    active -> MessageStatus.SENT
-                    else -> MessageStatus.FAILED
-                },
+                status = initialStatus,
                 timestamp = now
             )
             container.chatRepository.saveMessage(msg, incrementUnread = false)
             replyingTo.value = null
             triggerSlowModeIfNeeded(chat)
 
-            if (active) {
-                if (uiState.value.isGroupOrChannel) {
-                    container.transportEngine.sendPacket(
+            if (!isSaved) {
+                if (isRoom) {
+                    container.transportEngine.sendRoomMessagePacket(
                         P2pPacket.GroupMessage(
                             chatId = chatId,
                             messageId = msgId,
@@ -281,19 +375,23 @@ class ChatViewModel(
                         )
                     )
                 } else {
-                    container.transportEngine.sendPacket(
-                        P2pPacket.TextMessage(
-                            messageId = msgId,
-                            senderName = settings.displayName,
-                            content = trimmed,
-                            replyToMessageId = msg.replyToMessageId,
-                            replyToSenderName = msg.replyToSenderName,
-                            replyToSnippet = msg.replyToSnippet,
-                            timestamp = now
-                        )
+                    val sentLive = container.transportEngine.sendDirectTextMessage(
+                        targetPeerId = chatId,
+                        message = msg,
+                        senderDisplayName = settings.displayName
                     )
+                    if (sentLive && initialStatus == MessageStatus.SENDING) {
+                        container.chatRepository.updateMessageStatus(msgId, MessageStatus.SENT)
+                    }
                 }
-                container.transportEngine.sendPacket(P2pPacket.TypingState(isTyping = false, chatId = chatId))
+                if (canSendDirectSocket()) {
+                    val typingPkt = P2pPacket.TypingState(isTyping = false, chatId = chatId)
+                    if (isRoom) {
+                        container.transportEngine.sendPacket(typingPkt)
+                    } else {
+                        container.transportEngine.sendPacketToPeer(chatId, typingPkt)
+                    }
+                }
             }
         }
     }
@@ -334,8 +432,8 @@ class ChatViewModel(
             container.chatRepository.saveMessage(msg, incrementUnread = false)
             triggerSlowModeIfNeeded(chat)
 
-            if (canSendOverSocket()) {
-                container.transportEngine.sendPacket(
+            if (chatId != PeykDatabase.SAVED_MESSAGES_ID) {
+                container.transportEngine.sendRoomMessagePacket(
                     P2pPacket.GroupMessage(
                         chatId = chatId,
                         messageId = msgId,
@@ -377,7 +475,14 @@ class ChatViewModel(
             val fromLabel = uiState.value.chat?.displayName ?: message.senderName
             val newId = UUID.randomUUID().toString()
             val now = System.currentTimeMillis()
+            val isTargetSaved = targetChat.peerId == PeykDatabase.SAVED_MESSAGES_ID
             val isTargetRoom = targetChat.chatType == ChatType.GROUP || targetChat.chatType == ChatType.CHANNEL
+            val directFileReady = if (isTargetRoom) {
+                container.transportEngine.connection.value.isSocketConnected
+            } else {
+                container.transportEngine.isPeerDirectlyConnected(targetChat.peerId)
+            }
+            val reachKind = container.transportEngine.peerReachability.value[targetChat.peerId]?.kind
 
             val formattedContent = if (!isTargetRoom && message.type == MessageType.POLL) {
                 val poll = decodePoll(message.pollJson)
@@ -385,6 +490,14 @@ class ChatViewModel(
                     "📊 ${poll.question}\n" + poll.options.joinToString("\n") { "• ${it.text} (${it.votes})" }
                 } else message.content
             } else message.content
+
+            val initialStatus = when {
+                isTargetSaved -> MessageStatus.READ
+                message.filePath != null -> if (directFileReady) MessageStatus.SENDING else MessageStatus.FAILED
+                isTargetRoom -> MessageStatus.SENT
+                reachKind == PeerLinkKind.DIRECT || reachKind == PeerLinkKind.RELAY -> MessageStatus.SENT
+                else -> MessageStatus.SENDING
+            }
 
             val forwarded = message.copy(
                 id = newId,
@@ -401,19 +514,24 @@ class ChatViewModel(
                 myReaction = null,
                 isPinned = false,
                 isEdited = false,
-                status = MessageStatus.SENT,
+                status = initialStatus,
                 timestamp = now
             )
             container.chatRepository.saveMessage(forwarded, incrementUnread = false)
 
-            if (container.transportEngine.connection.value.isSocketConnected) {
+            if (!isTargetSaved) {
                 if (forwarded.filePath != null) {
-                    container.transportEngine.sendFileToActivePeer(
-                        message = forwarded,
-                        targetRoomChatId = if (isTargetRoom) targetChat.peerId else ""
-                    )
+                    if (directFileReady) {
+                        container.transportEngine.sendFileToActivePeer(
+                            message = forwarded,
+                            targetRoomChatId = if (isTargetRoom) targetChat.peerId else "",
+                            targetDirectPeerId = if (isTargetRoom) "" else targetChat.peerId
+                        )
+                    } else {
+                        feedbackMessage.value = "ارسال فایل و رسانه نیاز به اتصال مستقیم دارد؛ پیام‌های متنی در شبکه مش به‌صورت خودکار صف می‌شوند."
+                    }
                 } else if (isTargetRoom) {
-                    container.transportEngine.sendPacket(
+                    container.transportEngine.sendRoomMessagePacket(
                         P2pPacket.GroupMessage(
                             chatId = targetChat.peerId,
                             messageId = newId,
@@ -426,25 +544,35 @@ class ChatViewModel(
                             timestamp = now
                         )
                     )
-                } else if (targetChat.peerId == container.transportEngine.connection.value.peerId) {
-                    container.transportEngine.sendPacketToPeer(
-                        targetChat.peerId,
-                        P2pPacket.TextMessage(
-                            messageId = newId,
-                            senderName = settings.displayName,
-                            content = forwarded.content,
-                            forwardedFromName = fromLabel,
-                            timestamp = now
-                        )
+                } else {
+                    val sentLive = container.transportEngine.sendDirectTextMessage(
+                        targetPeerId = targetChat.peerId,
+                        message = forwarded,
+                        senderDisplayName = settings.displayName
                     )
+                    if (sentLive && initialStatus == MessageStatus.SENDING) {
+                        container.chatRepository.updateMessageStatus(newId, MessageStatus.SENT)
+                    }
                 }
             }
         }
     }
 
+    fun showFeedback(message: String) {
+        feedbackMessage.value = message
+    }
+
+    fun clearFeedback() {
+        feedbackMessage.value = null
+    }
+
     fun sendMediaOrFile(uri: Uri, forcedType: MessageType? = null) {
         viewModelScope.launch {
-            val copied = container.chatRepository.copyUriToMediaStorage(uri) ?: return@launch
+            val copied = container.chatRepository.copyUriToMediaStorage(uri)
+            if (copied == null) {
+                feedbackMessage.value = "امکان خواندن فایل یا رسانه انتخاب‌شده وجود نداشت؛ لطفاً از مسیر دیگری امتحان کنید."
+                return@launch
+            }
             val ext = copied.fileName.substringAfterLast('.', "").lowercase()
             val detectedType = forcedType ?: when {
                 copied.mimeType.startsWith("image/") -> MessageType.IMAGE
@@ -463,13 +591,56 @@ class ChatViewModel(
         }
     }
 
-    fun sendCapturedPhoto(file: File) {
-        if (!file.exists() || file.length() == 0L) return
+    fun loadInstalledApps(forceRefresh: Boolean = false) {
+        if (isLoadingInstalledApps.value) return
+        if (!forceRefresh && installedApps.value.isNotEmpty()) return
         viewModelScope.launch {
+            isLoadingInstalledApps.value = true
+            val loaded = runCatching { container.chatRepository.loadInstalledApps() }
+                .getOrDefault(emptyList())
+            installedApps.value = loaded
+            isLoadingInstalledApps.value = false
+        }
+    }
+
+    fun sendInstalledApp(app: InstalledAppItem) {
+        viewModelScope.launch {
+            val safeName = InstalledAppsHelper.buildSafeApkFileName(
+                appName = app.appName,
+                versionName = app.versionName,
+                packageName = app.packageName
+            )
+            val copied = container.chatRepository.copyLocalApkToMediaStorage(
+                sourceApkPath = app.apkPath,
+                desiredFileName = safeName
+            )
+            if (copied == null) {
+                feedbackMessage.value = "امکان خواندن فایل نصب برنامه «${app.appName}» وجود نداشت؛ می‌توانید فایل .apk را از حافظه انتخاب کنید."
+                return@launch
+            }
             dispatchFileMessage(
-                filePath = file.absolutePath,
-                fileName = file.name,
-                fileSizeBytes = file.length(),
+                filePath = copied.filePath,
+                fileName = copied.fileName,
+                fileSizeBytes = copied.fileSizeBytes,
+                mimeType = "application/vnd.android.package-archive",
+                type = MessageType.FILE,
+                durationSec = 0,
+                waveformCsv = ""
+            )
+        }
+    }
+
+    fun sendCapturedPhoto(file: File) {
+        viewModelScope.launch {
+            val saved = container.chatRepository.persistCapturedCameraFile(file, isVideo = false)
+            if (saved == null) {
+                feedbackMessage.value = "ذخیره عکس دوربین انجام نشد؛ لطفاً دوباره امتحان کنید."
+                return@launch
+            }
+            dispatchFileMessage(
+                filePath = saved.absolutePath,
+                fileName = saved.name,
+                fileSizeBytes = saved.length(),
                 mimeType = "image/jpeg",
                 type = MessageType.IMAGE,
                 durationSec = 0,
@@ -479,13 +650,17 @@ class ChatViewModel(
     }
 
     fun sendCapturedVideo(file: File) {
-        if (!file.exists() || file.length() == 0L) return
         viewModelScope.launch {
-            val duration = container.chatRepository.extractMediaDurationSec(file.absolutePath)
+            val saved = container.chatRepository.persistCapturedCameraFile(file, isVideo = true)
+            if (saved == null) {
+                feedbackMessage.value = "ذخیره ویدیوی ضبط‌شده انجام نشد؛ لطفاً دوباره امتحان کنید."
+                return@launch
+            }
+            val duration = container.chatRepository.extractMediaDurationSec(saved.absolutePath)
             dispatchFileMessage(
-                filePath = file.absolutePath,
-                fileName = file.name,
-                fileSizeBytes = file.length(),
+                filePath = saved.absolutePath,
+                fileName = saved.name,
+                fileSizeBytes = saved.length(),
                 mimeType = "video/mp4",
                 type = MessageType.VIDEO,
                 durationSec = duration,
@@ -499,20 +674,34 @@ class ChatViewModel(
 
     fun startVoiceRecording(): Boolean {
         val started = container.voiceRecorderPlayer.startRecording(container.chatRepository.getMediaDir())
-        if (started && canSendOverSocket()) {
-            container.transportEngine.sendPacket(
-                P2pPacket.TypingState(isTyping = false, isRecordingVoice = true, chatId = chatId)
-            )
+        if (started && canSendDirectSocket()) {
+            viewModelScope.launch {
+                if (container.prefsRepository.settingsFlow.first().shareTypingIndicator) {
+                    val pkt = P2pPacket.TypingState(isTyping = false, isRecordingVoice = true, chatId = chatId)
+                    if (uiState.value.isGroupOrChannel) {
+                        container.transportEngine.sendPacket(pkt)
+                    } else {
+                        container.transportEngine.sendPacketToPeer(chatId, pkt)
+                    }
+                }
+            }
         }
         return started
     }
 
     fun stopAndSendVoiceRecording(): Boolean {
         val recorded = container.voiceRecorderPlayer.stopAndSaveRecording()
-        if (canSendOverSocket()) {
-            container.transportEngine.sendPacket(
-                P2pPacket.TypingState(isTyping = false, isRecordingVoice = false, chatId = chatId)
-            )
+        if (canSendDirectSocket()) {
+            viewModelScope.launch {
+                if (container.prefsRepository.settingsFlow.first().shareTypingIndicator) {
+                    val pkt = P2pPacket.TypingState(isTyping = false, isRecordingVoice = false, chatId = chatId)
+                    if (uiState.value.isGroupOrChannel) {
+                        container.transportEngine.sendPacket(pkt)
+                    } else {
+                        container.transportEngine.sendPacketToPeer(chatId, pkt)
+                    }
+                }
+            }
         }
         if (recorded == null) return false
         viewModelScope.launch {
@@ -531,10 +720,17 @@ class ChatViewModel(
 
     fun cancelVoiceRecording() {
         container.voiceRecorderPlayer.cancelRecording()
-        if (canSendOverSocket()) {
-            container.transportEngine.sendPacket(
-                P2pPacket.TypingState(isTyping = false, isRecordingVoice = false, chatId = chatId)
-            )
+        if (canSendDirectSocket()) {
+            viewModelScope.launch {
+                if (container.prefsRepository.settingsFlow.first().shareTypingIndicator) {
+                    val pkt = P2pPacket.TypingState(isTyping = false, isRecordingVoice = false, chatId = chatId)
+                    if (uiState.value.isGroupOrChannel) {
+                        container.transportEngine.sendPacket(pkt)
+                    } else {
+                        container.transportEngine.sendPacketToPeer(chatId, pkt)
+                    }
+                }
+            }
         }
     }
 
@@ -561,7 +757,9 @@ class ChatViewModel(
         val chat = uiState.value.chat
         val settings = container.prefsRepository.settingsFlow.first()
         val reply = replyingTo.value
-        val active = canSendOverSocket()
+        val isSaved = chatId == PeykDatabase.SAVED_MESSAGES_ID
+        val isRoom = uiState.value.isGroupOrChannel
+        val directActive = canSendDirectSocket()
         val signature = if (chat?.chatType == ChatType.CHANNEL && chat.signMessages) settings.displayName else null
         val msg = MessageEntity(
             id = UUID.randomUUID().toString(),
@@ -582,9 +780,8 @@ class ChatViewModel(
             replyToSenderName = reply?.senderName,
             replyToSnippet = reply?.let { snippetFor(it) },
             status = when {
-                chatId == PeykDatabase.SAVED_MESSAGES_ID -> MessageStatus.READ
-                active -> MessageStatus.SENDING
-                uiState.value.isGroupOrChannel -> MessageStatus.SENT
+                isSaved -> MessageStatus.READ
+                directActive -> MessageStatus.SENDING
                 else -> MessageStatus.FAILED
             },
             timestamp = System.currentTimeMillis()
@@ -593,11 +790,14 @@ class ChatViewModel(
         replyingTo.value = null
         triggerSlowModeIfNeeded(chat)
 
-        if (active) {
+        if (directActive) {
             container.transportEngine.sendFileToActivePeer(
                 message = msg,
-                targetRoomChatId = if (uiState.value.isGroupOrChannel) chatId else ""
+                targetRoomChatId = if (isRoom) chatId else "",
+                targetDirectPeerId = if (isRoom) "" else chatId
             )
+        } else if (!isSaved) {
+            feedbackMessage.value = "ارسال فایل، تصویر و پیام صوتی فقط هنگام اتصال مستقیم دستگاه‌ها انجام می‌شود."
         }
     }
 
@@ -618,14 +818,27 @@ class ChatViewModel(
         viewModelScope.launch {
             val prevMy = message.myReaction
             container.chatRepository.toggleReaction(message.id, emoji)
-            if (canSendOverSocket()) {
+            if (chatId != PeykDatabase.SAVED_MESSAGES_ID) {
+                val isRoom = uiState.value.isGroupOrChannel
                 if (prevMy == emoji) {
-                    container.transportEngine.sendPacket(P2pPacket.ReactionUpdate(message.id, emoji, added = false))
+                    container.transportEngine.sendMeshChatMutation(
+                        chatId = chatId,
+                        isRoom = isRoom,
+                        packet = P2pPacket.ReactionUpdate(message.id, emoji, added = false)
+                    )
                 } else {
                     if (prevMy != null) {
-                        container.transportEngine.sendPacket(P2pPacket.ReactionUpdate(message.id, prevMy, added = false))
+                        container.transportEngine.sendMeshChatMutation(
+                            chatId = chatId,
+                            isRoom = isRoom,
+                            packet = P2pPacket.ReactionUpdate(message.id, prevMy, added = false)
+                        )
                     }
-                    container.transportEngine.sendPacket(P2pPacket.ReactionUpdate(message.id, emoji, added = true))
+                    container.transportEngine.sendMeshChatMutation(
+                        chatId = chatId,
+                        isRoom = isRoom,
+                        packet = P2pPacket.ReactionUpdate(message.id, emoji, added = true)
+                    )
                 }
             }
         }
@@ -635,8 +848,12 @@ class ChatViewModel(
         viewModelScope.launch {
             val willPin = !message.isPinned
             container.chatRepository.togglePinMessage(chatId, message)
-            if (canSendOverSocket()) {
-                container.transportEngine.sendPacket(P2pPacket.PinMessage(message.id, willPin))
+            if (chatId != PeykDatabase.SAVED_MESSAGES_ID) {
+                container.transportEngine.sendMeshChatMutation(
+                    chatId = chatId,
+                    isRoom = uiState.value.isGroupOrChannel,
+                    packet = P2pPacket.PinMessage(message.id, willPin)
+                )
             }
         }
     }
@@ -644,8 +861,12 @@ class ChatViewModel(
     fun deleteMessage(message: MessageEntity) {
         viewModelScope.launch {
             container.chatRepository.deleteMessage(message.id)
-            if (canSendOverSocket()) {
-                container.transportEngine.sendPacket(P2pPacket.DeleteMessage(message.id))
+            if (chatId != PeykDatabase.SAVED_MESSAGES_ID) {
+                container.transportEngine.sendMeshChatMutation(
+                    chatId = chatId,
+                    isRoom = uiState.value.isGroupOrChannel,
+                    packet = P2pPacket.DeleteMessage(message.id)
+                )
             }
         }
     }
@@ -678,6 +899,22 @@ class ChatViewModel(
         return container.chatRepository.openFileWithSystem(path, message.mimeType)
     }
 
+    fun approveAndDownloadFile(message: MessageEntity) {
+        viewModelScope.launch {
+            val started = container.transportEngine.approveAndRequestFileDownload(message)
+            if (!started) {
+                feedbackMessage.value = "برای دانلود این فایل، ارتباط Wi-Fi Direct با فرستنده باید برقرار باشد."
+            }
+        }
+    }
+
+    fun declinePendingFile(message: MessageEntity) {
+        viewModelScope.launch {
+            container.chatRepository.deleteMessage(message.id)
+            feedbackMessage.value = "دریافت فایل لغو و از چت حذف شد."
+        }
+    }
+
     fun installGamePackageFromMessage(message: MessageEntity, onResult: (Result<String>) -> Unit) {
         val path = message.filePath
         if (path.isNullOrBlank()) {
@@ -704,8 +941,9 @@ class ChatViewModel(
         val callId = UUID.randomUUID().toString()
         viewModelScope.launch {
             val settings = container.prefsRepository.settingsFlow.first()
-            if (canSendOverSocket()) {
-                container.transportEngine.sendPacket(
+            if (canSendDirectSocket()) {
+                container.transportEngine.sendPacketToPeer(
+                    chatId,
                     P2pPacket.CallInvite(
                         callId = callId,
                         callerName = settings.displayName,
@@ -723,8 +961,16 @@ class ChatViewModel(
     }
 
     private fun canSendOverSocket(): Boolean {
-        val conn = container.transportEngine.connection.value
-        return conn.isSocketConnected && (conn.peerId == chatId || uiState.value.isGroupOrChannel)
+        return canSendDirectSocket() || uiState.value.isMeshRelayOnline
+    }
+
+    private fun canSendDirectSocket(): Boolean {
+        if (chatId == PeykDatabase.SAVED_MESSAGES_ID) return false
+        return if (uiState.value.isGroupOrChannel) {
+            container.transportEngine.connection.value.isSocketConnected
+        } else {
+            container.transportEngine.isPeerDirectlyConnected(chatId)
+        }
     }
 
     private fun snippetFor(msg: MessageEntity): String = when (msg.type) {

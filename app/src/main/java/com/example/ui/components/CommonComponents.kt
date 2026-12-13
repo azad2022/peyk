@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.MusicNote
@@ -346,6 +348,8 @@ fun AttachmentBottomSheet(
     onDismiss: () -> Unit,
     onPickGallery: () -> Unit,
     onPickFile: () -> Unit,
+    onPickZip: () -> Unit = onPickFile,
+    onPickApk: () -> Unit = onPickFile,
     onOpenCamera: () -> Unit,
     onCaptureVideo: () -> Unit,
     onPickAudio: () -> Unit,
@@ -373,8 +377,9 @@ fun AttachmentBottomSheet(
             Spacer(modifier = Modifier.height(6.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
+                maxItemsInEachRow = 4,
                 horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 AttachOptionItem(
                     label = "گالری",
@@ -382,13 +387,6 @@ fun AttachmentBottomSheet(
                     tint = Color(0xFF3498DB),
                     testTag = "attach_gallery_button",
                     onClick = { onDismiss(); onPickGallery() }
-                )
-                AttachOptionItem(
-                    label = "فایل / ZIP / APK",
-                    icon = Icons.Filled.InsertDriveFile,
-                    tint = Color(0xFF9B59B6),
-                    testTag = "attach_file_button",
-                    onClick = { onDismiss(); onPickFile() }
                 )
                 AttachOptionItem(
                     label = "دوربین",
@@ -410,6 +408,27 @@ fun AttachmentBottomSheet(
                     tint = Color(0xFFE67E22),
                     testTag = "attach_audio_button",
                     onClick = { onDismiss(); onPickAudio() }
+                )
+                AttachOptionItem(
+                    label = "سند / فایل",
+                    icon = Icons.Filled.InsertDriveFile,
+                    tint = Color(0xFF9B59B6),
+                    testTag = "attach_file_button",
+                    onClick = { onDismiss(); onPickFile() }
+                )
+                AttachOptionItem(
+                    label = "فایل ZIP",
+                    icon = Icons.Filled.FolderZip,
+                    tint = Color(0xFFF39C12),
+                    testTag = "attach_zip_button",
+                    onClick = { onDismiss(); onPickZip() }
+                )
+                AttachOptionItem(
+                    label = "برنامه (APK)",
+                    icon = Icons.Filled.Android,
+                    tint = Color(0xFF2ECC71),
+                    testTag = "attach_apk_button",
+                    onClick = { onDismiss(); onPickApk() }
                 )
                 if (showPollOption) {
                     AttachOptionItem(
@@ -644,14 +663,15 @@ private fun AttachOptionItem(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .width(82.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(8.dp)
+            .padding(vertical = 8.dp, horizontal = 4.dp)
             .testTag(testTag)
     ) {
         Box(
             modifier = Modifier
-                .size(56.dp)
+                .size(54.dp)
                 .clip(CircleShape)
                 .background(tint),
             contentAlignment = Alignment.Center
@@ -660,14 +680,17 @@ private fun AttachOptionItem(
                 imageVector = icon,
                 contentDescription = label,
                 tint = Color.White,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(25.dp)
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
