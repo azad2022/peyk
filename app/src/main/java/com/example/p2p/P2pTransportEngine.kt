@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -54,7 +55,10 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
@@ -133,6 +137,7 @@ private class ClientSession(
     @Volatile var confirmDownloadRooms: Boolean = false
 ) {
     val writeLock = Any()
+    val outboundQueue = Channel<P2pPacket>(Channel.UNLIMITED)
 }
 
 class P2pTransportEngine(
@@ -190,6 +195,9 @@ class P2pTransportEngine(
     private var typingClearJob: Job? = null
 
     @Volatile
+    private var activeConnectingHostIp: String? = null
+
+    @Volatile
     private var manualDisconnectUntilMs: Long = 0L
 
     val localDeviceId: String by lazy {
@@ -229,6 +237,9 @@ class P2pTransportEngine(
         wifiDirectManager.onConnectionLost = {
             resetWifiDirectSessions()
         }
+        wifiDirectManager.onDiscoveryActivityChanged = { busy ->
+            lanDiscovery.setP2pBusy(busy)
+        }
         startControlServer()
         startFileServer()
         lanDiscovery.start()
@@ -236,6 +247,7 @@ class P2pTransportEngine(
 
     private fun handleWifiDirectConnected(info: WifiP2pInfo) {
         manualDisconnectUntilMs = 0L
+        lanDiscovery.setP2pBusy(false)
         if (info.isGroupOwner) {
             if (controlServerSocket == null || controlServerSocket?.isClosed == true) {
                 startControlServer()
@@ -247,7 +259,8 @@ class P2pTransportEngine(
             val goIp = info.groupOwnerAddress?.hostAddress
             if (!goIp.isNullOrBlank()) {
                 val alreadyConnectedToHost = sessions.values.any { it.remoteIp == goIp && !it.socket.isClosed }
-                if (!alreadyConnectedToHost) {
+                val alreadyConnectingToHost = clientConnectorJob?.isActive == true && activeConnectingHostIp == goIp
+                if (!alreadyConnectedToHost && !alreadyConnectingToHost) {
                     connectControlClient(goIp, TransportLinkType.WIFI_DIRECT)
                 }
             }
@@ -297,58 +310,116 @@ class P2pTransportEngine(
         if (controlServerSocket != null && controlServerSocket?.isClosed == false) return
         controlServerJob?.cancel()
         controlServerJob = scope.launch {
-            runCatching {
-                controlServerSocket?.close()
-                val server = ServerSocket().apply {
-                    reuseAddress = true
-                    bind(InetSocketAddress(PORT_CONTROL))
-                }
-                controlServerSocket = server
-                while (isActive && !server.isClosed) {
-                    val client = server.accept()
-                    val remoteIp = client.inetAddress.hostAddress
-                    val linkType = if (remoteIp?.startsWith("192.168.49.") == true) {
-                        TransportLinkType.WIFI_DIRECT
-                    } else {
-                        TransportLinkType.LAN_BRIDGE
+            var bindAttempt = 0
+            while (isActive && bindAttempt < 6) {
+                bindAttempt++
+                val boundResult = runCatching {
+                    controlServerSocket?.close()
+                    val server = ServerSocket().apply {
+                        reuseAddress = true
+                        bind(InetSocketAddress(PORT_CONTROL))
                     }
-                    launch {
-                        handleControlSocket(
-                            socket = client,
-                            remoteIp = remoteIp,
-                            transportType = linkType,
-                            isOutgoing = false
-                        )
+                    controlServerSocket = server
+                    bindAttempt = 0
+                    while (isActive && !server.isClosed) {
+                        val client = server.accept()
+                        val remoteIp = client.inetAddress.hostAddress
+                        val linkType = if (remoteIp?.startsWith("192.168.49.") == true) {
+                            TransportLinkType.WIFI_DIRECT
+                        } else {
+                            TransportLinkType.LAN_BRIDGE
+                        }
+                        launch {
+                            handleControlSocket(
+                                socket = client,
+                                remoteIp = remoteIp,
+                                transportType = linkType,
+                                isOutgoing = false
+                            )
+                        }
                     }
                 }
+                if (boundResult.isSuccess || !isActive) break
+                delay(800L)
+            }
+        }
+    }
+
+    private fun findLocalWifiP2pAddress(): InetAddress? {
+        return runCatching {
+            val ifaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
+            while (ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                val ifName = iface.name.lowercase()
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is Inet4Address &&
+                        (ifName.startsWith("p2p") || addr.hostAddress?.startsWith("192.168.49.") == true)
+                    ) {
+                        return@runCatching addr
+                    }
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun connectSocketWithP2pFallback(hostIp: String, port: Int, timeoutMs: Int): Socket {
+        val primary = Socket()
+        return try {
+            primary.connect(InetSocketAddress(hostIp, port), timeoutMs)
+            primary
+        } catch (primaryErr: Exception) {
+            runCatching { primary.close() }
+            val localP2pAddr = if (hostIp.startsWith("192.168.49.")) findLocalWifiP2pAddress() else null
+            if (localP2pAddr != null) {
+                val fallback = Socket()
+                try {
+                    fallback.bind(InetSocketAddress(localP2pAddr, 0))
+                    fallback.connect(InetSocketAddress(hostIp, port), timeoutMs)
+                    fallback
+                } catch (fallbackErr: Exception) {
+                    runCatching { fallback.close() }
+                    throw fallbackErr
+                }
+            } else {
+                throw primaryErr
             }
         }
     }
 
     private fun connectControlClient(hostIp: String, transportType: TransportLinkType = TransportLinkType.WIFI_DIRECT) {
         clientConnectorJob?.cancel()
+        activeConnectingHostIp = hostIp
         clientConnectorJob = scope.launch {
-            var attempts = 0
-            while (isActive && attempts < 15 && System.currentTimeMillis() >= manualDisconnectUntilMs) {
-                attempts++
-                var attemptSocket: Socket? = null
-                val connected = runCatching {
-                    val socket = Socket()
-                    attemptSocket = socket
-                    socket.connect(InetSocketAddress(hostIp, PORT_CONTROL), 3500)
-                    handleControlSocket(
-                        socket = socket,
-                        remoteIp = hostIp,
-                        transportType = transportType,
-                        isOutgoing = true
-                    )
-                    true
-                }.getOrElse {
-                    attemptSocket?.let { s -> runCatching { s.close() } }
-                    false
+            try {
+                var attempts = 0
+                while (isActive && attempts < 18 && System.currentTimeMillis() >= manualDisconnectUntilMs) {
+                    attempts++
+                    var attemptSocket: Socket? = null
+                    val connected = runCatching {
+                        val socket = connectSocketWithP2pFallback(hostIp, PORT_CONTROL, 3500)
+                        attemptSocket = socket
+                        handleControlSocket(
+                            socket = socket,
+                            remoteIp = hostIp,
+                            transportType = transportType,
+                            isOutgoing = true
+                        )
+                        true
+                    }.getOrElse {
+                        attemptSocket?.let { s -> runCatching { s.close() } }
+                        false
+                    }
+                    if (connected) break
+                    delay(1000)
                 }
-                if (connected) break
-                delay(1000)
+            } finally {
+                if (activeConnectingHostIp == hostIp) {
+                    activeConnectingHostIp = null
+                }
             }
         }
     }
@@ -359,48 +430,72 @@ class P2pTransportEngine(
         transportType: TransportLinkType,
         isOutgoing: Boolean
     ) {
-        socket.keepAlive = true
-        socket.soTimeout = 22_000
         val sessionId = UUID.randomUUID().toString()
-        val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
-        val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
-        val settings = prefsRepository.settingsFlow.first()
-        val requiresLocalAuth = settings.requireConnectionPassword && settings.connectionPassword.isNotBlank()
-        val session = ClientSession(
-            sessionId = sessionId,
-            socket = socket,
-            remoteIp = remoteIp,
-            output = output,
-            transportType = transportType,
-            isOutgoing = isOutgoing,
-            isAuthenticated = !requiresLocalAuth
-        )
-        sessions[sessionId] = session
-        refreshConnectionState()
-
-        val avatarB64 = chatRepository.encodeAvatarThumbnailBase64(settings.avatarPath)
-        val localPubKey = meshIdentityStore.getOrCreateKeyPair().publicKeyBase64
-        sendPacketToSession(
-            session,
-            P2pPacket.Handshake(
-                peerId = localDeviceId,
-                displayName = settings.displayName,
-                avatarBase64 = avatarB64,
-                requiresAuth = requiresLocalAuth,
-                confirmDownloadPrivate = settings.confirmDownloadPrivate,
-                confirmDownloadRooms = settings.confirmDownloadRooms,
-                publicKeyBase64 = localPubKey
-            )
-        )
-
-        val hbJob = scope.launch {
-            while (isActive && !socket.isClosed) {
-                delay(6000)
-                sendPacketToSession(session, P2pPacket.Heartbeat)
-            }
-        }
-
+        var hbJob: Job? = null
+        var writerJob: Job? = null
+        var sessionRef: ClientSession? = null
         try {
+            socket.keepAlive = true
+            socket.soTimeout = 22_000
+            val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+            val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+            val settings = runCatching { prefsRepository.settingsFlow.first() }
+                .getOrDefault(com.example.data.prefs.UserSettings())
+            val requiresLocalAuth = settings.requireConnectionPassword && settings.connectionPassword.isNotBlank()
+            val session = ClientSession(
+                sessionId = sessionId,
+                socket = socket,
+                remoteIp = remoteIp,
+                output = output,
+                transportType = transportType,
+                isOutgoing = isOutgoing,
+                isAuthenticated = !requiresLocalAuth
+            )
+            sessionRef = session
+            sessions[sessionId] = session
+            refreshConnectionState()
+
+            writerJob = scope.launch {
+                try {
+                    for (packet in session.outboundQueue) {
+                        if (socket.isClosed) break
+                        val payload = P2pJson.encodePacket(packet)
+                        synchronized(session.writeLock) {
+                            writeLengthPrefixedString(session.output, payload)
+                            session.output.flush()
+                        }
+                    }
+                } catch (_: Exception) {
+                    runCatching { socket.close() }
+                }
+            }
+
+            val avatarB64 = runCatching {
+                chatRepository.encodeAvatarThumbnailBase64(settings.avatarPath)
+            }.getOrNull()
+            val localPubKey = runCatching {
+                meshIdentityStore.getOrCreateKeyPair().publicKeyBase64
+            }.getOrNull()
+            sendPacketToSession(
+                session,
+                P2pPacket.Handshake(
+                    peerId = localDeviceId,
+                    displayName = settings.displayName,
+                    avatarBase64 = avatarB64,
+                    requiresAuth = requiresLocalAuth,
+                    confirmDownloadPrivate = settings.confirmDownloadPrivate,
+                    confirmDownloadRooms = settings.confirmDownloadRooms,
+                    publicKeyBase64 = localPubKey
+                )
+            )
+
+            hbJob = scope.launch {
+                while (isActive && !socket.isClosed) {
+                    delay(6000)
+                    sendPacketToSession(session, P2pPacket.Heartbeat)
+                }
+            }
+
             while (scope.isActive && !socket.isClosed) {
                 val json = readLengthPrefixedString(input) ?: break
                 val packet = P2pJson.decodePacket(json) ?: continue
@@ -409,9 +504,11 @@ class P2pTransportEngine(
         } catch (_: Exception) {
             // Connection closed or timed out
         } finally {
-            hbJob.cancel()
+            hbJob?.cancel()
+            sessionRef?.outboundQueue?.close()
+            writerJob?.cancel()
             sessions.remove(sessionId)
-            session.peerId?.let { lostPeerId ->
+            sessionRef?.peerId?.let { lostPeerId ->
                 val stillConnectedDirect = sessions.values.any { !it.socket.isClosed && it.peerId == lostPeerId }
                 if (!stillConnectedDirect) {
                     meshRouter.clearLiveRoutesVia(lostPeerId)
@@ -974,19 +1071,27 @@ class P2pTransportEngine(
     }
 
     private fun startFileServer() {
+        if (fileServerSocket != null && fileServerSocket?.isClosed == false) return
         fileServerJob?.cancel()
         fileServerJob = scope.launch {
-            runCatching {
-                fileServerSocket?.close()
-                val server = ServerSocket().apply {
-                    reuseAddress = true
-                    bind(InetSocketAddress(PORT_FILE))
+            var bindAttempt = 0
+            while (isActive && bindAttempt < 6) {
+                bindAttempt++
+                val boundResult = runCatching {
+                    fileServerSocket?.close()
+                    val server = ServerSocket().apply {
+                        reuseAddress = true
+                        bind(InetSocketAddress(PORT_FILE))
+                    }
+                    fileServerSocket = server
+                    bindAttempt = 0
+                    while (isActive && !server.isClosed) {
+                        val client = server.accept()
+                        launch { receiveFileStream(client) }
+                    }
                 }
-                fileServerSocket = server
-                while (isActive && !server.isClosed) {
-                    val client = server.accept()
-                    launch { receiveFileStream(client) }
-                }
+                if (boundResult.isSuccess || !isActive) break
+                delay(800L)
             }
         }
     }
@@ -1260,30 +1365,37 @@ class P2pTransportEngine(
         avatarBase64: String?,
         publicKeyBase64: String?
     ) {
-        val settings = prefsRepository.settingsFlow.first()
-        val newlySealed = meshRouter.registerDirectPeer(
-            peerId = peerId,
-            displayName = displayName,
-            publicKeyBase64 = publicKeyBase64,
-            localDisplayName = settings.displayName
-        )
+        val settings = runCatching { prefsRepository.settingsFlow.first() }
+            .getOrDefault(com.example.data.prefs.UserSettings())
+        val newlySealed = runCatching {
+            meshRouter.registerDirectPeer(
+                peerId = peerId,
+                displayName = displayName,
+                publicKeyBase64 = publicKeyBase64,
+                localDisplayName = settings.displayName
+            )
+        }.getOrDefault(emptyList())
         refreshConnectionState()
-        chatRepository.ensurePeerChat(
-            peerId = peerId,
-            displayName = displayName,
-            deviceAddress = session.remoteIp ?: "",
-            avatarBase64 = avatarBase64
-        )
-        syncEligibleRoomsToSession(session, peerId)
-        broadcastMeshPeerAnnouncements()
+        runCatching {
+            chatRepository.ensurePeerChat(
+                peerId = peerId,
+                displayName = displayName,
+                deviceAddress = session.remoteIp ?: "",
+                avatarBase64 = avatarBase64
+            )
+        }
+        runCatching { syncEligibleRoomsToSession(session, peerId) }
+        runCatching { broadcastMeshPeerAnnouncements() }
 
         val directIds = activeDirectPeerIds()
-        val flushed = meshRouter.flushQueuedForConnectedPeer(
-            connectedPeerId = peerId,
-            directPeerIds = directIds,
-            allowMeshRelay = settings.allowMeshRelay,
-            localDisplayName = settings.displayName
-        )
+        val flushed = runCatching {
+            meshRouter.flushQueuedForConnectedPeer(
+                connectedPeerId = peerId,
+                directPeerIds = directIds,
+                allowMeshRelay = settings.allowMeshRelay,
+                localDisplayName = settings.displayName
+            )
+        }.getOrDefault(emptyList())
         dispatchMeshItems(newlySealed + flushed)
     }
 
@@ -1769,12 +1881,18 @@ class P2pTransportEngine(
     }
 
     private fun sendPacketToSession(session: ClientSession, packet: P2pPacket) {
-        scope.launch {
-            runCatching {
-                val payload = P2pJson.encodePacket(packet)
-                synchronized(session.writeLock) {
-                    writeLengthPrefixedString(session.output, payload)
-                    session.output.flush()
+        if (session.socket.isClosed) return
+        val sent = session.outboundQueue.trySend(packet).isSuccess
+        if (!sent) {
+            scope.launch {
+                runCatching {
+                    val payload = P2pJson.encodePacket(packet)
+                    synchronized(session.writeLock) {
+                        writeLengthPrefixedString(session.output, payload)
+                        session.output.flush()
+                    }
+                }.onFailure {
+                    runCatching { session.socket.close() }
                 }
             }
         }
@@ -1976,9 +2094,8 @@ class P2pTransportEngine(
         var anySuccess = false
         targetIps.forEach { ip ->
             val ok = runCatching {
-                Socket().use { socket ->
+                connectSocketWithP2pFallback(ip, PORT_FILE, 6000).use { socket ->
                     socket.soTimeout = 30_000
-                    socket.connect(InetSocketAddress(ip, PORT_FILE), 6000)
                     val out = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
                     writeLengthPrefixedString(out, headerJson)
                     val buffer = ByteArray(16384)
@@ -2052,9 +2169,8 @@ class P2pTransportEngine(
 
             targetIps.forEach { ip ->
                 val ok = runCatching {
-                    val socket = Socket()
+                    val socket = connectSocketWithP2pFallback(ip, PORT_FILE, 6000)
                     socket.soTimeout = 30_000
-                    socket.connect(InetSocketAddress(ip, PORT_FILE), 6000)
                     val out = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
                     writeLengthPrefixedString(out, headerJson)
 

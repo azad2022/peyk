@@ -150,6 +150,8 @@ import com.example.p2p.ScanReadinessState
 import com.example.p2p.mesh.PeerLinkKind
 import com.example.p2p.mesh.PeerReachability
 import com.example.ui.components.AnimatedDrawerRocket3DIcon
+import com.example.ui.components.AvatarCropDialog
+import com.example.ui.components.AvatarCropInput
 import com.example.ui.components.MessageStatusTicks
 import com.example.ui.components.NearbyPeersRadarSection
 import com.example.ui.components.PeerAvatar
@@ -225,6 +227,7 @@ fun HomeScreen(
     var showScanPrerequisitesDialog by remember { mutableStateOf(false) }
     var hasAttemptedPermissionPrompt by remember { mutableStateOf(false) }
     var pendingAvatarCameraFile by remember { mutableStateOf<File?>(null) }
+    var pendingAvatarCropInput by remember { mutableStateOf<AvatarCropInput?>(null) }
 
     val activeSectionId = when (uiState.selectedTab) {
         0 -> PeykSpotlightSections.HOME_CHATS
@@ -261,7 +264,9 @@ fun HomeScreen(
     }
 
     val avatarMediaLauncher = com.example.media.rememberPeykMediaLauncher(
-        onUriSelected = onUpdateProfileAvatar,
+        onUriSelected = { uri ->
+            pendingAvatarCropInput = AvatarCropInput.FromUri(uri)
+        },
         onPickerUnavailable = { msg ->
             scope.launch { snackbarHostState.showSnackbar(msg) }
         }
@@ -276,7 +281,7 @@ fun HomeScreen(
     ) { success ->
         val file = pendingAvatarCameraFile
         if (success && file != null && file.exists() && file.length() > 0L) {
-            onUpdateProfileAvatarFile(file)
+            pendingAvatarCropInput = AvatarCropInput.FromFile(file, deleteSourceAfter = true)
         } else {
             file?.let { runCatching { it.delete() } }
             if (success) {
@@ -984,7 +989,16 @@ fun HomeScreen(
                                 }
                             },
                         onDiscoverPeers = { triggerPrincipledScan() },
-                        onConnectPeer = onConnectPeer,
+                        onConnectPeer = { device ->
+                            val readiness = onRefreshScanReadiness()
+                            val permsOk = hasWifiPermissions() || readiness.hasAllPermissions
+                            val wifiOk = readiness.isWifiEnabled || uiState.wifiState.isWifiP2pEnabled
+                            if (permsOk && wifiOk) {
+                                onConnectPeer(device)
+                            } else {
+                                showScanPrerequisitesDialog = true
+                            }
+                        },
                         onCreateHostGroup = {
                             val readiness = onRefreshScanReadiness()
                             if (readiness.isReadyToScan) {
@@ -1152,6 +1166,21 @@ fun HomeScreen(
                 TextButton(onClick = { showEditProfileDialog = false }) {
                     Text("بستن")
                 }
+            }
+        )
+    }
+
+    pendingAvatarCropInput?.let { cropInput ->
+        AvatarCropDialog(
+            input = cropInput,
+            onDismiss = { pendingAvatarCropInput = null },
+            onCroppedFileReady = { croppedFile ->
+                pendingAvatarCropInput = null
+                onUpdateProfileAvatarFile(croppedFile)
+            },
+            onError = { msg ->
+                pendingAvatarCropInput = null
+                scope.launch { snackbarHostState.showSnackbar(msg) }
             }
         )
     }

@@ -161,9 +161,11 @@ fun PeerAvatar(
                     modifier = Modifier.size(size * 0.48f)
                 )
             } else if (avatarFile != null) {
-                val imageModel = remember(avatarFile.absolutePath) {
+                val lastMod = avatarFile.lastModified()
+                val imageModel = remember(avatarFile.absolutePath, lastMod) {
                     ImageRequest.Builder(context)
                         .data(avatarFile)
+                        .scale(coil.size.Scale.FILL)
                         .crossfade(true)
                         .build()
                 }
@@ -171,6 +173,7 @@ fun PeerAvatar(
                     model = imageModel,
                     contentDescription = name,
                     contentScale = ContentScale.Crop,
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                     modifier = Modifier.fillMaxSize()
                 )
             } else if (useAppIconFallback) {

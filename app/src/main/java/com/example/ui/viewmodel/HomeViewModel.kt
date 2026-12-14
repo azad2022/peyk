@@ -54,6 +54,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private val feedbackMessage = MutableStateFlow<String?>(null)
     private val spotlightRestartTrigger = MutableStateFlow(0L)
 
+    init {
+        container.wifiDirectManager.onOperationFeedback = { msg ->
+            feedbackMessage.value = msg
+        }
+    }
+
     private val uiControlsFlow = combine(
         searchQuery,
         selectedTab,
@@ -206,9 +212,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             runCatching { file.delete() }
             if (savedPath != null) {
                 container.transportEngine.broadcastProfileUpdate()
-                feedbackMessage.value = "تصویر پروفایل از دوربین ذخیره شد"
+                feedbackMessage.value = "تصویر پروفایل با کیفیت بالا ذخیره شد"
             } else {
-                feedbackMessage.value = "خطا در ذخیره تصویر دوربین"
+                feedbackMessage.value = "خطا در ذخیره تصویر پروفایل"
             }
         }
     }
@@ -252,6 +258,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     fun restartSpotlightTour() {
         spotlightRestartTrigger.value += 1L
+    }
+
+    override fun onCleared() {
+        container.wifiDirectManager.onOperationFeedback = null
+        super.onCleared()
     }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

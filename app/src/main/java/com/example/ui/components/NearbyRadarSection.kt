@@ -42,12 +42,14 @@ import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.example.p2p.WifiDirectCompatibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -259,6 +261,34 @@ fun NearbyPeersRadarSection(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+
+                    if (uiState.wifiState.isGroupOwner &&
+                        (uiState.wifiState.hostFrequencyMhz > 0 || uiState.wifiState.hostNetworkName.isNotBlank())
+                    ) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val bandLabel = WifiDirectCompatibility.describeFrequencyBand(uiState.wifiState.hostFrequencyMhz)
+                            .ifBlank { "2.4 GHz" }
+                        val hostSummary = listOfNotNull(
+                            "باند $bandLabel",
+                            uiState.wifiState.hostNetworkName.takeIf { it.isNotBlank() }
+                        ).joinToString(" • ")
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = OnlineGreen.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, OnlineGreen.copy(alpha = 0.35f)),
+                            modifier = Modifier.testTag("nearby_host_band_chip")
+                        ) {
+                            Text(
+                                text = hostSummary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = OnlineGreen,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
 
                     if (uiState.scanReadiness.isVpnActive || !uiState.scanReadiness.isGpsLocationEnabled) {
                         Spacer(modifier = Modifier.height(8.dp))
@@ -490,28 +520,66 @@ fun NearbyPeersRadarSection(
             }
         }
 
-        // 3. Roster Header
+        // 3. Roster Header + Live Connecting Banner
         item {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "دستگاه‌های شناسایی شده (${uiState.wifiState.peers.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (uiState.wifiState.isDiscovering) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "دریافت سیگنال...",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.accent,
-                        fontWeight = FontWeight.SemiBold
+                        text = "دستگاه‌های شناسایی شده (${uiState.wifiState.peers.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (uiState.wifiState.isDiscovering) {
+                        Text(
+                            text = "دریافت سیگنال...",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.accent,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                if (!uiState.wifiState.connectingPeerAddress.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.accent.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.38f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("connecting_peer_banner")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = palette.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "در حال ارسال درخواست و برقراری اتصال با ${uiState.wifiState.connectingPeerName ?: "دستگاه مقابل"}...",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -526,10 +594,13 @@ fun NearbyPeersRadarSection(
             }
         } else {
             val activeSocketPeerId = uiState.activeConnection.peerId
+            val connectingAddr = uiState.wifiState.connectingPeerAddress
             items(uiState.wifiState.peers, key = { it.deviceAddress }) { device ->
+                val isPeerConnecting = connectingAddr != null && connectingAddr == device.deviceAddress
                 PeerDevice3DCard(
                     device = device,
                     accent = palette.accent,
+                    isConnecting = isPeerConnecting,
                     onAction = {
                         when (device.status) {
                             WifiP2pDevice.CONNECTED -> {
@@ -642,21 +713,24 @@ private fun FlightEmptyAirspaceDeck(
 private fun PeerDevice3DCard(
     device: WifiP2pDevice,
     accent: Color,
+    isConnecting: Boolean = false,
     onAction: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isConnected = device.status == WifiP2pDevice.CONNECTED
     val isInvited = device.status == WifiP2pDevice.INVITED
+    val showConnectingSpinner = isConnecting && !isConnected && !isInvited
     val highlight = when {
         isConnected -> OnlineGreen
         isInvited -> Color(0xFFF59E0B)
+        showConnectingSpinner -> accent
         else -> accent
     }
     Surface(
         shape = RoundedCornerShape(20.dp),
         tonalElevation = 4.dp,
         shadowElevation = 3.dp,
-        border = BorderStroke(1.dp, highlight.copy(alpha = if (isConnected) 0.55f else 0.22f)),
+        border = BorderStroke(1.dp, highlight.copy(alpha = if (isConnected || showConnectingSpinner) 0.55f else 0.22f)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("peer_card_${device.deviceAddress}")
@@ -699,9 +773,17 @@ private fun PeerDevice3DCard(
                     )
                     Spacer(modifier = Modifier.width(3.dp))
                     Text(
-                        text = peerDeviceStatusLabel(device.status),
+                        text = peerDeviceStatusLabel(
+                            status = device.status,
+                            isHostDevice = device.isGroupOwner,
+                            isConnecting = showConnectingSpinner
+                        ),
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (isConnected) OnlineGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = when {
+                            isConnected -> OnlineGreen
+                            showConnectingSpinner -> accent
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -710,7 +792,11 @@ private fun PeerDevice3DCard(
             Spacer(modifier = Modifier.width(10.dp))
             val palette = LocalChatPalette.current
             Button(
-                onClick = onAction,
+                onClick = {
+                    if (!showConnectingSpinner) {
+                        onAction()
+                    }
+                },
                 shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -723,10 +809,19 @@ private fun PeerDevice3DCard(
                 ),
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
+                if (showConnectingSpinner) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = palette.onAccent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 Text(
                     text = when {
                         isConnected -> "متصل"
                         isInvited -> "لغو دعوت"
+                        showConnectingSpinner -> "در حال اتصال..."
                         else -> "اتصال"
                     },
                     fontWeight = FontWeight.Bold,
@@ -739,10 +834,16 @@ private fun PeerDevice3DCard(
     }
 }
 
-private fun peerDeviceStatusLabel(status: Int): String = when (status) {
-    WifiP2pDevice.CONNECTED -> "متصل"
-    WifiP2pDevice.INVITED -> "دعوت ارسال شده"
-    WifiP2pDevice.FAILED -> "ناموفق"
-    WifiP2pDevice.AVAILABLE -> "آماده اتصال"
+private fun peerDeviceStatusLabel(
+    status: Int,
+    isHostDevice: Boolean = false,
+    isConnecting: Boolean = false
+): String = when {
+    status == WifiP2pDevice.CONNECTED -> "متصل"
+    status == WifiP2pDevice.INVITED -> "دعوت ارسال شده"
+    isConnecting -> "در حال ارسال درخواست اتصال..."
+    status == WifiP2pDevice.FAILED -> "ناموفق (تلاش مجدد)"
+    status == WifiP2pDevice.AVAILABLE && isHostDevice -> "میزبان گروه (GO) • آماده اتصال"
+    status == WifiP2pDevice.AVAILABLE -> "آماده اتصال"
     else -> "غیرفعال"
 }

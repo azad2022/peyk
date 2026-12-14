@@ -167,28 +167,31 @@ class UserPreferencesRepository(private val context: Context) {
 
     private suspend fun saveAvatarBitmapFromLocalFile(sourceFile: File): String? {
         val savedPath = runCatching {
-            val decoded = com.example.media.decodeOrientedBitmapSafely(sourceFile, maxDim = 512)
+            val decoded = com.example.media.decodeBitmapForAvatarCrop(sourceFile)
                 ?: return@runCatching null
-            val scale = minOf(512f / decoded.width, 512f / decoded.height, 1f)
-            val targetW = (decoded.width * scale).toInt().coerceAtLeast(1)
-            val targetH = (decoded.height * scale).toInt().coerceAtLeast(1)
-            val scaled = if (targetW != decoded.width || targetH != decoded.height) {
-                Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also {
-                    if (it != decoded) decoded.recycle()
-                }
-            } else {
+            val square = if (decoded.width == com.example.media.PROFILE_AVATAR_OUTPUT_SIZE &&
+                decoded.height == com.example.media.PROFILE_AVATAR_OUTPUT_SIZE &&
+                !decoded.hasAlpha()
+            ) {
                 decoded
+            } else {
+                com.example.media.cropTransformToSquareBitmap(
+                    source = decoded,
+                    outputSize = com.example.media.PROFILE_AVATAR_OUTPUT_SIZE
+                ).also {
+                    if (it !== decoded) decoded.recycle()
+                }
             }
 
             val dir = File(context.filesDir, "media").apply { mkdirs() }
             val outFile = File(dir, "my_profile_avatar_${System.currentTimeMillis()}.jpg")
             FileOutputStream(outFile).use { fos ->
-                if (!scaled.compress(Bitmap.CompressFormat.JPEG, 88, fos)) {
-                    scaled.recycle()
+                if (!square.compress(Bitmap.CompressFormat.JPEG, com.example.media.PROFILE_AVATAR_JPEG_QUALITY, fos)) {
+                    square.recycle()
                     return@runCatching null
                 }
             }
-            scaled.recycle()
+            square.recycle()
             if (!outFile.exists() || outFile.length() == 0L) return@runCatching null
 
             dir.listFiles()?.filter {

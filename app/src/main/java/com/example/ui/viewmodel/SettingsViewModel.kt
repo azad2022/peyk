@@ -129,9 +129,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             runCatching { file.delete() }
             if (savedPath != null) {
                 container.transportEngine.broadcastProfileUpdate()
-                feedbackMessage.value = "تصویر پروفایل از دوربین ذخیره شد"
+                feedbackMessage.value = "تصویر پروفایل با کیفیت بالا ذخیره شد"
             } else {
-                feedbackMessage.value = "خطا در ذخیره تصویر دوربین"
+                feedbackMessage.value = "خطا در ذخیره تصویر پروفایل"
             }
         }
     }

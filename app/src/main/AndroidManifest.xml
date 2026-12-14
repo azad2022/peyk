@@ -12,6 +12,7 @@
     <!-- Android 13+ Nearby Wi-Fi Devices -->
     <uses-permission
         android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation"
         tools:targetApi="tiramisu" />
 
     <!-- GPS / Location required for Wi-Fi Direct peer discovery on scan -->

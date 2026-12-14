@@ -282,4 +282,78 @@ class P2pProtocolAndUtilsTest {
     fun `splash duration constant is set to 6 seconds`() {
         assertEquals(6000, com.example.ui.components.SPLASH_DURATION_MS)
     }
+
+    @Test
+    fun `avatar crop transform preserves aspect ratio without black bars and swaps on rotation`() {
+        assertEquals(800, com.example.media.PROFILE_AVATAR_OUTPUT_SIZE)
+        assertEquals(384, com.example.media.P2P_AVATAR_WIRE_SIZE)
+        assertTrue(com.example.media.PROFILE_AVATAR_JPEG_QUALITY >= 92)
+
+        // 1920x1080 at zoom 1f into 800x800 viewport -> scale fills height (800/1080)
+        val t0 = com.example.media.computeAvatarCropTransform(
+            sourceWidth = 1920,
+            sourceHeight = 1080,
+            rotationDegrees = 0,
+            viewportSize = 800f,
+            zoom = 1f,
+            panFractionX = 2.5f,
+            panFractionY = 1.0f
+        )
+        assertEquals(1920f, t0.rotatedWidth, 0.01f)
+        assertEquals(1080f, t0.rotatedHeight, 0.01f)
+        assertEquals(0f, t0.maxShiftY, 0.01f)
+        assertTrue(t0.maxShiftX > 300f)
+        assertEquals(1f, t0.panFractionX, 0.001f)
+        assertEquals(t0.maxShiftX, t0.clampedShiftX, 0.01f)
+
+        // Rotating 90 degrees swaps rotatedWidth / rotatedHeight and vertical pan range
+        val t90 = com.example.media.computeAvatarCropTransform(
+            sourceWidth = 1920,
+            sourceHeight = 1080,
+            rotationDegrees = 90,
+            viewportSize = 800f,
+            zoom = 2f,
+            panFractionX = -0.5f,
+            panFractionY = -2.0f
+        )
+        assertEquals(1080f, t90.rotatedWidth, 0.01f)
+        assertEquals(1920f, t90.rotatedHeight, 0.01f)
+        assertTrue(t90.maxShiftX > 0f)
+        assertTrue(t90.maxShiftY > t90.maxShiftX)
+        assertEquals(-t90.maxShiftY, t90.clampedShiftY, 0.01f)
+    }
+
+    @Test
+    fun `avatar decode sample size protects short edge on wide photos and bounds giant images`() {
+        // Rectangular 4000x1200: short edge 1200 < 2048, so must keep sampleSize 1 instead of crushing to 400px
+        assertEquals(
+            1,
+            com.example.media.computeAvatarDecodeSampleSize(
+                width = 4000,
+                height = 1200,
+                minShortDim = 1024,
+                maxLongDim = 2048
+            )
+        )
+        // Standard 12MP 4096x3072 camera shot: cleanly subsamples to 2048x1536
+        assertEquals(
+            2,
+            com.example.media.computeAvatarDecodeSampleSize(
+                width = 4096,
+                height = 3072,
+                minShortDim = 1024,
+                maxLongDim = 2048
+            )
+        )
+        // Huge 12000x9000 photo: subsamples to 1500x1125 (still >= 1024px short edge)
+        assertEquals(
+            8,
+            com.example.media.computeAvatarDecodeSampleSize(
+                width = 12000,
+                height = 9000,
+                minShortDim = 1024,
+                maxLongDim = 2048
+            )
+        )
+    }
 }

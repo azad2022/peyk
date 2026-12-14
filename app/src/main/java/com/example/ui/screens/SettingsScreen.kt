@@ -149,6 +149,7 @@ fun SettingsScreen(
     var showClearAllConfirm by remember { mutableStateOf(false) }
     var showPrivacyPolicyDialog by remember { mutableStateOf(false) }
     var pendingAvatarCameraFile by remember { mutableStateOf<File?>(null) }
+    var pendingAvatarCropInput by remember { mutableStateOf<com.example.ui.components.AvatarCropInput?>(null) }
 
     LaunchedEffect(uiState.feedbackMessage) {
         val msg = uiState.feedbackMessage ?: return@LaunchedEffect
@@ -157,7 +158,9 @@ fun SettingsScreen(
     }
 
     val avatarMediaLauncher = com.example.media.rememberPeykMediaLauncher(
-        onUriSelected = viewModel::updateProfileAvatar,
+        onUriSelected = { uri ->
+            pendingAvatarCropInput = com.example.ui.components.AvatarCropInput.FromUri(uri)
+        },
         onPickerUnavailable = { msg ->
             scope.launch { snackbarHostState.showSnackbar(msg) }
         }
@@ -168,7 +171,7 @@ fun SettingsScreen(
     ) { success ->
         val file = pendingAvatarCameraFile
         if (success && file != null && file.exists() && file.length() > 0L) {
-            viewModel.updateProfileAvatarFromFile(file)
+            pendingAvatarCropInput = com.example.ui.components.AvatarCropInput.FromFile(file, deleteSourceAfter = true)
         } else {
             file?.let { runCatching { it.delete() } }
         }
@@ -955,6 +958,21 @@ fun SettingsScreen(
             onPickCamera = { launchAvatarCamera() },
             onRemoveAvatar = { viewModel.removeProfileAvatar() },
             onSaveName = { viewModel.setDisplayName(it) }
+        )
+    }
+
+    pendingAvatarCropInput?.let { cropInput ->
+        com.example.ui.components.AvatarCropDialog(
+            input = cropInput,
+            onDismiss = { pendingAvatarCropInput = null },
+            onCroppedFileReady = { croppedFile ->
+                pendingAvatarCropInput = null
+                viewModel.updateProfileAvatarFromFile(croppedFile)
+            },
+            onError = { msg ->
+                pendingAvatarCropInput = null
+                viewModel.showFeedback(msg)
+            }
         )
     }
 

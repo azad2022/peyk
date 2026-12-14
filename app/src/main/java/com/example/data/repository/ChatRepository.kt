@@ -353,26 +353,21 @@ class ChatRepository(
         try {
             val copied = copyUriContentToFile(context, uri, tempFile)
             if (!copied) return@withContext null
-            val raw = decodeOrientedBitmapSafely(tempFile, 512) ?: return@withContext null
-            val maxDim = 512
-            val scale = minOf(maxDim.toFloat() / raw.width, maxDim.toFloat() / raw.height, 1f)
-            val targetW = (raw.width * scale).toInt().coerceAtLeast(1)
-            val targetH = (raw.height * scale).toInt().coerceAtLeast(1)
-            val scaled = if (targetW != raw.width || targetH != raw.height) {
-                Bitmap.createScaledBitmap(raw, targetW, targetH, true).also {
-                    if (it != raw) raw.recycle()
-                }
-            } else {
-                raw
+            val raw = com.example.media.decodeBitmapForAvatarCrop(tempFile) ?: return@withContext null
+            val square = com.example.media.cropTransformToSquareBitmap(
+                source = raw,
+                outputSize = com.example.media.PROFILE_AVATAR_OUTPUT_SIZE
+            ).also {
+                if (it !== raw) raw.recycle()
             }
             val outFile = File(getMediaDir(), "room_avatar_${chatId}_${System.currentTimeMillis()}.jpg")
             FileOutputStream(outFile).use {
-                if (!scaled.compress(Bitmap.CompressFormat.JPEG, 85, it)) {
-                    scaled.recycle()
+                if (!square.compress(Bitmap.CompressFormat.JPEG, com.example.media.PROFILE_AVATAR_JPEG_QUALITY, it)) {
+                    square.recycle()
                     return@withContext null
                 }
             }
-            scaled.recycle()
+            square.recycle()
             if (outFile.exists() && outFile.length() > 0L) outFile.absolutePath else null
         } catch (_: Throwable) {
             null
@@ -436,13 +431,22 @@ class ChatRepository(
         val file = File(avatarPath)
         if (!file.exists()) return null
         return runCatching {
-            val raw = android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: return null
-            val scaled = Bitmap.createScaledBitmap(raw, 160, 160, true)
-            val baos = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, 70, baos)
-            if (scaled != raw) raw.recycle()
-            scaled.recycle()
-            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            val raw = com.example.media.decodeBitmapForAvatarCrop(
+                file = file,
+                minShortDim = com.example.media.P2P_AVATAR_WIRE_SIZE,
+                maxLongDim = 1024
+            ) ?: return null
+            val bytes = try {
+                com.example.media.centerCropSquareAndEncodeJpeg(
+                    source = raw,
+                    targetSize = com.example.media.P2P_AVATAR_WIRE_SIZE,
+                    initialQuality = com.example.media.P2P_AVATAR_JPEG_QUALITY,
+                    maxBytes = com.example.media.P2P_AVATAR_MAX_BYTES
+                )
+            } finally {
+                if (!raw.isRecycled) raw.recycle()
+            } ?: return null
+            Base64.encodeToString(bytes, Base64.NO_WRAP)
         }.getOrNull()
     }
 

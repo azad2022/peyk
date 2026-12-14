@@ -50,6 +50,16 @@ class LanMeshDiscovery(
 
     @Volatile
     private var isStarted = false
+    @Volatile
+    private var isPausedForP2p = false
+    @Volatile
+    private var isNsdRegistered = false
+    @Volatile
+    private var isNsdDiscovering = false
+    @Volatile
+    private var isResolvingService = false
+
+    private val resolveQueue = ArrayDeque<NsdServiceInfo>()
     private var beaconSendJob: Job? = null
     private var beaconListenJob: Job? = null
     private var nsdRefreshJob: Job? = null
@@ -63,7 +73,19 @@ class LanMeshDiscovery(
         isStarted = true
         startUdpBeaconSender()
         startUdpBeaconListener()
-        startNsdBridge()
+        syncNsdState()
+    }
+
+    fun setP2pBusy(busy: Boolean) {
+        if (isPausedForP2p == busy) return
+        isPausedForP2p = busy
+        if (busy) {
+            nsdManager?.let { mgr ->
+                unregisterNsdDiscovery(mgr)
+            }
+        } else if (isStarted) {
+            syncNsdState()
+        }
     }
 
     fun stop() {
@@ -71,6 +93,10 @@ class LanMeshDiscovery(
         beaconSendJob?.cancel()
         beaconListenJob?.cancel()
         nsdRefreshJob?.cancel()
+        synchronized(resolveQueue) {
+            resolveQueue.clear()
+            isResolvingService = false
+        }
         runCatching { udpListenSocket?.close() }
         udpListenSocket = null
         unregisterNsd()
@@ -83,17 +109,24 @@ class LanMeshDiscovery(
                 runCatching {
                     val broadcasts = findLanBroadcastTargets()
                     if (broadcasts.isNotEmpty()) {
-                        val payload = json.encodeToString(LanBeaconPacket(localPeerId, controlPort))
-                            .toByteArray(StandardCharsets.UTF_8)
-                        DatagramSocket().use { sock ->
-                            sock.broadcast = true
-                            sock.soTimeout = 2000
-                            broadcasts.forEach { target ->
-                                runCatching {
-                                    sock.send(DatagramPacket(payload, payload.size, target, PORT_LAN_BEACON))
+                        if (!isPausedForP2p && (!isNsdRegistered || !isNsdDiscovering)) {
+                            syncNsdState()
+                        }
+                        if (!isPausedForP2p) {
+                            val payload = json.encodeToString(LanBeaconPacket(localPeerId, controlPort))
+                                .toByteArray(StandardCharsets.UTF_8)
+                            DatagramSocket().use { sock ->
+                                sock.broadcast = true
+                                sock.soTimeout = 2000
+                                broadcasts.forEach { target ->
+                                    runCatching {
+                                        sock.send(DatagramPacket(payload, payload.size, target, PORT_LAN_BEACON))
+                                    }
                                 }
                             }
                         }
+                    } else if (isNsdDiscovering || isNsdRegistered) {
+                        unregisterNsd()
                     }
                 }
                 delay(BEACON_INTERVAL_MS)
@@ -139,13 +172,16 @@ class LanMeshDiscovery(
         }
     }
 
-    private fun startNsdBridge() {
+    private fun syncNsdState() {
         val mgr = nsdManager ?: return
+        if (!isStarted || isPausedForP2p) return
+        if (findLanBroadcastTargets().isEmpty()) return
         nsdRefreshJob?.cancel()
         nsdRefreshJob = scope.launch(Dispatchers.IO) {
-            delay(600)
-            registerNsdService(mgr)
-            discoverNsdServices(mgr)
+            delay(400)
+            if (!isStarted || isPausedForP2p) return@launch
+            if (!isNsdRegistered) registerNsdService(mgr)
+            if (!isNsdDiscovering) discoverNsdServices(mgr)
         }
     }
 
@@ -158,10 +194,18 @@ class LanMeshDiscovery(
             runCatching { setAttribute("pid", localPeerId) }
         }
         val listener = object : NsdManager.RegistrationListener {
-            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) = Unit
-            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
-            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) = Unit
-            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
+            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
+                isNsdRegistered = true
+            }
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                isNsdRegistered = false
+            }
+            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {
+                isNsdRegistered = false
+            }
+            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                isNsdRegistered = false
+            }
         }
         registrationListener = listener
         runCatching { mgr.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener) }
@@ -170,38 +214,93 @@ class LanMeshDiscovery(
     private fun discoverNsdServices(mgr: NsdManager) {
         unregisterNsdDiscovery(mgr)
         val listener = object : NsdManager.DiscoveryListener {
-            override fun onDiscoveryStarted(regType: String) = Unit
-            override fun onDiscoveryStopped(serviceType: String) = Unit
+            override fun onDiscoveryStarted(regType: String) {
+                isNsdDiscovering = true
+            }
+            override fun onDiscoveryStopped(serviceType: String) {
+                isNsdDiscovering = false
+            }
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                isNsdDiscovering = false
                 runCatching { mgr.stopServiceDiscovery(this) }
             }
 
-            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
+                isNsdDiscovering = false
+            }
             override fun onServiceLost(serviceInfo: NsdServiceInfo) = Unit
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (serviceInfo.serviceType?.contains("_peykmesh") != true) return
                 if (serviceInfo.serviceName == "peyk_${localPeerId.take(8)}") return
-                @Suppress("DEPRECATION")
-                runCatching {
-                    mgr.resolveService(serviceInfo, object : NsdManager.ResolveListener {
-                        override fun onResolveFailed(si: NsdServiceInfo, errorCode: Int) = Unit
-                        override fun onServiceResolved(resolved: NsdServiceInfo) {
-                            val hostIp = resolved.host?.hostAddress ?: return
-                            if (isWifiP2pIp(hostIp) || isLocalInterfaceIp(hostIp)) return
-                            val remotePid = runCatching {
-                                resolved.attributes["pid"]?.toString(StandardCharsets.UTF_8)
-                            }.getOrNull().orEmpty()
-                            if (remotePid.isBlank() || remotePid == localPeerId) return
-                            val port = resolved.port.takeIf { it in 1024..65535 } ?: controlPort
-                            onPeerDiscovered(remotePid, hostIp, port)
-                        }
-                    })
-                }
+                enqueueResolveService(mgr, serviceInfo)
             }
         }
         discoveryListener = listener
         runCatching { mgr.discoverServices(NSD_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener) }
+    }
+
+    private fun enqueueResolveService(mgr: NsdManager, serviceInfo: NsdServiceInfo) {
+        val next: NsdServiceInfo? = synchronized(resolveQueue) {
+            resolveQueue.addLast(serviceInfo)
+            if (isResolvingService) {
+                null
+            } else {
+                isResolvingService = true
+                resolveQueue.removeFirstOrNull()
+            }
+        }
+        if (next != null) {
+            resolveNextService(mgr, next)
+        }
+    }
+
+    private fun resolveNextService(mgr: NsdManager, serviceInfo: NsdServiceInfo) {
+        @Suppress("DEPRECATION")
+        val started = runCatching {
+            mgr.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(si: NsdServiceInfo, errorCode: Int) {
+                    advanceResolveQueue(mgr)
+                }
+
+                override fun onServiceResolved(resolved: NsdServiceInfo) {
+                    runCatching {
+                        val hostIp = resolved.host?.hostAddress
+                        if (!hostIp.isNullOrBlank() && !isWifiP2pIp(hostIp) && !isLocalInterfaceIp(hostIp)) {
+                            val remotePid = resolved.attributes["pid"]?.toString(StandardCharsets.UTF_8).orEmpty()
+                            if (remotePid.isNotBlank() && remotePid != localPeerId) {
+                                val port = resolved.port.takeIf { it in 1024..65535 } ?: controlPort
+                                onPeerDiscovered(remotePid, hostIp, port)
+                            }
+                        }
+                    }
+                    advanceResolveQueue(mgr)
+                }
+            })
+            true
+        }.getOrDefault(false)
+        if (!started) {
+            advanceResolveQueue(mgr)
+        }
+    }
+
+    private fun advanceResolveQueue(mgr: NsdManager) {
+        val next: NsdServiceInfo? = synchronized(resolveQueue) {
+            if (!isStarted || isPausedForP2p) {
+                resolveQueue.clear()
+                isResolvingService = false
+                null
+            } else {
+                val head = resolveQueue.removeFirstOrNull()
+                if (head == null) {
+                    isResolvingService = false
+                }
+                head
+            }
+        }
+        if (next != null) {
+            resolveNextService(mgr, next)
+        }
     }
 
     private fun unregisterNsd() {
@@ -211,11 +310,13 @@ class LanMeshDiscovery(
     }
 
     private fun unregisterNsdRegistration(mgr: NsdManager) {
+        isNsdRegistered = false
         registrationListener?.let { runCatching { mgr.unregisterService(it) } }
         registrationListener = null
     }
 
     private fun unregisterNsdDiscovery(mgr: NsdManager) {
+        isNsdDiscovering = false
         discoveryListener?.let { runCatching { mgr.stopServiceDiscovery(it) } }
         discoveryListener = null
     }
