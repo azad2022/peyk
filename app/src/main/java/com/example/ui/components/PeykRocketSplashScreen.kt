@@ -1,8 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,20 +14,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,6 +64,10 @@ private val SplashEmerald = Color(0xFF059669)
 private val SmokeCloudLight = Color(0xFFFFFFFF)
 private val SmokeCloudCool = Color(0xFFCBD5E1)
 private val PaperEdgeSlate = Color(0xFF1E3A5F)
+private val PaperLightFace = Color(0xFFFFFFFF)
+private val PaperShadeFace = Color(0xFFCBD5E1)
+private val PaperEdgeStroke = PaperEdgeSlate.copy(alpha = 0.84f)
+private val DividerLineBlue = SplashBrandBlue.copy(alpha = 0.42f)
 private val ProgressTrackColor = SplashInkDark.copy(alpha = 0.08f)
 
 private val SplashSkyBrush = Brush.verticalGradient(
@@ -86,8 +87,14 @@ private const val LUT_SIZE = LUT_STEPS + 1
 
 private class SplashStageScratchBuffer {
     val rocketBuffer = RocketStageScratchBuffer()
-    val trailPoints = Array(15) { Offset.Zero }
-    val smokeCount = 22
+    val trailPoints = Array(11) { Offset.Zero }
+    val smokeCount = 16
+
+    // Pre-allocated mutable vectors reused every frame (zero per-frame heap allocations)
+    val scratchWorld = RocketVec3(0f, 0f, 0f)
+    val scratchForward = RocketVec3(0f, 0f, 1f)
+    val scratchRight = RocketVec3(1f, 0f, 0f)
+    val scratchUp = RocketVec3(0f, -1f, 0f)
 
     private var bakedW = -1f
     private var bakedH = -1f
@@ -150,11 +157,6 @@ private class SplashStageScratchBuffer {
         }
     }
 
-    fun sampleIndex(p: Float): Int {
-        val clamped = p.coerceIn(0f, 1f)
-        return (clamped * LUT_STEPS).toInt().coerceIn(0, LUT_STEPS - 1)
-    }
-
     fun sampleTailOffset(p: Float): Offset {
         val f = p.coerceIn(0f, 1f) * LUT_STEPS
         val i0 = f.toInt().coerceIn(0, LUT_STEPS)
@@ -166,44 +168,74 @@ private class SplashStageScratchBuffer {
         )
     }
 
-    fun sampleWorld(p: Float): RocketVec3 {
+    fun samplePoseInPlace(p: Float): Pair<Float, Float> {
         val f = p.coerceIn(0f, 1f) * LUT_STEPS
         val i0 = f.toInt().coerceIn(0, LUT_STEPS)
         val i1 = (i0 + 1).coerceAtMost(LUT_STEPS)
         val t = f - i0
-        return RocketVec3(
-            x = worldX[i0] + (worldX[i1] - worldX[i0]) * t,
-            y = worldY[i0] + (worldY[i1] - worldY[i0]) * t,
-            z = worldZ[i0] + (worldZ[i1] - worldZ[i0]) * t
-        )
-    }
 
-    fun sampleForward(p: Float): RocketVec3 {
-        val f = p.coerceIn(0f, 1f) * LUT_STEPS
-        val i0 = f.toInt().coerceIn(0, LUT_STEPS)
-        val i1 = (i0 + 1).coerceAtMost(LUT_STEPS)
-        val t = f - i0
+        scratchWorld.x = worldX[i0] + (worldX[i1] - worldX[i0]) * t
+        scratchWorld.y = worldY[i0] + (worldY[i1] - worldY[i0]) * t
+        scratchWorld.z = worldZ[i0] + (worldZ[i1] - worldZ[i0]) * t
+
         val fx = fwdX[i0] + (fwdX[i1] - fwdX[i0]) * t
         val fy = fwdY[i0] + (fwdY[i1] - fwdY[i0]) * t
         val fz = fwdZ[i0] + (fwdZ[i1] - fwdZ[i0]) * t
         val len = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-5f)
-        return RocketVec3(fx / len, fy / len, fz / len)
-    }
+        val invLen = 1f / len
+        val nx = fx * invLen
+        val ny = fy * invLen
+        val nz = fz * invLen
+        scratchForward.x = nx
+        scratchForward.y = ny
+        scratchForward.z = nz
 
-    fun sampleRoll(p: Float): Float {
-        val f = p.coerceIn(0f, 1f) * LUT_STEPS
-        val i0 = f.toInt().coerceIn(0, LUT_STEPS)
-        val i1 = (i0 + 1).coerceAtMost(LUT_STEPS)
-        val t = f - i0
-        return rollArr[i0] + (rollArr[i1] - rollArr[i0]) * t
-    }
+        val rollAngle = rollArr[i0] + (rollArr[i1] - rollArr[i0]) * t
+        val modelScale = scaleArr[i0] + (scaleArr[i1] - scaleArr[i0]) * t
 
-    fun sampleScale(p: Float): Float {
-        val f = p.coerceIn(0f, 1f) * LUT_STEPS
-        val i0 = f.toInt().coerceIn(0, LUT_STEPS)
-        val i1 = (i0 + 1).coerceAtMost(LUT_STEPS)
-        val t = f - i0
-        return scaleArr[i0] + (scaleArr[i1] - scaleArr[i0]) * t
+        // Compute orthonormal basis in-place with worldUp = (0, -1, 0):
+        // forward x worldUp = (nz, 0, -nx)
+        var rx = nz
+        var ry = 0f
+        var rz = -nx
+        val rLenSq = rx * rx + rz * rz
+        if (rLenSq < 1e-4f) {
+            rx = 1f
+            ry = 0f
+            rz = 0f
+        } else {
+            val invR = 1f / sqrt(rLenSq)
+            rx *= invR
+            rz *= invR
+        }
+        // rawUp = rawRight x forward
+        var ux = ry * nz - rz * ny
+        var uy = rz * nx - rx * nz
+        var uz = rx * ny - ry * nx
+        val uInv = 1f / sqrt(ux * ux + uy * uy + uz * uz).coerceAtLeast(1e-5f)
+        ux *= uInv
+        uy *= uInv
+        uz *= uInv
+
+        val cosR = cos(rollAngle)
+        val sinR = sin(rollAngle)
+        val bx = rx * cosR + ux * sinR
+        val by = ry * cosR + uy * sinR
+        val bz = rz * cosR + uz * sinR
+        val bInv = 1f / sqrt(bx * bx + by * by + bz * bz).coerceAtLeast(1e-5f)
+        scratchRight.x = bx * bInv
+        scratchRight.y = by * bInv
+        scratchRight.z = bz * bInv
+
+        val fxUp = scratchRight.y * nz - scratchRight.z * ny
+        val fyUp = scratchRight.z * nx - scratchRight.x * nz
+        val fzUp = scratchRight.x * ny - scratchRight.y * nx
+        val fUpInv = 1f / sqrt(fxUp * fxUp + fyUp * fyUp + fzUp * fzUp).coerceAtLeast(1e-5f)
+        scratchUp.x = fxUp * fUpInv
+        scratchUp.y = fyUp * fUpInv
+        scratchUp.z = fzUp * fUpInv
+
+        return rollAngle to modelScale
     }
 }
 
@@ -318,7 +350,8 @@ private fun evaluateFlightOrientation(
 /**
  * Full-screen 6-second Light-Theme 3D Origami Paper Rocket Splash Screen.
  * All frame-by-frame timeline reads are strictly deferred to Draw / GraphicsLayer phases
- * with a pre-baked trajectory LUT so Compose performs zero recompositions and zero layout passes.
+ * with a pre-baked trajectory LUT, zero per-frame heap allocations, and dt-clamped Choreographer
+ * timing so cold-start warmup never causes skips or stutter.
  */
 @Composable
 fun PeykRocketSplashScreen(
@@ -326,29 +359,33 @@ fun PeykRocketSplashScreen(
     modifier: Modifier = Modifier
 ) {
     val buffer = remember { SplashStageScratchBuffer() }
-    val timeline = remember { Animatable(0f) }
+    val timeline = remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
-        // Wait for initial composition/layout frame before starting 6-second timeline clock
-        withFrameNanos { }
-        timeline.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = SPLASH_DURATION_MS, easing = LinearEasing)
-        )
+        // Wait for cold-start surface setup, typeface loading & initial shader warmup frames
+        // before advancing the 6-second flight clock.
+        repeat(4) { withFrameNanos { } }
+        var lastNanos = 0L
+        var elapsedMs = 0f
+        while (elapsedMs < SPLASH_DURATION_MS) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    // Cap single-frame delta at 36ms so any background OS/GC hitch never
+                    // teleports the 3D rocket across the sky.
+                    val dtMs = ((frameNanos - lastNanos) / 1_000_000f).coerceIn(0f, 36f)
+                    elapsedMs += dtMs
+                    timeline.floatValue = (elapsedMs / SPLASH_DURATION_MS).coerceIn(0f, 1f)
+                }
+                lastNanos = frameNanos
+            }
+        }
+        timeline.floatValue = 1f
         onFinished()
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer {
-                val p = timeline.value
-                alpha = if (p > 0.91f) {
-                    (1f - ((p - 0.91f) / 0.09f)).coerceIn(0f, 1f)
-                } else {
-                    1f
-                }
-            }
             .background(SplashSkyBrush)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -362,7 +399,7 @@ fun PeykRocketSplashScreen(
             val h = size.height
             if (w <= 1f || h <= 1f) return@Canvas
             val minDim = min(w, h)
-            val p = timeline.value
+            val p = timeline.floatValue
 
             buffer.ensureBaked(w, h)
             val heroCenter = buffer.heroCenter
@@ -381,39 +418,33 @@ fun PeykRocketSplashScreen(
                 for (ringIdx in 0 until 3) {
                     val ringP = (waveU + ringIdx * 0.33f) % 1f
                     val ringR = minDim * (0.14f + ringP * 0.32f)
-                    val ringFade = (1f - ringP).pow(1.45f) * (if (p > 0.86f) (1f - (p - 0.86f) / 0.14f) else 0.34f)
-                    drawCircle(
-                        color = (if (ringIdx % 2 == 0) SplashBrandTeal else SplashEmerald)
-                            .copy(alpha = ringFade.coerceIn(0f, 1f)),
-                        radius = ringR,
-                        center = heroCenter,
-                        style = SplashRingStrokes[ringIdx]
-                    )
+                    val ringFade = (1f - ringP).pow(1.45f) *
+                        (if (p > 0.85f) (1f - (p - 0.85f) / 0.13f).coerceIn(0f, 1f) * 0.34f else 0.34f)
+                    if (ringFade > 0.006f) {
+                        drawCircle(
+                            color = (if (ringIdx % 2 == 0) SplashBrandTeal else SplashEmerald)
+                                .copy(alpha = ringFade),
+                            radius = ringR,
+                            center = heroCenter,
+                            style = SplashRingStrokes[ringIdx]
+                        )
+                    }
                 }
             }
 
-            // 2. Sample Pre-baked 3D Rocket Pose (zero Bezier recomputation)
-            val rocketWorld = buffer.sampleWorld(p)
-            val forward = buffer.sampleForward(p)
-            val rollAngle = buffer.sampleRoll(p)
-            val modelScale = buffer.sampleScale(p)
-
-            val worldUp = RocketVec3(0f, -1f, 0f)
-            val rawRight = forward.cross(worldUp).let {
-                if (it.dot(it) < 1e-4f) RocketVec3(1f, 0f, 0f) else it.normalized()
-            }
-            val rawUp = rawRight.cross(forward).normalized()
-            val cosR = cos(rollAngle)
-            val sinR = sin(rollAngle)
-            val right = (rawRight * cosR + rawUp * sinR).normalized()
-            val up = right.cross(forward).normalized()
+            // 2. Sample Pre-baked 3D Rocket Pose In-Place (zero heap allocations)
+            val (_, modelScale) = buffer.samplePoseInPlace(p)
+            val rocketWorld = buffer.scratchWorld
+            val forward = buffer.scratchForward
+            val right = buffer.scratchRight
+            val up = buffer.scratchUp
 
             // 3. Soft Ground / Cloud Shadow under Rocket
             val rocketProj = projectSplash3D(rocketWorld, heroCenter)
             val shadowAlpha = when {
                 p < 0.20f -> (p / 0.20f) * 0.08f
                 p < 0.84f -> 0.11f
-                else -> (1f - ((p - 0.84f) / 0.16f)).coerceIn(0f, 1f) * 0.11f
+                else -> (1f - ((p - 0.84f) / 0.14f)).coerceIn(0f, 1f) * 0.11f
             }
             if (shadowAlpha > 0.005f) {
                 val shadowW = modelScale * 1.05f
@@ -426,14 +457,15 @@ fun PeykRocketSplashScreen(
             }
 
             // 4. Layered Smoke Contrail Ribbon + Low-Overdraw Volumetric Puffs
+            val exitTrailFade = if (p > 0.88f) (1f - ((p - 0.88f) / 0.11f)).coerceIn(0f, 1f) else 1f
             val trailWindow = if (p < 0.44f) 0.24f else 0.18f
             val trailFadeGlobal = when {
                 p < 0.42f -> 1f
                 p < 0.80f -> (1f - ((p - 0.42f) / 0.18f)).coerceIn(0.24f, 1f)
-                else -> 1f
+                else -> exitTrailFade
             }
 
-            if (p < 0.48f || p >= 0.80f) {
+            if ((p < 0.48f || p >= 0.80f) && trailFadeGlobal > 0.01f) {
                 val count = buffer.trailPoints.size
                 val arcSpan = if (p >= 0.80f) 0.16f else 0.22f
                 val maxSegDist = minDim * 0.45f
@@ -450,7 +482,7 @@ fun PeykRocketSplashScreen(
                     val endPt = buffer.trailPoints[i + 1]
                     if (hypot((endPt.x - startPt.x).toDouble(), (endPt.y - startPt.y).toDouble()) < maxSegDist) {
                         drawLine(
-                            color = SmokeCloudCool.copy(alpha = segAlpha * 0.46f),
+                            color = SmokeCloudCool.copy(alpha = segAlpha * 0.44f),
                             start = startPt,
                             end = endPt,
                             strokeWidth = (1f - age) * 16f + 4.5f,
@@ -467,51 +499,53 @@ fun PeykRocketSplashScreen(
                 }
             }
 
-            val puffCount = buffer.smokeCount
-            for (idx in 0 until puffCount) {
-                val frac = idx / puffCount.toFloat()
-                val sampleP = (p - frac * trailWindow).coerceAtLeast(0f)
-                if (sampleP <= 0.002f) continue
+            if (exitTrailFade > 0.01f) {
+                val puffCount = buffer.smokeCount
+                val hoverDim = if (p in 0.42f..0.80f) 0.56f else 0.90f
+                for (idx in 0 until puffCount) {
+                    val frac = idx / puffCount.toFloat()
+                    val sampleP = (p - frac * trailWindow).coerceAtLeast(0f)
+                    if (sampleP <= 0.002f) continue
 
-                val basePt = buffer.sampleTailOffset(sampleP)
-                val age = ((p - sampleP) / trailWindow).coerceIn(0f, 1f)
-                val seedPhase = idx * 2.39996f
-                val swayX = cos(seedPhase + age * 2.6f) * (6f + age * 26f)
-                val swayY = sin(seedPhase * 1.3f + age * 2.1f) * (5f + age * 20f) - age * 14f
-                val px = basePt.x + swayX
-                val py = basePt.y + swayY
+                    val basePt = buffer.sampleTailOffset(sampleP)
+                    val age = ((p - sampleP) / trailWindow).coerceIn(0f, 1f)
+                    val seedPhase = idx * 2.39996f
+                    val swayX = cos(seedPhase + age * 2.6f) * (6f + age * 26f)
+                    val swayY = sin(seedPhase * 1.3f + age * 2.1f) * (5f + age * 20f) - age * 14f
+                    val px = basePt.x + swayX
+                    val py = basePt.y + swayY
 
-                val puffRadius = (minDim * 0.020f) * (0.58f + age * 2.45f) * (0.85f + 0.3f * ((idx % 3) / 2f))
-                val puffAlpha = ((1f - age).pow(1.35f) * (0.52f + 0.16f * (idx % 2))) *
-                    (if (p in 0.42f..0.80f) 0.56f else 0.90f)
+                    val puffRadius = (minDim * 0.022f) * (0.62f + age * 2.45f) * (0.85f + 0.3f * ((idx % 3) / 2f))
+                    val puffAlpha = ((1f - age).pow(1.35f) * (0.52f + 0.16f * (idx % 2))) * hoverDim * exitTrailFade
 
-                if (puffAlpha > 0.015f) {
-                    drawCircle(
-                        color = SmokeCloudCool.copy(alpha = puffAlpha * 0.44f),
-                        radius = puffRadius * 1.10f,
-                        center = Offset(px + 2.2f, py + 3.2f)
-                    )
-                    drawCircle(
-                        color = SmokeCloudLight.copy(alpha = puffAlpha * 0.88f),
-                        radius = puffRadius * 0.82f,
-                        center = Offset(px - puffRadius * 0.10f, py - puffRadius * 0.10f)
-                    )
+                    if (puffAlpha > 0.015f) {
+                        drawCircle(
+                            color = SmokeCloudCool.copy(alpha = puffAlpha * 0.42f),
+                            radius = puffRadius * 1.10f,
+                            center = Offset(px + 2.2f, py + 3.2f)
+                        )
+                        drawCircle(
+                            color = SmokeCloudLight.copy(alpha = puffAlpha * 0.88f),
+                            radius = puffRadius * 0.84f,
+                            center = Offset(px - puffRadius * 0.10f, py - puffRadius * 0.10f)
+                        )
+                    }
                 }
             }
 
             if (p in 0.38f..0.81f) {
                 val hoverU = ((p - 0.38f) / 0.43f).coerceIn(0f, 1f)
                 val tailProj = buffer.sampleTailOffset(p)
-                for (k in 0 until 6) {
-                    val kp = (hoverU * 2.6f + k / 6f) % 1f
+                for (k in 0 until 5) {
+                    val kp = (hoverU * 2.6f + k / 5f) % 1f
                     val spread = ((k % 3) - 1) * (8f + kp * 14f)
                     val dist = 10f + kp * 54f
                     val wx = tailProj.x - forward.x * dist + spread
                     val wy = tailProj.y - forward.y * dist - kp * 8f
                     val wRadius = 6f + kp * 12f
-                    val wAlpha = (1f - kp).pow(1.4f) * 0.52f
+                    val wAlpha = (1f - kp).pow(1.4f) * 0.50f
                     drawCircle(
-                        color = SmokeCloudCool.copy(alpha = wAlpha * 0.42f),
+                        color = SmokeCloudCool.copy(alpha = wAlpha * 0.40f),
                         radius = wRadius * 1.08f,
                         center = Offset(wx + 1.5f, wy + 2f)
                     )
@@ -524,23 +558,25 @@ fun PeykRocketSplashScreen(
             }
 
             // 5. Render High-Contrast 3D Origami Paper Rocket Mesh for Bright Sky
-            drawOrigamiPaperRocketMesh(
-                centerWorld = rocketWorld,
-                forward = forward,
-                right = right,
-                up = up,
-                modelScale = modelScale,
-                projectionPivot = heroCenter,
-                accent = SplashBrandBlue,
-                trimColor = if (p >= 0.40f) SplashEmerald else SplashBrandTeal,
-                buffer = buffer.rocketBuffer,
-                paperLight = Color(0xFFFFFFFF),
-                paperShade = Color(0xFFCBD5E1),
-                paperEdge = PaperEdgeSlate.copy(alpha = 0.84f)
-            )
+            if (p < 0.99f) {
+                drawOrigamiPaperRocketMesh(
+                    centerWorld = rocketWorld,
+                    forward = forward,
+                    right = right,
+                    up = up,
+                    modelScale = modelScale,
+                    projectionPivot = heroCenter,
+                    accent = SplashBrandBlue,
+                    trimColor = if (p >= 0.40f) SplashEmerald else SplashBrandTeal,
+                    buffer = buffer.rocketBuffer,
+                    paperLight = PaperLightFace,
+                    paperShade = PaperShadeFace,
+                    paperEdge = PaperEdgeStroke
+                )
+            }
         }
 
-        // Brand Wordmark ("پیک") + Subtitle ("پیام‌رسان آفلاین") — purely GPU graphicsLayer driven
+        // Brand Wordmark ("پیک") + Subtitle ("پیام‌رسان آفلاین") — GPU hardware-cached layer
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -557,12 +593,13 @@ fun PeykRocketSplashScreen(
                 color = SplashInkDark,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.graphicsLayer {
-                    val p = timeline.value
+                    compositingStrategy = CompositingStrategy.Offscreen
+                    val p = timeline.floatValue
                     alpha = when {
                         p < 0.34f -> 0f
                         p < 0.48f -> ((p - 0.34f) / 0.14f).coerceIn(0f, 1f)
-                        p < 0.90f -> 1f
-                        else -> (1f - ((p - 0.90f) / 0.10f)).coerceIn(0f, 1f)
+                        p < 0.88f -> 1f
+                        else -> (1f - ((p - 0.88f) / 0.10f)).coerceIn(0f, 1f)
                     }
                     val enterU = ((p - 0.34f) / 0.14f).coerceIn(0f, 1f)
                     val easeOut = 1f - (1f - enterU).pow(2)
@@ -577,12 +614,13 @@ fun PeykRocketSplashScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.graphicsLayer {
-                    val p = timeline.value
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                    val p = timeline.floatValue
                     alpha = when {
                         p < 0.43f -> 0f
                         p < 0.57f -> ((p - 0.43f) / 0.14f).coerceIn(0f, 1f)
-                        p < 0.90f -> 1f
-                        else -> (1f - ((p - 0.90f) / 0.10f)).coerceIn(0f, 1f)
+                        p < 0.88f -> 1f
+                        else -> (1f - ((p - 0.88f) / 0.10f)).coerceIn(0f, 1f)
                     }
                     val subU = ((p - 0.43f) / 0.14f).coerceIn(0f, 1f)
                     translationY = if (p < 0.57f) (1f - subU).pow(2) * 18f else 0f
@@ -592,7 +630,7 @@ fun PeykRocketSplashScreen(
                     modifier = Modifier
                         .width(22.dp)
                         .height(1.dp)
-                        .background(SplashBrandBlue.copy(alpha = 0.42f))
+                        .background(DividerLineBlue)
                 )
                 Text(
                     text = "پیام‌رسان آفلاین",
@@ -607,23 +645,25 @@ fun PeykRocketSplashScreen(
                     modifier = Modifier
                         .width(22.dp)
                         .height(1.dp)
-                        .background(SplashBrandBlue.copy(alpha = 0.42f))
+                        .background(DividerLineBlue)
                 )
             }
             Spacer(modifier = Modifier.height(24.dp))
-            // Crisp Light-Theme Flight Progress Capsule rendered purely in Draw phase (zero measure/layout cost)
+            // Crisp Light-Theme Flight Progress Capsule rendered purely in Draw phase (no extra clip layer)
             Canvas(
                 modifier = Modifier
                     .width(152.dp)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(50))
             ) {
-                val p = timeline.value
-                val barProgress = ((p - 0.05f) / 0.85f).coerceIn(0f, 1f)
+                val p = timeline.floatValue
+                val fadeOut = if (p > 0.88f) (1f - ((p - 0.88f) / 0.10f)).coerceIn(0f, 1f) else 1f
+                if (fadeOut <= 0.01f) return@Canvas
+                val barProgress = ((p - 0.05f) / 0.83f).coerceIn(0f, 1f)
                 val radius = CornerRadius(size.height * 0.5f, size.height * 0.5f)
                 drawRoundRect(
                     color = ProgressTrackColor,
-                    cornerRadius = radius
+                    cornerRadius = radius,
+                    alpha = fadeOut
                 )
                 if (barProgress > 0f) {
                     val fillW = size.width * barProgress
@@ -632,7 +672,8 @@ fun PeykRocketSplashScreen(
                         brush = SplashProgressBrush,
                         topLeft = Offset(startX, 0f),
                         size = Size(fillW, size.height),
-                        cornerRadius = radius
+                        cornerRadius = radius,
+                        alpha = fadeOut
                     )
                 }
             }

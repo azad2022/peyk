@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -59,13 +60,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.games.ActiveGameSession
 import com.example.games.ChessActionPayload
 import com.example.games.ChessAudioEngine
@@ -293,7 +297,10 @@ fun Chess3DGameView(
         val bestMove = withContext(Dispatchers.Default) {
             ChessEngine.chooseBestMove(gameState, depth = 3)
         }
-        if (bestMove != null) {
+        if (bestMove != null &&
+            gameState.currentTurnColor == ChessEngine.BLACK &&
+            gameState.result == ChessGameResult.ONGOING
+        ) {
             val prevSnapshot = gameState
             val next = ChessEngine.applyMove(
                 state = prevSnapshot,
@@ -564,7 +571,8 @@ fun Chess3DGameView(
                     }
                     val curSel = selectedSquare
                     if (curSel != null) {
-                        val targets = legalMovesForSelected.filter { it.toSq == tappedSq }
+                        val targets = ChessEngine.legalMovesFrom(gameState, curSel)
+                            .filter { it.toSq == tappedSq }
                         if (targets.isNotEmpty()) {
                             if (targets.any { it.promotionType != 0 }) {
                                 pendingPromotion = curSel to tappedSq
@@ -584,6 +592,20 @@ fun Chess3DGameView(
                         }
                     } else {
                         selectedSquare = null
+                    }
+                },
+                onDirectMove = { fromSq, toSq ->
+                    if (!isMyTurn || gameState.result != ChessGameResult.ONGOING || pendingPromotion != null) {
+                        return@Chess3DBoard
+                    }
+                    val targets = ChessEngine.legalMovesFrom(gameState, fromSq)
+                        .filter { it.toSq == toSq }
+                    if (targets.isNotEmpty()) {
+                        if (targets.any { it.promotionType != 0 }) {
+                            pendingPromotion = fromSq to toSq
+                        } else {
+                            dispatchMove(fromSq, toSq, promotionType = 0)
+                        }
                     }
                 }
             )
@@ -628,24 +650,41 @@ fun Chess3DGameView(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val promoIsWhite = gameState.currentTurnColor == ChessEngine.WHITE
                                 val choices = listOf(
-                                    Triple(ChessEngine.QUEEN, "♕", "وزیر"),
-                                    Triple(ChessEngine.ROOK, "♖", "رخ"),
-                                    Triple(ChessEngine.BISHOP, "♗", "فیل"),
-                                    Triple(ChessEngine.KNIGHT, "♘", "اسب")
+                                    Triple(
+                                        ChessEngine.QUEEN,
+                                        if (promoIsWhite) R.drawable.img_chess_w_queen else R.drawable.img_chess_b_queen,
+                                        "وزیر"
+                                    ),
+                                    Triple(
+                                        ChessEngine.ROOK,
+                                        if (promoIsWhite) R.drawable.img_chess_w_rook else R.drawable.img_chess_b_rook,
+                                        "رخ"
+                                    ),
+                                    Triple(
+                                        ChessEngine.BISHOP,
+                                        if (promoIsWhite) R.drawable.img_chess_w_bishop else R.drawable.img_chess_b_bishop,
+                                        "فیل"
+                                    ),
+                                    Triple(
+                                        ChessEngine.KNIGHT,
+                                        if (promoIsWhite) R.drawable.img_chess_w_knight else R.drawable.img_chess_b_knight,
+                                        "اسب"
+                                    )
                                 )
-                                choices.forEach { (pType, glyph, labelFa) ->
+                                choices.forEach { (pType, imgRes, labelFa) ->
                                     Surface(
                                         onClick = {
                                             pendingPromotion = null
                                             dispatchMove(promoPair.first, promoPair.second, pType)
                                         },
                                         shape = RoundedCornerShape(14.dp),
-                                        color = Color.White.copy(alpha = 0.12f),
-                                        border = BorderStroke(1.dp, boardTheme.frameTrim.copy(alpha = 0.45f)),
+                                        color = Color.White.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, boardTheme.frameTrim.copy(alpha = 0.48f)),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .heightIn(min = 68.dp)
+                                            .heightIn(min = 76.dp)
                                             .testTag("chess_promo_$pType")
                                     ) {
                                         Column(
@@ -653,8 +692,13 @@ fun Chess3DGameView(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.Center
                                         ) {
-                                            Text(text = glyph, fontSize = 24.sp, color = boardTheme.frameTrim)
-                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Image(
+                                                painter = painterResource(id = imgRes),
+                                                contentDescription = labelFa,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.size(40.dp)
+                                            )
+                                            Spacer(modifier = Modifier.height(4.dp))
                                             Text(
                                                 text = labelFa,
                                                 style = MaterialTheme.typography.labelSmall,

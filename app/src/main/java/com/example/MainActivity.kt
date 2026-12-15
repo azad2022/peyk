@@ -111,19 +111,39 @@ class MainActivity : ComponentActivity() {
         val container = (application as PeykApplication).container
 
         setContent {
-            val settings by container.prefsRepository.settingsFlow.collectAsStateWithLifecycle(
-                initialValue = com.example.data.prefs.UserSettings()
-            )
+            var showSplash by rememberSaveable { mutableStateOf(true) }
+            var splashFinished by remember { mutableStateOf(false) }
+            var mountMainContent by rememberSaveable { mutableStateOf(!showSplash) }
+            val onSplashFinished = remember { { splashFinished = true } }
+
+            LaunchedEffect(splashFinished) {
+                if (splashFinished && showSplash) {
+                    mountMainContent = true
+                    // Warm 2 frames behind the opaque light sky so NavHost + HomeScreen
+                    // finish initial composition/layout before crossfading out.
+                    androidx.compose.runtime.withFrameNanos { }
+                    androidx.compose.runtime.withFrameNanos { }
+                    showSplash = false
+                }
+            }
+
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                PeykTheme(
-                    visualStyle = settings.chatVisualStyle,
-                    darkMode = settings.darkMode,
-                    fontScale = settings.fontScale
-                ) {
-                    PeykNavApp(
-                        container = container,
-                        settings = settings
-                    )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (mountMainContent || !showSplash) {
+                        PeykMainShell(
+                            container = container,
+                            showSplash = showSplash
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = showSplash,
+                        exit = fadeOut(animationSpec = tween(durationMillis = 260))
+                    ) {
+                        PeykRocketSplashScreen(
+                            onFinished = onSplashFinished
+                        )
+                    }
                 }
             }
         }
@@ -131,9 +151,31 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+private fun PeykMainShell(
+    container: AppContainer,
+    showSplash: Boolean
+) {
+    val settings by container.prefsRepository.settingsFlow.collectAsStateWithLifecycle(
+        initialValue = com.example.data.prefs.UserSettings()
+    )
+    PeykTheme(
+        visualStyle = settings.chatVisualStyle,
+        darkMode = settings.darkMode,
+        fontScale = settings.fontScale
+    ) {
+        PeykNavApp(
+            container = container,
+            settings = settings,
+            showSplash = showSplash
+        )
+    }
+}
+
+@Composable
 private fun PeykNavApp(
     container: AppContainer,
-    settings: com.example.data.prefs.UserSettings
+    settings: com.example.data.prefs.UserSettings,
+    showSplash: Boolean
 ) {
     val visualStyle = settings.chatVisualStyle
     val completedSpotlightSections = settings.completedSpotlightSections
@@ -149,20 +191,10 @@ private fun PeykNavApp(
     }
     var incomingInvite by remember { mutableStateOf<CallSignalingEvent.IncomingInvite?>(null) }
     val incomingGameInvite by container.gameSessionManager.incomingInvite.collectAsStateWithLifecycle()
-    var showSplash by rememberSaveable { mutableStateOf(true) }
-    var mountMainContent by remember { mutableStateOf(false) }
     var isAppUnlocked by rememberSaveable { mutableStateOf(false) }
     var activeAuthChallenge by remember { mutableStateOf<AuthSignalingEvent.ChallengeReceived?>(null) }
     var authChallengeError by remember { mutableStateOf<String?>(null) }
     var authChallengeBusy by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        if (!mountMainContent) {
-            androidx.compose.runtime.withFrameNanos { }
-            androidx.compose.runtime.withFrameNanos { }
-            mountMainContent = true
-        }
-    }
 
     val requiresAppLock = isPreferencesHydrated && settings.appLockEnabled && !isAppUnlocked
 
@@ -209,11 +241,10 @@ private fun PeykNavApp(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (mountMainContent || !showSplash) {
-            NavHost(
-                navController = navController,
-                startDestination = HomeRoute
-            ) {
+        NavHost(
+            navController = navController,
+            startDestination = HomeRoute
+        ) {
             composable<HomeRoute> {
                 val vm: HomeViewModel = viewModel(factory = HomeViewModel.Factory(container))
                 val state by vm.uiState.collectAsStateWithLifecycle()
@@ -233,6 +264,7 @@ private fun PeykNavApp(
                     onSelectFolder = vm::onSelectFolder,
                     onDiscoverPeers = vm::discoverPeers,
                     onConnectPeer = vm::connectToPeer,
+                    onCancelConnect = vm::cancelConnect,
                     onCreateHostGroup = vm::createHostGroup,
                     onDisconnectWifiDirect = vm::disconnectWifiDirect,
                     hasWifiPermissions = vm::hasWifiPermissions,
@@ -498,7 +530,6 @@ private fun PeykNavApp(
                 )
             }
         }
-        }
 
         IncomingCallBanner(
             event = incomingInvite,
@@ -540,15 +571,6 @@ private fun PeykNavApp(
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
         )
-
-        AnimatedVisibility(
-            visible = showSplash,
-            exit = fadeOut(animationSpec = tween(durationMillis = 220))
-        ) {
-            PeykRocketSplashScreen(
-                onFinished = { showSplash = false }
-            )
-        }
 
         if (!showSplash && requiresAppLock) {
             AppLockPinGateOverlay(

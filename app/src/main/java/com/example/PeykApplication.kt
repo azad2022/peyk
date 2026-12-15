@@ -62,6 +62,9 @@ class PeykApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        container.transportEngine.onDiagnosticLog = { msg ->
+            container.wifiDirectManager.logExternalEvent(msg)
+        }
         container.wifiDirectManager.initialize()
         appScope.launch {
             container.chatRepository.ensureSavedMessagesExists()

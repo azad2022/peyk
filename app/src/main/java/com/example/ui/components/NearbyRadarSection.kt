@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import android.net.wifi.p2p.WifiP2pDevice
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -36,6 +37,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LinkOff
@@ -49,16 +54,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import com.example.p2p.WifiDirectCompatibility
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +83,7 @@ import com.example.ui.theme.CallRejectRed
 import com.example.ui.theme.LocalChatPalette
 import com.example.ui.theme.OnlineGreen
 import com.example.ui.viewmodel.HomeUiState
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -82,6 +96,7 @@ fun NearbyPeersRadarSection(
     onCreateHostGroup: () -> Unit,
     onDisconnect: () -> Unit,
     onOpenActiveChat: (String) -> Unit,
+    onCancelConnect: () -> Unit = {},
     spotlightState: SpotlightTourState? = null
 ) {
     val palette = LocalChatPalette.current
@@ -576,8 +591,24 @@ fun NearbyPeersRadarSection(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            TextButton(
+                                onClick = onCancelConnect,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("cancel_connect_banner_button")
+                            ) {
+                                Text(
+                                    text = "لغو",
+                                    color = CallRejectRed,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
                         }
                     }
                 }
@@ -606,14 +637,26 @@ fun NearbyPeersRadarSection(
                             WifiP2pDevice.CONNECTED -> {
                                 if (uiState.activeConnection.isSocketConnected && !activeSocketPeerId.isNullOrBlank()) {
                                     onOpenActiveChat(activeSocketPeerId)
+                                } else {
+                                    onConnectPeer(device)
                                 }
                             }
                             else -> onConnectPeer(device)
                         }
                     },
+                    onCancelConnect = onCancelConnect,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
+        }
+
+        // 5. Collapsible Live P2P Diagnostics Card
+        item {
+            P2pDiagnosticsCard(
+                uiState = uiState,
+                accent = palette.accent,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
         }
     }
 }
@@ -632,6 +675,43 @@ private fun FlightEmptyAirspaceDeck(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (palette.isDark) 0.45f else 0.65f),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+                modifier = Modifier.weight(1f)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.FlightTakeoff,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "۱. پویش دوتایی (پیشنهادی)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "روی هر دو گوشی «پویش هوایی» را بزنید تا یکدیگر را ببینند؛ سپس «اتصال» و «تایید» را بپذیرید.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (palette.isDark) 0.45f else 0.65f),
@@ -655,54 +735,179 @@ private fun FlightEmptyAirspaceDeck(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "۱. برج میزبان",
+                        text = "۲. برج میزبان (گروهی)",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "روی گوشی اول «ایجاد میزبان» را فعال کنید.",
+                        text = "برای اتصال چند گوشی: یکی «ایجاد میزبان» و بقیه اسکن بزنند. اگر دیده نشد از روش ۱ بروید.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 17.sp
                     )
                 }
             }
+        }
+    }
+}
 
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (palette.isDark) 0.45f else 0.65f),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.22f)),
-                modifier = Modifier.weight(1f)
+@Composable
+private fun P2pDiagnosticsCard(
+    uiState: HomeUiState,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalChatPalette.current
+    val clipboard = LocalClipboardManager.current
+    var expanded by remember { mutableStateOf(false) }
+    var copiedFeedback by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedFeedback) {
+        if (copiedFeedback) {
+            delay(2000L)
+            copiedFeedback = false
+        }
+    }
+
+    val wifi = uiState.wifiState
+    val readiness = uiState.scanReadiness
+    val conn = uiState.activeConnection
+    val summaryReport = remember(wifi, readiness, conn) {
+        buildString {
+            appendLine("=== PEYK Wi-Fi Direct Diagnostics ===")
+            appendLine("Device: ${wifi.localDeviceName} (${wifi.localDeviceAddress.ifBlank { "unknown" }})")
+            appendLine("SDK=${android.os.Build.VERSION.SDK_INT} | Model=${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+            appendLine("P2P: supported=${wifi.isSupported}, enabled=${wifi.isWifiP2pEnabled}, discovering=${wifi.isDiscovering}")
+            appendLine("Readiness: perms=${readiness.hasAllPermissions}, gps=${readiness.isGpsLocationEnabled}, wifi=${readiness.isWifiEnabled}, vpn=${readiness.isVpnActive}")
+            appendLine("Group: connected=${wifi.isConnected}, isGO=${wifi.isGroupOwner}, goIp=${wifi.groupOwnerIp ?: "-"}, ssid=${wifi.hostNetworkName.ifBlank { "-" }}, freq=${wifi.hostFrequencyMhz}")
+            appendLine("Socket: connected=${conn.isSocketConnected}, peerId=${conn.peerId ?: "-"}, peerIp=${conn.peerIp ?: "-"}, peersCount=${wifi.peers.size}")
+            appendLine("Status: ${wifi.statusMessage}")
+            appendLine("--- Logs (${wifi.diagnosticLogs.size}) ---")
+            wifi.diagnosticLogs.forEach { appendLine(it) }
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (palette.isDark) 0.72f else 0.9f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize()
+            .testTag("p2p_diagnostics_card")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(accent.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
+                Icon(
+                    imageVector = Icons.Filled.BugReport,
+                    contentDescription = "گزارش زنده عیب‌یابی شبکه",
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "گزارش زنده عیب‌یابی شبکه (${wifi.diagnosticLogs.size})",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = if (expanded) "بستن گزارش" else "باز کردن گزارش",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            if (expanded) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.FlightTakeoff,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "دستگاه: ${wifi.localDeviceName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "نقش: ${if (wifi.isGroupOwner) "میزبان (GO)" else if (wifi.isConnected) "کلاینت" else "آماده"} • سوکت: ${if (conn.isSocketConnected) "متصل (${conn.peerIp ?: "-"})" else "غیرمتصل"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(summaryReport))
+                                copiedFeedback = true
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("copy_p2p_diagnostics_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (copiedFeedback) "کپی شد ✓" else "کپی گزارش",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "۲. پرواز و پویش",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "با گوشی دوم اسکن را بزنید تا هدف پیدا شود.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 17.sp
-                    )
+
+                    if (wifi.diagnosticLogs.isEmpty()) {
+                        Text(
+                            text = "هنوز رویدادی ثبت نشده است؛ دکمه «پویش هوایی» یا «ایجاد میزبان» را بزنید.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.padding(10.dp)
+                            ) {
+                                wifi.diagnosticLogs.asReversed().forEach { line ->
+                                    Text(
+                                        text = line,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.5.sp,
+                                            lineHeight = 15.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -715,6 +920,7 @@ private fun PeerDevice3DCard(
     accent: Color,
     isConnecting: Boolean = false,
     onAction: () -> Unit,
+    onCancelConnect: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isConnected = device.status == WifiP2pDevice.CONNECTED
@@ -793,7 +999,9 @@ private fun PeerDevice3DCard(
             val palette = LocalChatPalette.current
             Button(
                 onClick = {
-                    if (!showConnectingSpinner) {
+                    if (showConnectingSpinner) {
+                        onCancelConnect()
+                    } else {
                         onAction()
                     }
                 },

@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import com.example.data.local.FileDownloadState
 import com.example.data.local.PeykDatabase
 import com.example.data.prefs.UserPreferencesRepository
@@ -8,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
+@Immutable
 data class PeykStorageStats(
     val cacheBytes: Long = 0L,
     val mediaBytes: Long = 0L,

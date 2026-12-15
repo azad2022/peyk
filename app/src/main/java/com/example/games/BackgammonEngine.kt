@@ -719,11 +719,13 @@ object BackgammonEngine {
         visitedCount: IntArray
     ): Int {
         if (remainingDice.isEmpty() || state.winnerColor != 0) return 0
+
+        val diceSig = remainingDice.sorted().hashCode().toLong()
+        val key = boardHash(state) xor (diceSig shl 32) xor (remainingDice.size.toLong() shl 49)
+        memo[key]?.let { return it }
+
         if (visitedCount[0] > 1200) return 0
         visitedCount[0]++
-
-        val key = boardHash(state) xor (remainingDice.size.toLong() shl 41)
-        memo[key]?.let { return it }
 
         var best = 0
         val distinct = remainingDice.distinct()

@@ -284,15 +284,16 @@ class GameSystemTest {
             }
         }
 
+        val list = composeRule.onNodeWithTag("games_hub_list")
+        list.performScrollToNode(hasTestTag("play_ttt_bot_button"))
         composeRule.onNodeWithTag("play_ttt_bot_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(GameLaunchMode.VS_BOT, launchedMode)
 
+        list.performScrollToNode(hasTestTag("install_sample_game_button"))
         composeRule.onNodeWithTag("install_sample_game_button").performClick()
         composeRule.waitForIdle()
         assertTrue(sampleInstalled)
-
-        val list = composeRule.onNodeWithTag("games_hub_list")
         list.performScrollToNode(hasTestTag("installed_game_card_com.custom.snake"))
         composeRule.onNodeWithText("مار و پله").assertIsDisplayed()
         list.performScrollToNode(hasTestTag("play_custom_local_com.custom.snake"))

@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -10,24 +11,26 @@ import com.example.data.prefs.UserSettings
 import com.example.data.prefs.VideoCallQuality
 import com.example.data.repository.ChatRepository
 import com.example.data.repository.PeykStorageStats
-import com.example.p2p.ActivePeerConnection
-import com.example.p2p.WifiDirectState
 import com.example.ui.theme.AppDarkMode
 import com.example.ui.theme.ChatVisualStyle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 
+@Immutable
 data class SettingsUiState(
     val settings: UserSettings = UserSettings(),
     val localDeviceId: String = "",
     val localWifiDeviceName: String = "",
-    val connection: ActivePeerConnection = ActivePeerConnection(),
-    val wifiState: WifiDirectState = WifiDirectState(),
+    val isWifiP2pEnabled: Boolean = false,
+    val isSocketConnected: Boolean = false,
+    val connectedPeerName: String = "",
     val storageStats: PeykStorageStats = PeykStorageStats(),
     val isRefreshingStorage: Boolean = false,
     val isBusyStorageOp: Boolean = false,
@@ -50,6 +53,14 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         StorageUiTuple(stats, refreshing, busy, feedback)
     }
 
+    private val connectionSummaryFlow = container.transportEngine.connection
+        .map { it.isSocketConnected to it.peerName }
+        .distinctUntilChanged()
+
+    private val wifiSummaryFlow = container.wifiDirectManager.state
+        .map { it.isWifiP2pEnabled to it.localDeviceName }
+        .distinctUntilChanged()
+
     private data class StorageUiTuple(
         val stats: PeykStorageStats,
         val refreshing: Boolean,
@@ -59,16 +70,17 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     val uiState: StateFlow<SettingsUiState> = combine(
         container.prefsRepository.settingsFlow,
-        container.transportEngine.connection,
-        container.wifiDirectManager.state,
+        connectionSummaryFlow,
+        wifiSummaryFlow,
         storageFlagsFlow
-    ) { settings, conn, wifi, tuple ->
+    ) { settings, connSummary, wifiSummary, tuple ->
         SettingsUiState(
             settings = settings,
             localDeviceId = container.transportEngine.localDeviceId,
-            localWifiDeviceName = wifi.localDeviceName,
-            connection = conn,
-            wifiState = wifi,
+            localWifiDeviceName = wifiSummary.second,
+            isWifiP2pEnabled = wifiSummary.first,
+            isSocketConnected = connSummary.first,
+            connectedPeerName = connSummary.second,
             storageStats = tuple.stats,
             isRefreshingStorage = tuple.refreshing,
             isBusyStorageOp = tuple.busy,

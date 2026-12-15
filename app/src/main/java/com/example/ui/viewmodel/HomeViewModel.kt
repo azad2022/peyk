@@ -164,7 +164,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     fun discoverPeers() {
         container.transportEngine.clearManualDisconnectCooldown()
-        container.wifiDirectManager.discoverPeers()
+        val hasLiveSocket = container.transportEngine.connection.value.isSocketConnected
+        container.wifiDirectManager.discoverPeers(allowExitEmptyHostGroup = !hasLiveSocket)
     }
 
     fun refreshScanReadiness(): ScanReadinessState = container.wifiDirectManager.refreshScanReadiness()
@@ -172,6 +173,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     fun connectToPeer(device: WifiP2pDevice) {
         container.transportEngine.clearManualDisconnectCooldown()
         container.wifiDirectManager.connectToPeer(device)
+    }
+
+    fun cancelConnect() {
+        container.wifiDirectManager.cancelConnect()
     }
 
     fun createHostGroup() {

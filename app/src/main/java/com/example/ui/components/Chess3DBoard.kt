@@ -1,33 +1,49 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.games.ChessEngine
 import com.example.games.ChessMove
 import com.example.games.ChessState
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 enum class ChessBoardTheme(
@@ -45,58 +61,62 @@ enum class ChessBoardTheme(
     val whitePieceShade: Color,
     val blackPieceLight: Color,
     val blackPieceMid: Color,
-    val blackPieceShade: Color
+    val blackPieceShade: Color,
+    val woodTintAlpha: Float
 ) {
     ROYAL_WALNUT(
         id = "walnut",
         titleFa = "گردوی سلطنتی",
-        backdropTop = Color(0xFF121016),
-        backdropBottom = Color(0xFF211714),
-        frameOuter = Color(0xFF3B2010),
-        frameBevel = Color(0xFF63391E),
-        frameTrim = Color(0xFFD6B05A),
-        lightSquare = Color(0xFFEEDAB8),
-        darkSquare = Color(0xFF8B5634),
+        backdropTop = Color(0xFF0E0B10),
+        backdropBottom = Color(0xFF1F1512),
+        frameOuter = Color(0xFF3A1E0E),
+        frameBevel = Color(0xFF693B1F),
+        frameTrim = Color(0xFFDAB45E),
+        lightSquare = Color(0xFFF0DCB9),
+        darkSquare = Color(0xFF7D4B2B),
         whitePieceLight = Color(0xFFFFFBF2),
         whitePieceMid = Color(0xFFE9D8B8),
         whitePieceShade = Color(0xFFB59A70),
         blackPieceLight = Color(0xFF4B4449),
         blackPieceMid = Color(0xFF252024),
-        blackPieceShade = Color(0xFF0E0B0D)
+        blackPieceShade = Color(0xFF0E0B0D),
+        woodTintAlpha = 0.24f
     ),
     EMERALD_MARBLE(
         id = "emerald",
         titleFa = "مرمر زمردی",
-        backdropTop = Color(0xFF091311),
-        backdropBottom = Color(0xFF10221E),
-        frameOuter = Color(0xFF182A26),
-        frameBevel = Color(0xFF2C4B44),
-        frameTrim = Color(0xFFE0C068),
-        lightSquare = Color(0xFFF0EDE3),
-        darkSquare = Color(0xFF1F6351),
+        backdropTop = Color(0xFF07110F),
+        backdropBottom = Color(0xFF0F211D),
+        frameOuter = Color(0xFF152622),
+        frameBevel = Color(0xFF28463F),
+        frameTrim = Color(0xFFE5C46C),
+        lightSquare = Color(0xFFF2EFE5),
+        darkSquare = Color(0xFF1A5B49),
         whitePieceLight = Color(0xFFFFFFFF),
         whitePieceMid = Color(0xFFE3DFD4),
         whitePieceShade = Color(0xFFA8A295),
         blackPieceLight = Color(0xFF3D454F),
         blackPieceMid = Color(0xFF1C2128),
-        blackPieceShade = Color(0xFF0A0C10)
+        blackPieceShade = Color(0xFF0A0C10),
+        woodTintAlpha = 0.14f
     ),
     CLASSIC_EBONY(
         id = "ebony",
         titleFa = "آبنوس کلاسیک",
-        backdropTop = Color(0xFF0A0D14),
-        backdropBottom = Color(0xFF141A28),
-        frameOuter = Color(0xFF1F222C),
-        frameBevel = Color(0xFF393E4F),
+        backdropTop = Color(0xFF090C13),
+        backdropBottom = Color(0xFF131926),
+        frameOuter = Color(0xFF1C1F29),
+        frameBevel = Color(0xFF353A4A),
         frameTrim = Color(0xFF93C5FD),
-        lightSquare = Color(0xFFDCE2EC),
-        darkSquare = Color(0xFF475569),
+        lightSquare = Color(0xFFE2E7F0),
+        darkSquare = Color(0xFF3F4C5E),
         whitePieceLight = Color(0xFFFDFBF7),
         whitePieceMid = Color(0xFFE2E6EE),
         whitePieceShade = Color(0xFF9CA6B8),
         blackPieceLight = Color(0xFF474E5E),
         blackPieceMid = Color(0xFF1D222B),
-        blackPieceShade = Color(0xFF0B0D12)
+        blackPieceShade = Color(0xFF0B0D12),
+        woodTintAlpha = 0.16f
     )
 }
 
@@ -106,11 +126,11 @@ private class ChessCamera3D(
     pitchDeg: Float
 ) {
     val cx = width * 0.5f
-    val cy = height * 0.51f
+    val cy = height * 0.53f
     val pitchRad = pitchDeg * (PI.toFloat() / 180f)
     val sinA = sin(pitchRad)
     val cosA = cos(pitchRad)
-    val camDist = 4.5f
+    val camDist = 4.6f
     val focal = camDist
     val scaleX: Float
     val scaleY: Float
@@ -118,11 +138,11 @@ private class ChessCamera3D(
     init {
         val nearSpan = camDist - 1.18f * sinA
         val pNear = focal / max(nearSpan, 1.2f)
-        val maxScaleX = (width * 0.48f) / (1.13f * pNear)
-        val maxScaleY = (height * 0.435f) / (1.13f * max(cosA, 0.55f) * pNear)
+        val maxScaleX = (width * 0.475f) / (1.13f * pNear)
+        val maxScaleY = (height * 0.425f) / (1.13f * max(cosA, 0.55f) * pNear)
         val unit = min(maxScaleX, maxScaleY)
         scaleX = unit
-        scaleY = if (height > width * 1.15f) min(unit * 1.10f, maxScaleY) else unit
+        scaleY = if (height > width * 1.15f) min(unit * 1.08f, maxScaleY) else unit
     }
 
     fun project(u: Float, v: Float, h: Float = 0f): Offset {
@@ -135,6 +155,11 @@ private class ChessCamera3D(
         return Offset(cx + wx * p, cy + ry * p)
     }
 
+    fun perspectiveScale(v: Float, h: Float = 0f): Float {
+        val rz = (camDist - v * sinA - h * sinA).coerceAtLeast(1.2f)
+        return focal / rz
+    }
+
     fun unprojectGround(screen: Offset): Pair<Float, Float> {
         val nx = (screen.x - cx) / focal
         val ny = (screen.y - cy) / focal
@@ -144,6 +169,66 @@ private class ChessCamera3D(
         val u = (nx * rz) / max(scaleX, 1f)
         return u to v
     }
+}
+
+private class ChessPieceBitmaps(
+    val woodTex: ImageBitmap,
+    val whiteMap: Map<Int, ImageBitmap>,
+    val blackMap: Map<Int, ImageBitmap>
+) {
+    fun get(piece: Int): ImageBitmap? {
+        val type = ChessEngine.pieceType(piece)
+        return if (piece > 0) whiteMap[type] else blackMap[type]
+    }
+}
+
+@Composable
+private fun rememberChessPieceBitmaps(): ChessPieceBitmaps {
+    val wood = ImageBitmap.imageResource(R.drawable.img_board_wood_tex)
+    val wKing = ImageBitmap.imageResource(R.drawable.img_chess_w_king)
+    val wQueen = ImageBitmap.imageResource(R.drawable.img_chess_w_queen)
+    val wRook = ImageBitmap.imageResource(R.drawable.img_chess_w_rook)
+    val wBishop = ImageBitmap.imageResource(R.drawable.img_chess_w_bishop)
+    val wKnight = ImageBitmap.imageResource(R.drawable.img_chess_w_knight)
+    val wPawn = ImageBitmap.imageResource(R.drawable.img_chess_w_pawn)
+
+    val bKing = ImageBitmap.imageResource(R.drawable.img_chess_b_king)
+    val bQueen = ImageBitmap.imageResource(R.drawable.img_chess_b_queen)
+    val bRook = ImageBitmap.imageResource(R.drawable.img_chess_b_rook)
+    val bBishop = ImageBitmap.imageResource(R.drawable.img_chess_b_bishop)
+    val bKnight = ImageBitmap.imageResource(R.drawable.img_chess_b_knight)
+    val bPawn = ImageBitmap.imageResource(R.drawable.img_chess_b_pawn)
+
+    return remember {
+        ChessPieceBitmaps(
+            woodTex = wood,
+            whiteMap = mapOf(
+                ChessEngine.KING to wKing,
+                ChessEngine.QUEEN to wQueen,
+                ChessEngine.ROOK to wRook,
+                ChessEngine.BISHOP to wBishop,
+                ChessEngine.KNIGHT to wKnight,
+                ChessEngine.PAWN to wPawn
+            ),
+            blackMap = mapOf(
+                ChessEngine.KING to bKing,
+                ChessEngine.QUEEN to bQueen,
+                ChessEngine.ROOK to bRook,
+                ChessEngine.BISHOP to bBishop,
+                ChessEngine.KNIGHT to bKnight,
+                ChessEngine.PAWN to bPawn
+            )
+        )
+    }
+}
+
+private fun pieceVisualHeightFraction(pieceType: Int): Float = when (pieceType) {
+    ChessEngine.KING -> 0.44f
+    ChessEngine.QUEEN -> 0.40f
+    ChessEngine.BISHOP -> 0.35f
+    ChessEngine.KNIGHT -> 0.34f
+    ChessEngine.ROOK -> 0.31f
+    else -> 0.27f
 }
 
 @Composable
@@ -158,24 +243,40 @@ fun Chess3DBoard(
     moveAnimProgress: Float,
     pulseVal: Float,
     onSquareTapped: (Int) -> Unit,
+    onDirectMove: (Int, Int) -> Unit = { fromSq, toSq ->
+        onSquareTapped(fromSq)
+        onSquareTapped(toSq)
+    },
     modifier: Modifier = Modifier
 ) {
     val textMeasurer = rememberTextMeasurer()
+    val bitmaps = rememberChessPieceBitmaps()
     val isFlippedBlack = perspectiveColor == ChessEngine.BLACK
-    val legalTargetMap = legalMovesForSelected.associateBy { it.toSq }
+    val legalTargetMap = remember(legalMovesForSelected) {
+        legalMovesForSelected.associateBy { it.toSq }
+    }
 
-    fun displayRowColToSq(dispRow: Int, dispCol: Int): Int {
-        // dispRow 0 = top of screen, dispRow 7 = bottom of screen
-        val file = if (isFlippedBlack) 7 - dispCol else dispCol
-        val rank = if (isFlippedBlack) dispRow else 7 - dispRow
+    // Always expose freshest state inside pointerInput without resetting gesture streams
+    val latestState by rememberUpdatedState(state)
+    val latestSelectedSquare by rememberUpdatedState(selectedSquare)
+    val latestLegalTargetMap by rememberUpdatedState(legalTargetMap)
+    val latestOnSquareTapped by rememberUpdatedState(onSquareTapped)
+    val latestOnDirectMove by rememberUpdatedState(onDirectMove)
+
+    var draggingFromSq by remember { mutableStateOf<Int?>(null) }
+    var dragScreenOffset by remember { mutableStateOf<Offset?>(null) }
+
+    fun displayRowColToSq(dispRow: Int, dispCol: Int, flippedBlack: Boolean = isFlippedBlack): Int {
+        val file = if (flippedBlack) 7 - dispCol else dispCol
+        val rank = if (flippedBlack) dispRow else 7 - dispRow
         return ChessEngine.squareOf(file, rank)
     }
 
-    fun sqToDisplayRowCol(sq: Int): Pair<Int, Int> {
+    fun sqToDisplayRowCol(sq: Int, flippedBlack: Boolean = isFlippedBlack): Pair<Int, Int> {
         val f = ChessEngine.fileOf(sq)
         val r = ChessEngine.rankOf(sq)
-        val dispCol = if (isFlippedBlack) 7 - f else f
-        val dispRow = if (isFlippedBlack) r else 7 - r
+        val dispCol = if (flippedBlack) 7 - f else f
+        val dispRow = if (flippedBlack) r else 7 - r
         return dispRow to dispCol
     }
 
@@ -185,59 +286,265 @@ fun Chess3DBoard(
         return u to v
     }
 
+    /**
+     * Accurately maps screen taps onto squares:
+     * 1) Ground-plane legal destination or own piece square always wins so a tall piece in front
+     *    never steals taps aimed at a pawn or destination behind it.
+     * 2) Otherwise checks 3D piece upper silhouettes front-to-back (so tapping a King's cross or
+     *    Knight's head sticking above an empty/other square still picks that piece).
+     * 3) Falls back to any valid ground square.
+     */
+    fun pickSquareAt(
+        offset: Offset,
+        width: Float,
+        height: Float,
+        pitch: Float,
+        curState: ChessState,
+        flippedBlack: Boolean,
+        legalMap: Map<Int, ChessMove>,
+        preferGroundDestinationsOnly: Boolean
+    ): Int? {
+        val cam = ChessCamera3D(width, height, pitch)
+        val (gu, gv) = cam.unprojectGround(offset)
+        val groundSq = if (gu in -1.04f..1.04f && gv in -1.04f..1.04f) {
+            val col = ((gu + 1f) / 0.25f).toInt().coerceIn(0, 7)
+            val row = ((gv + 1f) / 0.25f).toInt().coerceIn(0, 7)
+            displayRowColToSq(row, col, flippedBlack)
+        } else {
+            null
+        }
+
+        if (groundSq != null) {
+            if (legalMap.containsKey(groundSq)) return groundSq
+            if (!preferGroundDestinationsOnly &&
+                ChessEngine.pieceColor(curState.board[groundSq]) == curState.currentTurnColor
+            ) {
+                return groundSq
+            }
+        }
+
+        if (!preferGroundDestinationsOnly) {
+            // Check 3D piece silhouettes front-to-back for taps on protruding crowns/heads
+            for (dispRow in 7 downTo 0) {
+                for (dispCol in 0..7) {
+                    val sq = displayRowColToSq(dispRow, dispCol, flippedBlack)
+                    val piece = curState.board[sq]
+                    if (piece == ChessEngine.EMPTY) continue
+                    val (u, v) = squareCenterUV(dispRow, dispCol)
+                    val basePos = cam.project(u, v + 0.015f, 0f)
+                    val sqHalfPx = abs(cam.project(u + 0.125f, v, 0f).x - basePos.x).coerceAtLeast(10f)
+                    val drawW = sqHalfPx * 2f * 0.94f
+                    val spriteH = drawW * (384f / 280f)
+                    val fracH = pieceVisualHeightFraction(ChessEngine.pieceType(piece)) / 0.44f
+                    val topBoundY = basePos.y - spriteH * fracH - 4f
+                    val botBoundY = basePos.y + sqHalfPx * 0.26f
+                    val halfHitW = sqHalfPx * 0.68f
+
+                    if (offset.x in (basePos.x - halfHitW)..(basePos.x + halfHitW) &&
+                        offset.y in topBoundY..botBoundY
+                    ) {
+                        if (legalMap.containsKey(sq) ||
+                            ChessEngine.pieceColor(piece) == curState.currentTurnColor
+                        ) {
+                            return sq
+                        }
+                    }
+                }
+            }
+        }
+
+        return groundSq
+    }
+
     Canvas(
         modifier = modifier
             .fillMaxSize()
             .pointerInput(interactiveEnabled, perspectiveColor, pitchDeg) {
-                if (!interactiveEnabled) return@pointerInput
-                detectTapGestures { offset ->
-                    val cam = ChessCamera3D(size.width.toFloat(), size.height.toFloat(), pitchDeg)
-                    val (u, v) = cam.unprojectGround(offset)
-                    if (u in -1.03f..1.03f && v in -1.03f..1.03f) {
-                        val col = ((u + 1f) / 0.25f).toInt().coerceIn(0, 7)
-                        val row = ((v + 1f) / 0.25f).toInt().coerceIn(0, 7)
-                        onSquareTapped(displayRowColToSq(row, col))
+                if (!interactiveEnabled) {
+                    draggingFromSq = null
+                    dragScreenOffset = null
+                    return@pointerInput
+                }
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val curState = latestState
+                    val startSq = pickSquareAt(
+                        offset = down.position,
+                        width = size.width.toFloat(),
+                        height = size.height.toFloat(),
+                        pitch = pitchDeg,
+                        curState = curState,
+                        flippedBlack = isFlippedBlack,
+                        legalMap = latestLegalTargetMap,
+                        preferGroundDestinationsOnly = false
+                    )
+                    var isDragging = false
+                    var sentSelectOnDrag = false
+                    var lastPos = down.position
+                    val slop = viewConfiguration.touchSlop
+                    val canDragStart = startSq != null &&
+                        ChessEngine.pieceColor(curState.board[startSq]) == curState.currentTurnColor
+                    val dragLegalMap = if (canDragStart) {
+                        ChessEngine.legalMovesFrom(curState, startSq).associateBy { it.toSq }
+                    } else {
+                        emptyMap()
+                    }
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        lastPos = change.position
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        if (canDragStart && !isDragging) {
+                            val dist = hypot(
+                                (change.position.x - down.position.x).toDouble(),
+                                (change.position.y - down.position.y).toDouble()
+                            ).toFloat()
+                            if (dist > slop) {
+                                isDragging = true
+                                draggingFromSq = startSq
+                                dragScreenOffset = change.position
+                                if (!sentSelectOnDrag && latestSelectedSquare != startSq) {
+                                    sentSelectOnDrag = true
+                                    latestOnSquareTapped(startSq)
+                                }
+                            }
+                        }
+                        if (isDragging) {
+                            dragScreenOffset = change.position
+                            if (change.positionChange() != Offset.Zero) {
+                                change.consume()
+                            }
+                        }
+                    }
+
+                    if (isDragging && startSq != null) {
+                        val dropSq = pickSquareAt(
+                            offset = lastPos,
+                            width = size.width.toFloat(),
+                            height = size.height.toFloat(),
+                            pitch = pitchDeg,
+                            curState = curState,
+                            flippedBlack = isFlippedBlack,
+                            legalMap = dragLegalMap,
+                            preferGroundDestinationsOnly = true
+                        ) ?: pickSquareAt(
+                            offset = lastPos,
+                            width = size.width.toFloat(),
+                            height = size.height.toFloat(),
+                            pitch = pitchDeg,
+                            curState = curState,
+                            flippedBlack = isFlippedBlack,
+                            legalMap = dragLegalMap,
+                            preferGroundDestinationsOnly = false
+                        )
+                        draggingFromSq = null
+                        dragScreenOffset = null
+                        if (dropSq != null && dropSq != startSq && dragLegalMap.containsKey(dropSq)) {
+                            latestOnDirectMove(startSq, dropSq)
+                        }
+                    } else {
+                        draggingFromSq = null
+                        dragScreenOffset = null
+                        val tapSq = pickSquareAt(
+                            offset = lastPos,
+                            width = size.width.toFloat(),
+                            height = size.height.toFloat(),
+                            pitch = pitchDeg,
+                            curState = latestState,
+                            flippedBlack = isFlippedBlack,
+                            legalMap = latestLegalTargetMap,
+                            preferGroundDestinationsOnly = false
+                        ) ?: startSq
+                        if (tapSq != null) {
+                            latestOnSquareTapped(tapSq)
+                        }
                     }
                 }
             }
     ) {
         val cam = ChessCamera3D(size.width, size.height, pitchDeg)
 
-        // 1. Backdrop
+        // 1. Studio Radial Spotlight Backdrop
         drawRect(Brush.verticalGradient(listOf(theme.backdropTop, theme.backdropBottom)))
-
-        // 2. Soft table drop shadow
-        drawQuad3D(
-            cam,
-            Triple(-1.17f, -1.10f, -0.15f),
-            Triple(1.19f, -1.10f, -0.15f),
-            Triple(1.22f, 1.22f, -0.15f),
-            Triple(-1.20f, 1.22f, -0.15f),
-            color = Color.Black.copy(alpha = 0.50f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(theme.frameTrim.copy(alpha = 0.10f), Color.Transparent),
+                center = Offset(size.width * 0.5f, size.height * 0.48f),
+                radius = max(size.width, size.height) * 0.62f
+            ),
+            radius = max(size.width, size.height) * 0.62f,
+            center = Offset(size.width * 0.5f, size.height * 0.48f)
         )
 
-        // 3. 3D Wooden Cabinet Walls + Beveled Rim
-        val rimH = 0.028f
-        val baseBottom = -0.13f
-        // Front wall
+        // 2. Soft Multi-Layer Ambient Occlusion & Drop Shadow Under Cabinet
+        drawQuad3D(
+            cam,
+            Triple(-1.19f, -1.12f, -0.155f),
+            Triple(1.22f, -1.12f, -0.155f),
+            Triple(1.26f, 1.26f, -0.155f),
+            Triple(-1.23f, 1.26f, -0.155f),
+            color = Color.Black.copy(alpha = 0.48f)
+        )
+
+        // 3. 3D Wooden/Marble Cabinet Walls + Beveled Rim with Real Wood Texture
+        val rimH = 0.032f
+        val baseBottom = -0.135f
+        // Front wall (3D thickness apron)
         drawQuad3D(
             cam,
             Triple(-1.13f, 1.13f, rimH),
             Triple(1.13f, 1.13f, rimH),
             Triple(1.13f, 1.13f, baseBottom),
             Triple(-1.13f, 1.13f, baseBottom),
-            brush = Brush.verticalGradient(listOf(theme.frameOuter, Color.Black.copy(alpha = 0.65f)))
+            brush = Brush.verticalGradient(listOf(theme.frameOuter, Color.Black.copy(alpha = 0.72f)))
         )
-        // Top rim plate
+        // Left & right side bevel walls subtly visible under perspective
         drawQuad3D(
             cam,
             Triple(-1.13f, -1.13f, rimH),
+            Triple(-1.13f, 1.13f, rimH),
+            Triple(-1.13f, 1.13f, baseBottom),
+            Triple(-1.13f, -1.13f, baseBottom),
+            color = theme.frameOuter.copy(alpha = 0.85f)
+        )
+        drawQuad3D(
+            cam,
             Triple(1.13f, -1.13f, rimH),
             Triple(1.13f, 1.13f, rimH),
-            Triple(-1.13f, 1.13f, rimH),
-            brush = Brush.linearGradient(listOf(theme.frameBevel, theme.frameOuter))
+            Triple(1.13f, 1.13f, baseBottom),
+            Triple(1.13f, -1.13f, baseBottom),
+            color = theme.frameOuter.copy(alpha = 0.78f)
         )
-        // Gold frame trim
+
+        // Top cabinet rim plate
+        val outerTl = cam.project(-1.13f, -1.13f, rimH)
+        val outerTr = cam.project(1.13f, -1.13f, rimH)
+        val outerBr = cam.project(1.13f, 1.13f, rimH)
+        val outerBl = cam.project(-1.13f, 1.13f, rimH)
+        val rimPath = Path().apply {
+            moveTo(outerTl.x, outerTl.y); lineTo(outerTr.x, outerTr.y)
+            lineTo(outerBr.x, outerBr.y); lineTo(outerBl.x, outerBl.y); close()
+        }
+        drawPath(rimPath, brush = Brush.linearGradient(listOf(theme.frameBevel, theme.frameOuter)))
+        clipPath(rimPath) {
+            val minX = min(outerTl.x, outerBl.x).roundToInt()
+            val minY = min(outerTl.y, outerTr.y).roundToInt()
+            val maxX = max(outerTr.x, outerBr.x).roundToInt()
+            val maxY = max(outerBl.y, outerBr.y).roundToInt()
+            drawImage(
+                image = bitmaps.woodTex,
+                dstOffset = IntOffset(minX, minY),
+                dstSize = IntSize((maxX - minX).coerceAtLeast(1), (maxY - minY).coerceAtLeast(1)),
+                alpha = theme.woodTintAlpha + 0.14f,
+                colorFilter = ColorFilter.tint(theme.frameOuter, BlendMode.Overlay)
+            )
+        }
+
+        // Gold frame trim + inner recessed lip shadow around playing surface
         val f1 = cam.project(-1.08f, -1.08f, rimH + 0.002f)
         val f2 = cam.project(1.08f, -1.08f, rimH + 0.002f)
         val f3 = cam.project(1.08f, 1.08f, rimH + 0.002f)
@@ -245,32 +552,89 @@ fun Chess3DBoard(
         val trimPath = Path().apply {
             moveTo(f1.x, f1.y); lineTo(f2.x, f2.y); lineTo(f3.x, f3.y); lineTo(f4.x, f4.y); close()
         }
-        drawPath(trimPath, color = theme.frameTrim.copy(alpha = 0.42f), style = Stroke(width = 1.6f))
+        drawPath(trimPath, color = theme.frameTrim.copy(alpha = 0.55f), style = Stroke(width = 1.8f))
 
-        // Algebraic coordinate markings (a..h, 1..8) along rim
+        // Inner recessed border around the 8x8 playing squares
+        drawQuad3D(
+            cam,
+            Triple(-1.015f, -1.015f, rimH),
+            Triple(1.015f, -1.015f, rimH),
+            Triple(1.015f, -1.015f, 0f),
+            Triple(-1.015f, -1.015f, 0f),
+            color = Color.Black.copy(alpha = 0.45f)
+        )
+
+        // Algebraic coordinate markings (A..H, 1..8) along rim
         drawCoordinateLabels(cam, theme, isFlippedBlack, rimH, textMeasurer)
 
-        // 4. 64 Squares + Last Move / Check / Selected Highlights
+        // 4. 64 Wood/Marble Inlaid Squares + Specular Sheen + Highlights
+        val boardTl = cam.project(-1f, -1f, 0f)
+        val boardTr = cam.project(1f, -1f, 0f)
+        val boardBr = cam.project(1f, 1f, 0f)
+        val boardBl = cam.project(-1f, 1f, 0f)
+        val boardSurfacePath = Path().apply {
+            moveTo(boardTl.x, boardTl.y); lineTo(boardTr.x, boardTr.y)
+            lineTo(boardBr.x, boardBr.y); lineTo(boardBl.x, boardBl.y); close()
+        }
+
         val kingInCheckSq = if (state.inCheckColor != 0) ChessEngine.findKingSquare(state.board, state.inCheckColor) else -1
         for (dispRow in 0..7) {
             for (dispCol in 0..7) {
                 val sq = displayRowColToSq(dispRow, dispCol)
                 val f = ChessEngine.fileOf(sq)
                 val r = ChessEngine.rankOf(sq)
-                val isLight = ((f + r) and 1) == 1 // h1/a8 are light squares
+                val isLight = ((f + r) and 1) == 1
                 val u0 = -1f + dispCol * 0.25f
                 val v0 = -1f + dispRow * 0.25f
                 val u1 = u0 + 0.25f
                 val v1 = v0 + 0.25f
 
+                val sqBase = if (isLight) theme.lightSquare else theme.darkSquare
                 drawQuad3D(
                     cam,
                     Triple(u0, v0, 0f),
                     Triple(u1, v0, 0f),
                     Triple(u1, v1, 0f),
                     Triple(u0, v1, 0f),
-                    color = if (isLight) theme.lightSquare else theme.darkSquare
+                    color = sqBase
                 )
+            }
+        }
+
+        // Blend subtle realistic wood/marble varnish grain across the 64 squares once cleanly
+        clipPath(boardSurfacePath) {
+            val minX = min(boardTl.x, boardBl.x).roundToInt()
+            val minY = min(boardTl.y, boardTr.y).roundToInt()
+            val maxX = max(boardTr.x, boardBr.x).roundToInt()
+            val maxY = max(boardBl.y, boardBr.y).roundToInt()
+            drawImage(
+                image = bitmaps.woodTex,
+                dstOffset = IntOffset(minX, minY),
+                dstSize = IntSize((maxX - minX).coerceAtLeast(1), (maxY - minY).coerceAtLeast(1)),
+                alpha = theme.woodTintAlpha
+            )
+            // Studio overhead softbox reflection sheen across the board
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.09f),
+                        Color.Transparent,
+                        Color.Black.copy(alpha = 0.10f)
+                    ),
+                    start = Offset(minX.toFloat(), minY.toFloat()),
+                    end = Offset(maxX.toFloat(), maxY.toFloat())
+                )
+            )
+        }
+
+        // Draw crisp highlights & target beacons per square
+        for (dispRow in 0..7) {
+            for (dispCol in 0..7) {
+                val sq = displayRowColToSq(dispRow, dispCol)
+                val u0 = -1f + dispCol * 0.25f
+                val v0 = -1f + dispRow * 0.25f
+                val u1 = u0 + 0.25f
+                val v1 = v0 + 0.25f
 
                 // Last move tint
                 if (sq == state.lastMoveFrom || sq == state.lastMoveTo) {
@@ -280,11 +644,11 @@ fun Chess3DBoard(
                         Triple(u1, v0, 0.002f),
                         Triple(u1, v1, 0.002f),
                         Triple(u0, v1, 0.002f),
-                        color = Color(0xFFFACC15).copy(alpha = 0.26f)
+                        color = Color(0xFFFACC15).copy(alpha = 0.28f)
                     )
                 }
 
-                // Selected highlight
+                // Selected square highlight
                 if (sq == selectedSquare) {
                     drawQuad3D(
                         cam,
@@ -292,7 +656,7 @@ fun Chess3DBoard(
                         Triple(u1, v0, 0.003f),
                         Triple(u1, v1, 0.003f),
                         Triple(u0, v1, 0.003f),
-                        color = Color(0xFF38BDF8).copy(alpha = 0.34f)
+                        color = Color(0xFF38BDF8).copy(alpha = 0.36f)
                     )
                 }
 
@@ -304,7 +668,7 @@ fun Chess3DBoard(
                         Triple(u1, v0, 0.004f),
                         Triple(u1, v1, 0.004f),
                         Triple(u0, v1, 0.004f),
-                        color = Color(0xFFEF4444).copy(alpha = 0.42f + 0.22f * pulseVal)
+                        color = Color(0xFFEF4444).copy(alpha = 0.45f + 0.25f * pulseVal)
                     )
                 }
 
@@ -313,23 +677,28 @@ fun Chess3DBoard(
                 if (legalMove != null) {
                     val (cu, cv) = squareCenterUV(dispRow, dispCol)
                     val cPos = cam.project(cu, cv, 0.01f)
-                    val edgePt = cam.project(cu + 0.08f, cv, 0.01f)
+                    val edgePt = cam.project(cu + 0.085f, cv, 0.01f)
                     val rad = abs(edgePt.x - cPos.x).coerceAtLeast(6f)
                     if (legalMove.isCapture) {
                         drawCircle(
-                            color = Color(0xFFEF4444).copy(alpha = 0.85f),
-                            radius = rad * (1.25f + 0.12f * pulseVal),
-                            center = cPos,
-                            style = Stroke(width = 3.2f)
-                        )
-                    } else {
-                        drawCircle(
-                            color = Color(0xFF10B981).copy(alpha = 0.30f),
-                            radius = rad * 0.9f,
+                            color = Color(0xFFEF4444).copy(alpha = 0.25f),
+                            radius = rad * (1.35f + 0.10f * pulseVal),
                             center = cPos
                         )
                         drawCircle(
-                            color = Color(0xFF10B981).copy(alpha = 0.92f),
+                            color = Color(0xFFEF4444).copy(alpha = 0.90f),
+                            radius = rad * (1.25f + 0.12f * pulseVal),
+                            center = cPos,
+                            style = Stroke(width = 3.4f)
+                        )
+                    } else {
+                        drawCircle(
+                            color = Color(0xFF10B981).copy(alpha = 0.28f),
+                            radius = rad * 0.92f,
+                            center = cPos
+                        )
+                        drawCircle(
+                            color = Color(0xFF10B981).copy(alpha = 0.94f),
                             radius = rad * 0.48f,
                             center = cPos
                         )
@@ -338,7 +707,7 @@ fun Chess3DBoard(
             }
         }
 
-        // 5. Render 3D Sculpted Pieces in strict Back-to-Front Painter's Order (dispRow 0..7)
+        // 5. Render Blender 3D Chess Pieces in strict Back-to-Front Painter's Order (dispRow 0..7)
         val isFlight = moveAnimProgress < 0.999f && state.lastMoveFrom >= 0 && state.lastMoveTo >= 0
         for (dispRow in 0..7) {
             for (dispCol in 0..7) {
@@ -346,11 +715,13 @@ fun Chess3DBoard(
                 val piece = state.board[sq]
                 if (piece == ChessEngine.EMPTY) continue
                 if (isFlight && sq == state.lastMoveTo) continue
+                if (draggingFromSq == sq) continue
 
                 val (u, v) = squareCenterUV(dispRow, dispCol)
                 val isSelected = sq == selectedSquare
-                draw3DChessPiece(
+                drawBlenderChessPiece(
                     cam = cam,
+                    bitmaps = bitmaps,
                     theme = theme,
                     u = u,
                     v = v,
@@ -372,14 +743,35 @@ fun Chess3DBoard(
                 val t = moveAnimProgress.coerceIn(0f, 1f)
                 val ease = 1f - (1f - t) * (1f - t) * (1f - t)
                 val arcH = 4f * 0.16f * t * (1f - t)
-                draw3DChessPiece(
+                drawBlenderChessPiece(
                     cam = cam,
+                    bitmaps = bitmaps,
                     theme = theme,
                     u = u0 + (u1 - u0) * ease,
                     v = v0 + (v1 - v0) * ease,
                     piece = movingPiece,
                     liftH = arcH,
                     isSelected = false
+                )
+            }
+        }
+
+        // 7. Dragged piece lifted smoothly under user's finger
+        val dragSq = draggingFromSq
+        val dragPt = dragScreenOffset
+        if (dragSq != null && dragPt != null) {
+            val dragPiece = state.board[dragSq]
+            if (dragPiece != ChessEngine.EMPTY) {
+                val (du, dv) = cam.unprojectGround(dragPt)
+                drawBlenderChessPiece(
+                    cam = cam,
+                    bitmaps = bitmaps,
+                    theme = theme,
+                    u = du.coerceIn(-1.12f, 1.12f),
+                    v = dv.coerceIn(-1.12f, 1.12f),
+                    piece = dragPiece,
+                    liftH = 0.13f,
+                    isSelected = true
                 )
             }
         }
@@ -414,7 +806,7 @@ private fun DrawScope.drawCoordinateLabels(
     textMeasurer: TextMeasurer
 ) {
     val labelStyle = TextStyle(
-        color = theme.frameTrim.copy(alpha = 0.78f),
+        color = theme.frameTrim.copy(alpha = 0.85f),
         fontSize = 9.sp,
         fontWeight = FontWeight.Bold
     )
@@ -434,11 +826,12 @@ private fun DrawScope.drawCoordinateLabels(
 }
 
 /**
- * Draws a sculpted 3D Staunton chess piece using true 3D lathe ring projection,
- * studio cylindrical lighting, cast shadow, and signature top crowns/steed heads.
+ * Draws a pre-rendered Blender Cycles 3D Staunton chess piece anchored squarely at (u, v, liftH)
+ * with realistic soft contact drop shadow and optional gold selection ring.
  */
-private fun DrawScope.draw3DChessPiece(
+private fun DrawScope.drawBlenderChessPiece(
     cam: ChessCamera3D,
+    bitmaps: ChessPieceBitmaps,
     theme: ChessBoardTheme,
     u: Float,
     v: Float,
@@ -446,211 +839,53 @@ private fun DrawScope.draw3DChessPiece(
     liftH: Float,
     isSelected: Boolean
 ) {
-    val isWhite = piece > 0
-    val type = ChessEngine.pieceType(piece)
-    val cLight = if (isWhite) theme.whitePieceLight else theme.blackPieceLight
-    val cMid = if (isWhite) theme.whitePieceMid else theme.blackPieceMid
-    val cShade = if (isWhite) theme.whitePieceShade else theme.blackPieceShade
-    val outlineCol = if (isWhite) Color(0xFF5A4632).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.24f)
-
-    // Cast shadow ellipse on the board
-    val shadowC = cam.project(u + 0.025f + liftH * 0.20f, v + 0.02f + liftH * 0.20f, 0.004f)
-    val shadowEdgeX = cam.project(u + 0.095f, v, 0.004f)
-    val shadowEdgeY = cam.project(u, v - 0.075f, 0.004f)
+    // 1. Soft studio contact + offset drop shadow on the board plane
+    val shadowC = cam.project(u + 0.022f + liftH * 0.22f, v + 0.022f + liftH * 0.22f, 0.003f)
+    val shadowEdgeX = cam.project(u + 0.095f, v, 0.003f)
+    val shadowEdgeY = cam.project(u, v - 0.072f, 0.003f)
     val srx = abs(shadowEdgeX.x - shadowC.x).coerceAtLeast(8f)
     val sry = abs(shadowC.y - shadowEdgeY.y).coerceAtLeast(5f)
     drawOval(
-        color = Color.Black.copy(alpha = (0.36f - liftH * 0.8f).coerceIn(0.12f, 0.36f)),
-        topLeft = Offset(shadowC.x - srx, shadowC.y - sry),
-        size = Size(srx * 2f, sry * 2f)
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color.Black.copy(alpha = (0.48f - liftH * 0.9f).coerceIn(0.14f, 0.48f)),
+                Color.Black.copy(alpha = 0.14f),
+                Color.Transparent
+            ),
+            center = shadowC,
+            radius = srx * 1.25f
+        ),
+        topLeft = Offset(shadowC.x - srx * 1.22f, shadowC.y - sry * 1.22f),
+        size = Size(srx * 2.44f, sry * 2.44f)
     )
 
     if (isSelected) {
-        val haloC = cam.project(u, v, 0.008f)
+        val haloC = cam.project(u, v, 0.006f)
         drawOval(
-            color = Color(0xFFFFD54F).copy(alpha = 0.55f),
-            topLeft = Offset(haloC.x - srx * 1.12f, haloC.y - sry * 1.12f),
-            size = Size(srx * 2.24f, sry * 2.24f),
-            style = Stroke(width = 3f)
+            color = Color(0xFFFFD54F).copy(alpha = 0.26f),
+            topLeft = Offset(haloC.x - srx * 1.18f, haloC.y - sry * 1.18f),
+            size = Size(srx * 2.36f, sry * 2.36f)
+        )
+        drawOval(
+            color = Color(0xFFFFD54F).copy(alpha = 0.90f),
+            topLeft = Offset(haloC.x - srx * 1.18f, haloC.y - sry * 1.18f),
+            size = Size(srx * 2.36f, sry * 2.36f),
+            style = Stroke(width = 3.2f)
         )
     }
 
-    // Turned 3D lathe profile (height h, radius rU)
-    val profile: List<Pair<Float, Float>> = when (type) {
-        ChessEngine.PAWN -> listOf(
-            0.00f to 0.082f, 0.032f to 0.078f, 0.055f to 0.056f, 0.145f to 0.036f,
-            0.165f to 0.056f, 0.185f to 0.042f
-        )
-        ChessEngine.ROOK -> listOf(
-            0.00f to 0.088f, 0.035f to 0.084f, 0.065f to 0.064f, 0.21f to 0.052f,
-            0.235f to 0.072f, 0.295f to 0.074f
-        )
-        ChessEngine.KNIGHT -> listOf(
-            0.00f to 0.088f, 0.035f to 0.084f, 0.07f to 0.062f, 0.11f to 0.068f
-        )
-        ChessEngine.BISHOP -> listOf(
-            0.00f to 0.086f, 0.035f to 0.082f, 0.065f to 0.060f, 0.19f to 0.038f,
-            0.215f to 0.062f, 0.235f to 0.044f, 0.30f to 0.054f, 0.355f to 0.022f
-        )
-        ChessEngine.QUEEN -> listOf(
-            0.00f to 0.092f, 0.038f to 0.088f, 0.072f to 0.064f, 0.24f to 0.042f,
-            0.265f to 0.072f, 0.29f to 0.052f, 0.37f to 0.076f
-        )
-        else -> listOf( // KING
-            0.00f to 0.095f, 0.040f to 0.090f, 0.076f to 0.066f, 0.26f to 0.046f,
-            0.29f to 0.076f, 0.315f to 0.056f, 0.40f to 0.074f
-        )
-    }
+    val bmp = bitmaps.get(piece) ?: return
+    val basePos = cam.project(u, v + 0.016f, liftH)
+    val sqHalfPx = abs(cam.project(u + 0.125f, v, liftH).x - basePos.x).coerceAtLeast(10f)
+    val drawW = (sqHalfPx * 2f * 0.94f).roundToInt().coerceAtLeast(16)
+    val drawH = (drawW * (bmp.height.toFloat() / bmp.width.toFloat())).roundToInt().coerceAtLeast(20)
+    // Align bottom pedestal slightly below projected center so circular base sits cleanly inside the square
+    val dstLeft = (basePos.x - drawW * 0.5f).roundToInt()
+    val dstTop = (basePos.y - drawH + sry * 0.78f).roundToInt()
 
-    val radAspect = cam.scaleX / cam.scaleY.coerceAtLeast(1f)
-    val baseO = cam.project(u, v, liftH)
-    val baseEdge = cam.project(u + 0.09f, v, liftH)
-    val halfWidthPx = abs(baseEdge.x - baseO.x).coerceAtLeast(8f)
-
-    val latheBrush = Brush.horizontalGradient(
-        colors = listOf(cShade, cLight, cMid, cShade),
-        startX = baseO.x - halfWidthPx,
-        endX = baseO.x + halfWidthPx
+    drawImage(
+        image = bmp,
+        dstOffset = IntOffset(dstLeft, dstTop),
+        dstSize = IntSize(drawW, drawH)
     )
-
-    // Draw base disc ellipse
-    val r0U = profile.first().second
-    val bC = cam.project(u, v, liftH)
-    val bRx = abs(cam.project(u + r0U, v, liftH).x - bC.x).coerceAtLeast(4f)
-    val bRy = abs(bC.y - cam.project(u, v - r0U * radAspect, liftH).y).coerceAtLeast(3f)
-    drawOval(brush = latheBrush, topLeft = Offset(bC.x - bRx, bC.y - bRy), size = Size(bRx * 2f, bRy * 2f))
-
-    // Draw turned body segments bottom-to-top
-    for (i in 0 until profile.size - 1) {
-        val (hA, rA) = profile[i]
-        val (hB, rB) = profile[i + 1]
-        val lA = cam.project(u - rA, v, liftH + hA)
-        val rPtA = cam.project(u + rA, v, liftH + hA)
-        val rPtB = cam.project(u + rB, v, liftH + hB)
-        val lB = cam.project(u - rB, v, liftH + hB)
-        val seg = Path().apply {
-            moveTo(lA.x, lA.y); lineTo(rPtA.x, rPtA.y); lineTo(rPtB.x, rPtB.y); lineTo(lB.x, lB.y); close()
-        }
-        drawPath(seg, brush = latheBrush)
-        drawLine(outlineCol, lA, lB, strokeWidth = 1.1f)
-        drawLine(outlineCol, rPtA, rPtB, strokeWidth = 1.1f)
-    }
-
-    // Top ring cap
-    val (topH, topR) = profile.last()
-    val tC = cam.project(u, v, liftH + topH)
-    val tRx = abs(cam.project(u + topR, v, liftH + topH).x - tC.x).coerceAtLeast(2f)
-    val tRy = abs(tC.y - cam.project(u, v - topR * radAspect, liftH + topH).y).coerceAtLeast(1.5f)
-    drawOval(
-        brush = Brush.radialGradient(listOf(cLight, cMid), center = tC, radius = tRx * 1.4f),
-        topLeft = Offset(tC.x - tRx, tC.y - tRy),
-        size = Size(tRx * 2f, tRy * 2f)
-    )
-
-    // Signature sculpted 3D piece crowns & finials
-    when (type) {
-        ChessEngine.PAWN -> {
-            val headC = cam.project(u, v, liftH + 0.235f)
-            val headR = abs(cam.project(u + 0.056f, v, liftH + 0.235f).x - headC.x).coerceAtLeast(5f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(cLight, cMid, cShade),
-                    center = Offset(headC.x - headR * 0.3f, headC.y - headR * 0.3f),
-                    radius = headR * 1.3f
-                ),
-                radius = headR,
-                center = headC
-            )
-            drawCircle(outlineCol, radius = headR, center = headC, style = Stroke(width = 1.1f))
-        }
-
-        ChessEngine.ROOK -> {
-            // 3 crenelated castle battlements on crown
-            listOf(-0.052f, 0f, 0.052f).forEach { bu ->
-                drawQuad3D(
-                    cam,
-                    Triple(u + bu - 0.020f, v, liftH + 0.345f),
-                    Triple(u + bu + 0.020f, v, liftH + 0.345f),
-                    Triple(u + bu + 0.020f, v, liftH + 0.295f),
-                    Triple(u + bu - 0.020f, v, liftH + 0.295f),
-                    brush = latheBrush
-                )
-            }
-        }
-
-        ChessEngine.KNIGHT -> {
-            // Sculpted arched steed neck, mane, ears & muzzle
-            val dir = if (isWhite) -1f else 1f
-            val neckPts = listOf(
-                u - 0.052f * dir to 0.105f,
-                u - 0.068f * dir to 0.23f,
-                u - 0.042f * dir to 0.35f,
-                u - 0.010f * dir to 0.39f, // ear tip
-                u + 0.015f * dir to 0.34f,
-                u + 0.088f * dir to 0.265f, // snout tip
-                u + 0.072f * dir to 0.220f, // jaw
-                u + 0.015f * dir to 0.235f,
-                u + 0.048f * dir to 0.105f
-            ).map { (pu, ph) -> cam.project(pu, v, liftH + ph) }
-            val steedPath = Path().apply {
-                moveTo(neckPts.first().x, neckPts.first().y)
-                neckPts.drop(1).forEach { lineTo(it.x, it.y) }
-                close()
-            }
-            drawPath(steedPath, brush = latheBrush)
-            drawPath(steedPath, color = outlineCol, style = Stroke(width = 1.3f))
-            // Eye highlight
-            val eye = cam.project(u + 0.024f * dir, v, liftH + 0.305f)
-            drawCircle(
-                color = if (isWhite) Color(0xFF4A3728) else theme.frameTrim,
-                radius = 2.2f,
-                center = eye
-            )
-        }
-
-        ChessEngine.BISHOP -> {
-            // Mitre head + diagonal cleft + top orb
-            val slashA = cam.project(u - 0.025f, v, liftH + 0.265f)
-            val slashB = cam.project(u + 0.022f, v, liftH + 0.325f)
-            drawLine(outlineCol, slashA, slashB, strokeWidth = 2.1f, cap = StrokeCap.Round)
-            val orb = cam.project(u, v, liftH + 0.382f)
-            val orbR = abs(cam.project(u + 0.022f, v, liftH + 0.382f).x - orb.x).coerceAtLeast(3f)
-            drawCircle(cLight, radius = orbR, center = orb)
-            drawCircle(outlineCol, radius = orbR, center = orb, style = Stroke(width = 1f))
-        }
-
-        ChessEngine.QUEEN -> {
-            // 5-point royal coronet spikes + jewel spheres + center dome
-            val crownSpikes = listOf(-0.068f, -0.034f, 0f, 0.034f, 0.068f)
-            crownSpikes.forEachIndexed { idx, su ->
-                val tipH = if (idx == 2) 0.445f else 0.422f
-                val sBaseL = cam.project(u + su - 0.015f, v, liftH + 0.365f)
-                val sBaseR = cam.project(u + su + 0.015f, v, liftH + 0.365f)
-                val sTip = cam.project(u + su, v, liftH + tipH)
-                val tri = Path().apply {
-                    moveTo(sBaseL.x, sBaseL.y); lineTo(sBaseR.x, sBaseR.y); lineTo(sTip.x, sTip.y); close()
-                }
-                drawPath(tri, brush = latheBrush)
-                drawCircle(theme.frameTrim, radius = 2.5f, center = sTip)
-            }
-        }
-
-        ChessEngine.KING -> {
-            // Crown dome + 3D Royal Cross Finial
-            val dome = cam.project(u, v, liftH + 0.42f)
-            val dRx = abs(cam.project(u + 0.052f, v, liftH + 0.42f).x - dome.x).coerceAtLeast(5f)
-            drawOval(
-                brush = Brush.radialGradient(listOf(cLight, cMid), center = dome, radius = dRx * 1.2f),
-                topLeft = Offset(dome.x - dRx, dome.y - dRx * 0.65f),
-                size = Size(dRx * 2f, dRx * 1.3f)
-            )
-            val cBot = cam.project(u, v, liftH + 0.43f)
-            val cTop = cam.project(u, v, liftH + 0.515f)
-            val cArmL = cam.project(u - 0.034f, v, liftH + 0.482f)
-            val cArmR = cam.project(u + 0.034f, v, liftH + 0.482f)
-            val crossCol = if (isWhite) Color(0xFF9E7B2F) else theme.frameTrim
-            drawLine(crossCol, cBot, cTop, strokeWidth = 3.2f, cap = StrokeCap.Round)
-            drawLine(crossCol, cArmL, cArmR, strokeWidth = 3.0f, cap = StrokeCap.Round)
-        }
-    }
 }

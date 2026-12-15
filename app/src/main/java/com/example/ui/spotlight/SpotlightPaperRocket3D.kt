@@ -18,7 +18,7 @@ import kotlin.math.sqrt
 internal const val ROCKET_IMPACT_FRACTION = 0.54f
 internal const val CARD_REVEAL_FRACTION = 0.56f
 
-internal class RocketVec3(val x: Float, val y: Float, val z: Float) {
+internal class RocketVec3(var x: Float, var y: Float, var z: Float) {
     operator fun plus(o: RocketVec3) = RocketVec3(x + o.x, y + o.y, z + o.z)
     operator fun minus(o: RocketVec3) = RocketVec3(x - o.x, y - o.y, z - o.z)
     operator fun times(s: Float) = RocketVec3(x * s, y * s, z * s)
@@ -57,12 +57,26 @@ internal data class ShatterShardSeed(
     val colorRole: Int
 )
 
+internal class MutableRocketVec3(
+    var x: Float = 0f,
+    var y: Float = 0f,
+    var z: Float = 0f
+) {
+    fun set(nx: Float, ny: Float, nz: Float): MutableRocketVec3 {
+        x = nx
+        y = ny
+        z = nz
+        return this
+    }
+}
+
 /**
  * Reusable zero-allocation draw buffer holding pre-allocated triangle facets,
- * shatter shards, contrail points, and a single reusable Path.
+ * vertices, shatter shards, contrail points, and a single reusable Path.
  */
 class RocketStageScratchBuffer {
     internal val facets = Array(7) { PooledFacet() }
+    internal val verts = Array(11) { MutableRocketVec3() }
     internal val trailOffsets = Array(14) { Offset.Zero }
     internal val trailAlphas = FloatArray(14)
     internal val trailWidths = FloatArray(14)
@@ -160,34 +174,34 @@ internal fun DrawScope.drawOrigamiPaperRocketMesh(
 ) {
     val perspectiveDist = 960f
 
-    fun worldVertex(lx: Float, ly: Float, lz: Float): RocketVec3 {
+    fun worldVertex(slot: Int, lx: Float, ly: Float, lz: Float): MutableRocketVec3 {
         val sx = lx * modelScale
         val sy = ly * modelScale
         val sz = lz * modelScale
-        return RocketVec3(
-            x = centerWorld.x + right.x * sx + up.x * sy + forward.x * sz,
-            y = centerWorld.y + right.y * sx + up.y * sy + forward.y * sz,
-            z = centerWorld.z + right.z * sx + up.z * sy + forward.z * sz
+        return buffer.verts[slot].set(
+            centerWorld.x + right.x * sx + up.x * sy + forward.x * sz,
+            centerWorld.y + right.y * sx + up.y * sy + forward.y * sz,
+            centerWorld.z + right.z * sx + up.z * sy + forward.z * sz
         )
     }
 
-    val nose = worldVertex(0f, 0.03f, 1.25f)
-    val tailValley = worldVertex(0f, -0.02f, -0.82f)
-    val keelTail = worldVertex(0f, -0.34f, -0.58f)
-    val leftCrease = worldVertex(-0.18f, 0.10f, -0.78f)
-    val rightCrease = worldVertex(0.18f, 0.10f, -0.78f)
-    val leftWingTip = worldVertex(-0.84f, 0.22f, -0.95f)
-    val rightWingTip = worldVertex(0.84f, 0.22f, -0.95f)
-    val leftWingMid = worldVertex(-0.46f, 0.14f, -0.14f)
-    val rightWingMid = worldVertex(0.46f, 0.14f, -0.14f)
-    val leftWinglet = worldVertex(-0.90f, 0.38f, -0.98f)
-    val rightWinglet = worldVertex(0.90f, 0.38f, -0.98f)
+    val nose = worldVertex(0, 0f, 0.03f, 1.25f)
+    val tailValley = worldVertex(1, 0f, -0.02f, -0.82f)
+    val keelTail = worldVertex(2, 0f, -0.34f, -0.58f)
+    val leftCrease = worldVertex(3, -0.18f, 0.10f, -0.78f)
+    val rightCrease = worldVertex(4, 0.18f, 0.10f, -0.78f)
+    val leftWingTip = worldVertex(5, -0.84f, 0.22f, -0.95f)
+    val rightWingTip = worldVertex(6, 0.84f, 0.22f, -0.95f)
+    val leftWingMid = worldVertex(7, -0.46f, 0.14f, -0.14f)
+    val rightWingMid = worldVertex(8, 0.46f, 0.14f, -0.14f)
+    val leftWinglet = worldVertex(9, -0.90f, 0.38f, -0.98f)
+    val rightWinglet = worldVertex(10, 0.90f, 0.38f, -0.98f)
 
     fun populateFacet(
         slot: Int,
-        a: RocketVec3,
-        b: RocketVec3,
-        c: RocketVec3,
+        a: MutableRocketVec3,
+        b: MutableRocketVec3,
+        c: MutableRocketVec3,
         litColor: Color,
         darkColor: Color,
         edgeColor: Color,

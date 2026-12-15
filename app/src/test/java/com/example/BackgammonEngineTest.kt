@@ -479,4 +479,31 @@ class BackgammonEngineTest {
         assertEquals(action, BackgammonEngine.decodeAction(BackgammonEngine.encodeAction(action)))
         assertTrue(firstColor == BackgammonEngine.WHITE || firstColor == BackgammonEngine.BLACK)
     }
+
+    @Test
+    fun `nextRound resets turn nonces cleanly and doubles memoization uses exact remaining dice`() {
+        val prev = BackgammonEngine.createInitialState(whiteScore = 2, blackScore = 1, roundNumber = 1).copy(
+            turnRollNonce = 9,
+            lastMoveNonce = 17
+        )
+        val round2 = BackgammonEngine.nextRound(prev)
+        assertEquals(2, round2.roundNumber)
+        assertEquals(2, round2.whiteScore)
+        assertEquals(1, round2.blackScore)
+        assertEquals(0, round2.turnRollNonce)
+        assertEquals(0, round2.lastMoveNonce)
+        assertEquals(BackgammonPhase.AWAITING_ROLL, round2.phase)
+
+        val rolledDoubles = BackgammonEngine.rollDice(
+            round2.copy(isOpeningRoll = false, currentTurnColor = BackgammonEngine.WHITE),
+            forcedD1 = 3,
+            forcedD2 = 3
+        )
+        assertEquals(listOf(3, 3, 3, 3), rolledDoubles.remainingDice)
+        val seq = BackgammonEngine.chooseBestTurnSequence(rolledDoubles)
+        assertEquals(4, seq.size)
+        val after = BackgammonEngine.applyMoveSequence(rolledDoubles, seq)
+        assertEquals(BackgammonPhase.CONFIRMING_TURN, after.phase)
+        assertTrue(BackgammonEngine.isLegalStateConservation(after))
+    }
 }

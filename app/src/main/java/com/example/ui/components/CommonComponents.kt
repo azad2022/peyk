@@ -134,9 +134,14 @@ fun PeerAvatar(
     } else {
         AvatarPalette[colorIndex.mod(AvatarPalette.size)]
     }
-    val avatarFile = remember(isSavedMessages, avatarPath) {
+    val avatarGradient = remember(baseColor) {
+        Brush.linearGradient(
+            listOf(baseColor.copy(alpha = 0.85f), baseColor)
+        )
+    }
+    val avatarMeta = remember(isSavedMessages, avatarPath) {
         if (!isSavedMessages && !avatarPath.isNullOrBlank()) {
-            File(avatarPath).takeIf { it.exists() }
+            File(avatarPath).takeIf { it.exists() }?.let { it to it.lastModified() }
         } else {
             null
         }
@@ -146,11 +151,7 @@ fun PeerAvatar(
             modifier = Modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(baseColor.copy(alpha = 0.85f), baseColor)
-                    )
-                ),
+                .background(avatarGradient),
             contentAlignment = Alignment.Center
         ) {
             if (isSavedMessages) {
@@ -160,8 +161,8 @@ fun PeerAvatar(
                     tint = Color.White,
                     modifier = Modifier.size(size * 0.48f)
                 )
-            } else if (avatarFile != null) {
-                val lastMod = avatarFile.lastModified()
+            } else if (avatarMeta != null) {
+                val (avatarFile, lastMod) = avatarMeta
                 val imageModel = remember(avatarFile.absolutePath, lastMod) {
                     ImageRequest.Builder(context)
                         .data(avatarFile)

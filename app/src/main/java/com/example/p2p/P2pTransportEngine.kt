@@ -185,6 +185,13 @@ class P2pTransportEngine(
     @Volatile
     var activeOpenChatId: String? = null
 
+    @Volatile
+    var onDiagnosticLog: ((String) -> Unit)? = null
+
+    private fun logDiag(message: String) {
+        onDiagnosticLog?.invoke(message)
+    }
+
     private val sessions = ConcurrentHashMap<String, ClientSession>()
     private var controlServerSocket: ServerSocket? = null
     private var fileServerSocket: ServerSocket? = null
@@ -242,13 +249,16 @@ class P2pTransportEngine(
         }
         startControlServer()
         startFileServer()
-        lanDiscovery.start()
+        scope.launch(Dispatchers.IO) {
+            lanDiscovery.start()
+        }
     }
 
     private fun handleWifiDirectConnected(info: WifiP2pInfo) {
         manualDisconnectUntilMs = 0L
         lanDiscovery.setP2pBusy(false)
         if (info.isGroupOwner) {
+            logDiag("TCP: حالت میزبان آماده پورت $PORT_CONTROL (isGO=true)")
             if (controlServerSocket == null || controlServerSocket?.isClosed == true) {
                 startControlServer()
             }
@@ -261,8 +271,11 @@ class P2pTransportEngine(
                 val alreadyConnectedToHost = sessions.values.any { it.remoteIp == goIp && !it.socket.isClosed }
                 val alreadyConnectingToHost = clientConnectorJob?.isActive == true && activeConnectingHostIp == goIp
                 if (!alreadyConnectedToHost && !alreadyConnectingToHost) {
+                    logDiag("TCP: تلاش اتصال سوکت به میزبان $goIp:$PORT_CONTROL")
                     connectControlClient(goIp, TransportLinkType.WIFI_DIRECT)
                 }
+            } else {
+                logDiag("TCP: IP میزبان خالی است؛ انتظار دریافت مجدد ConnectionInfo")
             }
         }
     }
@@ -367,26 +380,24 @@ class P2pTransportEngine(
     }
 
     private fun connectSocketWithP2pFallback(hostIp: String, port: Int, timeoutMs: Int): Socket {
-        val primary = Socket()
-        return try {
-            primary.connect(InetSocketAddress(hostIp, port), timeoutMs)
-            primary
-        } catch (primaryErr: Exception) {
-            runCatching { primary.close() }
-            val localP2pAddr = if (hostIp.startsWith("192.168.49.")) findLocalWifiP2pAddress() else null
-            if (localP2pAddr != null) {
-                val fallback = Socket()
-                try {
-                    fallback.bind(InetSocketAddress(localP2pAddr, 0))
-                    fallback.connect(InetSocketAddress(hostIp, port), timeoutMs)
-                    fallback
-                } catch (fallbackErr: Exception) {
-                    runCatching { fallback.close() }
-                    throw fallbackErr
-                }
-            } else {
-                throw primaryErr
+        val localP2pAddr = if (hostIp.startsWith("192.168.49.")) findLocalWifiP2pAddress() else null
+        if (localP2pAddr != null) {
+            val p2pBound = Socket()
+            try {
+                p2pBound.bind(InetSocketAddress(localP2pAddr, 0))
+                p2pBound.connect(InetSocketAddress(hostIp, port), timeoutMs)
+                return p2pBound
+            } catch (_: Exception) {
+                runCatching { p2pBound.close() }
             }
+        }
+        val unbound = Socket()
+        return try {
+            unbound.connect(InetSocketAddress(hostIp, port), timeoutMs)
+            unbound
+        } catch (err: Exception) {
+            runCatching { unbound.close() }
+            throw err
         }
     }
 
@@ -394,27 +405,34 @@ class P2pTransportEngine(
         clientConnectorJob?.cancel()
         activeConnectingHostIp = hostIp
         clientConnectorJob = scope.launch {
+            var lastError: Throwable? = null
+            var connectedSuccessfully = false
+            var attempts = 0
             try {
-                var attempts = 0
                 while (isActive && attempts < 18 && System.currentTimeMillis() >= manualDisconnectUntilMs) {
                     attempts++
                     var attemptSocket: Socket? = null
-                    val connected = runCatching {
+                    val attemptResult = runCatching {
                         val socket = connectSocketWithP2pFallback(hostIp, PORT_CONTROL, 3500)
                         attemptSocket = socket
+                        connectedSuccessfully = true
                         handleControlSocket(
                             socket = socket,
                             remoteIp = hostIp,
                             transportType = transportType,
                             isOutgoing = true
                         )
-                        true
-                    }.getOrElse {
-                        attemptSocket?.let { s -> runCatching { s.close() } }
-                        false
                     }
-                    if (connected) break
+                    if (attemptResult.isSuccess) break
+                    lastError = attemptResult.exceptionOrNull()
+                    if (attempts == 1 && lastError != null) {
+                        logDiag("TCP: تلاش اول به $hostIp ناکام (${lastError.javaClass.simpleName}: ${lastError.message ?: "-"})")
+                    }
+                    attemptSocket?.let { s -> runCatching { s.close() } }
                     delay(1000)
+                }
+                if (!connectedSuccessfully && attempts > 0 && System.currentTimeMillis() >= manualDisconnectUntilMs) {
+                    logDiag("TCP: عدم اتصال به $hostIp بعد از $attempts تلاش (${lastError?.javaClass?.simpleName ?: "Timeout"})")
                 }
             } finally {
                 if (activeConnectingHostIp == hostIp) {
@@ -453,6 +471,7 @@ class P2pTransportEngine(
             )
             sessionRef = session
             sessions[sessionId] = session
+            logDiag("TCP: سوکت ${if (isOutgoing) "خروجی" else "ورودی"} با ${remoteIp ?: "?"} برقرار شد")
             refreshConnectionState()
 
             writerJob = scope.launch {
@@ -501,8 +520,8 @@ class P2pTransportEngine(
                 val packet = P2pJson.decodePacket(json) ?: continue
                 processIncomingPacket(session, packet)
             }
-        } catch (_: Exception) {
-            // Connection closed or timed out
+        } catch (e: Exception) {
+            logDiag("TCP: قطع نشست ${remoteIp ?: "?"} (${e.javaClass.simpleName})")
         } finally {
             hbJob?.cancel()
             sessionRef?.outboundQueue?.close()
@@ -1367,6 +1386,7 @@ class P2pTransportEngine(
     ) {
         val settings = runCatching { prefsRepository.settingsFlow.first() }
             .getOrDefault(com.example.data.prefs.UserSettings())
+        logDiag("Handshake تکمیل شد: ${displayName.ifBlank { peerId }} (${session.transportType.name})")
         val newlySealed = runCatching {
             meshRouter.registerDirectPeer(
                 peerId = peerId,

@@ -244,4 +244,25 @@ class ChessEngineTest {
         val after = ChessEngine.applyMove(state, botMove!!.fromSq, botMove.toSq, botMove.promotionType)
         assertEquals(ChessGameResult.BLACK_WIN_CHECKMATE, after.result)
     }
+
+    @Test
+    fun `sequential local moves update board and nextRound resets nonces while keeping score`() {
+        var s = ChessEngine.createInitialState(whiteScore = 1, blackScore = 0, draws = 0, roundNumber = 1)
+        s = ChessEngine.applyMove(s, sq("e2"), sq("e4"))
+        assertEquals(ChessEngine.BLACK, s.currentTurnColor)
+        assertEquals(ChessEngine.PAWN * ChessEngine.WHITE, s.board[sq("e4")])
+        assertEquals(ChessEngine.EMPTY, s.board[sq("e2")])
+        assertEquals(1, s.lastMoveNonce)
+
+        s = ChessEngine.applyMove(s, sq("e7"), sq("e5"))
+        assertEquals(ChessEngine.WHITE, s.currentTurnColor)
+        assertEquals(2, s.lastMoveNonce)
+
+        val round2 = ChessEngine.nextRound(s)
+        assertEquals(2, round2.roundNumber)
+        assertEquals(1, round2.whiteScore)
+        assertEquals(0, round2.lastMoveNonce)
+        assertEquals(ChessEngine.WHITE, round2.currentTurnColor)
+        assertEquals(ChessGameResult.ONGOING, round2.result)
+    }
 }

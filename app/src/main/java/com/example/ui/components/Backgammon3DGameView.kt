@@ -77,7 +77,9 @@ import com.example.games.GameBridgeEvent
 import com.example.games.GameSessionManager
 import com.example.ui.theme.LocalChatPalette
 import com.example.ui.theme.OnlineGreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun Backgammon3DGameView(
@@ -153,6 +155,8 @@ fun Backgammon3DGameView(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
             )
+        } else {
+            lastObservedRollNonce = gameState.turnRollNonce
         }
     }
 
@@ -173,6 +177,8 @@ fun Backgammon3DGameView(
                     animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
                 )
             }
+        } else {
+            lastObservedMoveNonce = gameState.lastMoveNonce
         }
     }
 
@@ -296,12 +302,11 @@ fun Backgammon3DGameView(
         }
     }
 
-    // Smart AI Bot Turn Loop
+    // Smart AI Bot Turn Loop (never key on lastMoveNonce so multi-step turns aren't cancelled mid-sequence)
     LaunchedEffect(
         gameState.phase,
         gameState.currentTurnColor,
         gameState.turnRollNonce,
-        gameState.lastMoveNonce,
         session.isBotMode,
         session.sessionId
     ) {
@@ -312,12 +317,15 @@ fun Backgammon3DGameView(
                 gameState = BackgammonEngine.rollDice(gameState)
             }
             BackgammonPhase.MOVING -> {
-                delay(680L)
-                val seq = BackgammonEngine.chooseBestTurnSequence(gameState)
+                delay(580L)
+                val snapshot = gameState
+                val seq = withContext(Dispatchers.Default) {
+                    BackgammonEngine.chooseBestTurnSequence(snapshot)
+                }
                 if (seq.isEmpty()) {
-                    gameState = BackgammonEngine.confirmTurn(gameState)
+                    gameState = BackgammonEngine.confirmTurn(snapshot)
                 } else {
-                    var cur = gameState
+                    var cur = snapshot
                     for (step in seq) {
                         cur = BackgammonEngine.applyMoveStep(cur, step)
                         gameState = cur
@@ -364,6 +372,14 @@ fun Backgammon3DGameView(
             emptyMap()
         } else {
             BackgammonEngine.legalDestinationSequencesFrom(gameState, sel)
+        }
+    }
+
+    val playableFromPoints: Set<Int> = remember(gameState, isMyTurn) {
+        if (!isMyTurn || gameState.phase != BackgammonPhase.MOVING) {
+            emptySet()
+        } else {
+            BackgammonEngine.legalNextSteps(gameState).mapTo(HashSet()) { it.fromPoint }
         }
     }
 
@@ -536,6 +552,7 @@ fun Backgammon3DGameView(
                 perspectiveColor = perspectiveColor,
                 selectedPoint = selectedPoint,
                 legalDestinations = legalDestinations,
+                playableFromPoints = playableFromPoints,
                 interactiveEnabled = isMyTurn,
                 pitchDeg = if (isAngled3D) 26f else 6f,
                 diceAnimProgress = diceAnim.value,

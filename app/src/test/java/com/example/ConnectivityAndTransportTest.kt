@@ -2,6 +2,7 @@ package com.example
 
 import android.Manifest
 import android.net.wifi.p2p.WifiP2pConfig
+import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pManager
 import com.example.p2p.P2pJson
 import com.example.p2p.P2pPacket
@@ -129,6 +130,29 @@ class ConnectivityAndTransportTest {
 
         assertTrue(WifiDirectCompatibility.formatConnectFailureMessage(WifiP2pManager.BUSY).contains("مشغول"))
         assertTrue(WifiDirectCompatibility.formatConnectFailureMessage(WifiP2pManager.ERROR).contains("ناموفق"))
+
+        assertFalse(
+            WifiDirectCompatibility.shouldCancelBeforeConnect(
+                hadPendingConnectBeforeTap = false,
+                peerStatus = WifiP2pDevice.AVAILABLE
+            )
+        )
+        assertTrue(
+            WifiDirectCompatibility.shouldCancelBeforeConnect(
+                hadPendingConnectBeforeTap = true,
+                peerStatus = WifiP2pDevice.AVAILABLE
+            )
+        )
+        assertTrue(
+            WifiDirectCompatibility.shouldCancelBeforeConnect(
+                hadPendingConnectBeforeTap = false,
+                peerStatus = WifiP2pDevice.FAILED
+            )
+        )
+        assertEquals("AVAILABLE", WifiDirectCompatibility.describePeerStatus(WifiP2pDevice.AVAILABLE))
+        assertEquals("INVITED", WifiDirectCompatibility.describePeerStatus(WifiP2pDevice.INVITED))
+        assertEquals("CONNECTED", WifiDirectCompatibility.describePeerStatus(WifiP2pDevice.CONNECTED))
+        assertEquals("FAILED", WifiDirectCompatibility.describePeerStatus(WifiP2pDevice.FAILED))
     }
 
     @Test

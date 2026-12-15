@@ -16,10 +16,12 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.compose.runtime.Immutable
 import com.example.ui.theme.AppDarkMode
 import com.example.ui.theme.ChatVisualStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -57,6 +59,7 @@ enum class VideoCallQuality(
     )
 }
 
+@Immutable
 data class UserSettings(
     val displayName: String = Build.MODEL.ifBlank { "کاربر پیک" },
     val avatarPath: String? = null,
@@ -139,7 +142,7 @@ class UserPreferencesRepository(private val context: Context) {
             completedSpotlightSections = effectiveSections,
             isPreferencesHydrated = true
         )
-    }
+    }.flowOn(Dispatchers.IO)
 
     suspend fun setDisplayName(name: String) {
         context.dataStore.edit { prefs ->

@@ -4,14 +4,12 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,7 +27,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -65,24 +63,17 @@ import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -90,6 +81,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -98,7 +90,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -110,7 +101,8 @@ import androidx.core.content.FileProvider
 import com.example.data.prefs.UserPreferencesRepository
 import com.example.data.prefs.VideoCallQuality
 import com.example.data.repository.ChatRepository
-import com.example.data.repository.PeykStorageStats
+import com.example.ui.components.AvatarCropDialog
+import com.example.ui.components.AvatarCropInput
 import com.example.ui.components.PeerAvatar
 import com.example.ui.components.PeykCenterNoticeHost
 import com.example.ui.theme.AppDarkMode
@@ -127,6 +119,22 @@ import com.example.ui.viewmodel.SettingsViewModel
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
+
+private val FONT_PRESETS = listOf(
+    0.85f to "کوچک",
+    1.0f to "استاندارد",
+    1.15f to "بزرگ",
+    1.30f to "خیلی بزرگ"
+)
+
+private val PRIVACY_BULLETS = listOf(
+    "نگهداری انحصاری و رمزنگاری‌شده روی دستگاه:" to
+        "پیام‌ها، کلیدهای محلی و رسانه‌ها فقط در حافظه خصوصی گوشی ذخیره می‌شوند و پیام‌های شبکه مش با رمزنگاری سرتاسری ارسال می‌گردند.",
+    "مصرف دقیق مجوزهای سخت‌افزاری:" to
+        "میکروفون و دوربین فقط در زمان ثبت یا تماس، انتخابگر امن بدون دسترسی به کل گالری، مکان در اندروید ۱۲ و قبل فقط برای کشف Wi-Fi Direct، و اشتراک‌گذاری صفحه تنها با تایید سیستمی و اعلان فعال اجرا می‌شوند.",
+    "بدون ردیاب و حذف آنی:" to
+        "فاقد تبلیغات و ردیابی است و با «پاکسازی کامل داده‌ها» تمام اطلاعات برای همیشه حذف می‌شوند."
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -149,7 +157,22 @@ fun SettingsScreen(
     var showClearAllConfirm by remember { mutableStateOf(false) }
     var showPrivacyPolicyDialog by remember { mutableStateOf(false) }
     var pendingAvatarCameraFile by remember { mutableStateOf<File?>(null) }
-    var pendingAvatarCropInput by remember { mutableStateOf<com.example.ui.components.AvatarCropInput?>(null) }
+    var pendingAvatarCropInput by remember { mutableStateOf<AvatarCropInput?>(null) }
+
+    val onRefreshStorage = remember(viewModel) { { viewModel.refreshStorageStats() } }
+    val onSelectVisualStyle = remember(viewModel) { { style: ChatVisualStyle -> viewModel.setVisualStyle(style) } }
+    val onSelectDarkMode = remember(viewModel) { { mode: AppDarkMode -> viewModel.setDarkMode(mode) } }
+    val onCommitFontScale = remember(viewModel) { { scale: Float -> viewModel.setFontScale(scale) } }
+    val onToggleReadReceipts = remember(viewModel) { { enabled: Boolean -> viewModel.setSendReadReceipts(enabled) } }
+    val onToggleTypingIndicator = remember(viewModel) { { enabled: Boolean -> viewModel.setShareTypingIndicator(enabled) } }
+    val onToggleMeshRelay = remember(viewModel) { { enabled: Boolean -> viewModel.setAllowMeshRelay(enabled) } }
+    val onToggleConfirmPrivate = remember(viewModel) { { enabled: Boolean -> viewModel.setConfirmDownloadPrivate(enabled) } }
+    val onToggleConfirmRooms = remember(viewModel) { { enabled: Boolean -> viewModel.setConfirmDownloadRooms(enabled) } }
+    val onSelectVideoQuality = remember(viewModel) { { quality: VideoCallQuality -> viewModel.setVideoCallQuality(quality) } }
+    val onToggleKeepScreenOn = remember(viewModel) { { enabled: Boolean -> viewModel.setKeepScreenOnInCalls(enabled) } }
+    val onToggleSoundEffects = remember(viewModel) { { enabled: Boolean -> viewModel.setSoundEffectsEnabled(enabled) } }
+    val onClearCache = remember(viewModel) { { viewModel.clearTempCache() } }
+    val onResetTours = remember(viewModel) { { viewModel.restartAllSpotlightTours() } }
 
     LaunchedEffect(uiState.feedbackMessage) {
         val msg = uiState.feedbackMessage ?: return@LaunchedEffect
@@ -159,7 +182,7 @@ fun SettingsScreen(
 
     val avatarMediaLauncher = com.example.media.rememberPeykMediaLauncher(
         onUriSelected = { uri ->
-            pendingAvatarCropInput = com.example.ui.components.AvatarCropInput.FromUri(uri)
+            pendingAvatarCropInput = AvatarCropInput.FromUri(uri)
         },
         onPickerUnavailable = { msg ->
             scope.launch { snackbarHostState.showSnackbar(msg) }
@@ -171,7 +194,7 @@ fun SettingsScreen(
     ) { success ->
         val file = pendingAvatarCameraFile
         if (success && file != null && file.exists() && file.length() > 0L) {
-            pendingAvatarCropInput = com.example.ui.components.AvatarCropInput.FromFile(file, deleteSourceAfter = true)
+            pendingAvatarCropInput = AvatarCropInput.FromFile(file, deleteSourceAfter = true)
         } else {
             file?.let { runCatching { it.delete() } }
         }
@@ -259,7 +282,7 @@ fun SettingsScreen(
                     },
                     actions = {
                         IconButton(
-                            onClick = { viewModel.refreshStorageStats() },
+                            onClick = onRefreshStorage,
                             modifier = Modifier.testTag("settings_refresh_storage")
                         ) {
                             Icon(
@@ -283,21 +306,16 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 640.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
                 ) {
                     // Profile Summary Card
-                    item {
-                        Card(
-                            shape = RoundedCornerShape(22.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
-                        ) {
+                    item(key = "profile_card", contentType = "profile") {
+                        SettingsSliceBox(position = SlicePosition.SINGLE) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { showEditProfileDialog = true }
-                                    .padding(16.dp),
+                                    .padding(vertical = 16.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 PeerAvatar(
@@ -305,7 +323,7 @@ fun SettingsScreen(
                                     colorIndex = 3,
                                     avatarPath = settings.avatarPath,
                                     useAppIconFallback = true,
-                                    isOnline = uiState.wifiState.isWifiP2pEnabled,
+                                    isOnline = uiState.isWifiP2pEnabled,
                                     size = 62.dp
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
@@ -319,8 +337,8 @@ fun SettingsScreen(
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = if (uiState.connection.isSocketConnected) {
-                                            "متصل به ${uiState.connection.peerName}"
+                                        text = if (uiState.isSocketConnected) {
+                                            "متصل به ${uiState.connectedPeerName}"
                                         } else {
                                             "شناسه: ${uiState.localWifiDeviceName.ifBlank { uiState.localDeviceId.take(10) }}"
                                         },
@@ -330,16 +348,16 @@ fun SettingsScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = palette.accent.copy(alpha = 0.14f)
+                                    Box(
+                                        modifier = Modifier
+                                            .background(palette.accent.copy(alpha = 0.14f), RoundedCornerShape(50))
+                                            .padding(horizontal = 10.dp, vertical = 3.dp)
                                     ) {
                                         Text(
                                             text = "شناسه دستگاه: ${uiState.localDeviceId.take(8)}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = palette.accent,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                            fontWeight = FontWeight.SemiBold
                                         )
                                     }
                                 }
@@ -358,14 +376,22 @@ fun SettingsScreen(
                         }
                     }
 
+                    item(key = "spacer_1", contentType = "spacer") {
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+
                     // 1. Appearance & Font Size
-                    item {
-                        SettingsSectionCard(
+                    item(key = "appearance_header", contentType = "section_header") {
+                        SettingsSectionHeaderSlice(
                             title = "ظاهر و اندازه فونت",
                             subtitle = "تغییر پوسته، تم تاریک/روشن و مقیاس نوشته‌های کل برنامه",
                             icon = Icons.Filled.Palette,
                             accentColor = palette.accent
-                        ) {
+                        )
+                    }
+
+                    item(key = "appearance_skin", contentType = "appearance_skin") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE) {
                             Text(
                                 text = "سبک طراحی محیط",
                                 style = MaterialTheme.typography.labelLarge,
@@ -382,7 +408,7 @@ fun SettingsScreen(
                                     primarySwatch = TgBluePrimary,
                                     accentSwatch = TgAccentSky,
                                     selected = settings.chatVisualStyle == ChatVisualStyle.TELEGRAM,
-                                    onClick = { viewModel.setVisualStyle(ChatVisualStyle.TELEGRAM) },
+                                    onClick = { onSelectVisualStyle(ChatVisualStyle.TELEGRAM) },
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_skin_telegram")
@@ -393,14 +419,18 @@ fun SettingsScreen(
                                     primarySwatch = WaTealPrimary,
                                     accentSwatch = WaGreenAccent,
                                     selected = settings.chatVisualStyle == ChatVisualStyle.WHATSAPP,
-                                    onClick = { viewModel.setVisualStyle(ChatVisualStyle.WHATSAPP) },
+                                    onClick = { onSelectVisualStyle(ChatVisualStyle.WHATSAPP) },
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_skin_whatsapp")
                                 )
                             }
-
                             Spacer(modifier = Modifier.height(14.dp))
+                        }
+                    }
+
+                    item(key = "appearance_theme", contentType = "appearance_theme") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE, showBottomDivider = true) {
                             Text(
                                 text = "حالت روشنایی",
                                 style = MaterialTheme.typography.labelLarge,
@@ -415,7 +445,7 @@ fun SettingsScreen(
                                     label = "سیستم",
                                     icon = Icons.Filled.SettingsSuggest,
                                     selected = settings.darkMode == AppDarkMode.SYSTEM,
-                                    onClick = { viewModel.setDarkMode(AppDarkMode.SYSTEM) },
+                                    onClick = { onSelectDarkMode(AppDarkMode.SYSTEM) },
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_theme_system")
@@ -424,7 +454,7 @@ fun SettingsScreen(
                                     label = "روشن",
                                     icon = Icons.Filled.LightMode,
                                     selected = settings.darkMode == AppDarkMode.LIGHT,
-                                    onClick = { viewModel.setDarkMode(AppDarkMode.LIGHT) },
+                                    onClick = { onSelectDarkMode(AppDarkMode.LIGHT) },
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_theme_light")
@@ -433,19 +463,24 @@ fun SettingsScreen(
                                     label = "تیره",
                                     icon = Icons.Filled.DarkMode,
                                     selected = settings.darkMode == AppDarkMode.DARK,
-                                    onClick = { viewModel.setDarkMode(AppDarkMode.DARK) },
+                                    onClick = { onSelectDarkMode(AppDarkMode.DARK) },
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_theme_dark")
                                 )
                             }
+                            Spacer(modifier = Modifier.height(14.dp))
+                        }
+                    }
 
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 14.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
+                    item(key = "appearance_font", contentType = "appearance_font") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE) {
+                            var sliderScale by remember(settings.fontScale) {
+                                mutableFloatStateOf(settings.fontScale)
+                            }
+                            val pct = (sliderScale * 100f).roundToInt()
 
-                            val pct = (settings.fontScale * 100f).roundToInt()
+                            Spacer(modifier = Modifier.height(14.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -465,23 +500,24 @@ fun SettingsScreen(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = palette.accent.copy(alpha = 0.14f)
+                                Box(
+                                    modifier = Modifier
+                                        .background(palette.accent.copy(alpha = 0.14f), RoundedCornerShape(50))
+                                        .padding(horizontal = 10.dp, vertical = 3.dp)
                                 ) {
                                     Text(
                                         text = "$pct٪",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = palette.accent,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                        color = palette.accent
                                     )
                                 }
                             }
 
                             Slider(
-                                value = settings.fontScale,
-                                onValueChange = { viewModel.setFontScale(it) },
+                                value = sliderScale,
+                                onValueChange = { sliderScale = it },
+                                onValueChangeFinished = { onCommitFontScale(sliderScale) },
                                 valueRange = UserPreferencesRepository.MIN_FONT_SCALE..UserPreferencesRepository.MAX_FONT_SCALE,
                                 steps = 9,
                                 colors = SliderDefaults.colors(
@@ -498,17 +534,14 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                val presets = listOf(
-                                    0.85f to "کوچک",
-                                    1.0f to "استاندارد",
-                                    1.15f to "بزرگ",
-                                    1.30f to "خیلی بزرگ"
-                                )
-                                presets.forEach { (presetScale, label) ->
-                                    val selected = kotlin.math.abs(settings.fontScale - presetScale) < 0.03f
+                                FONT_PRESETS.forEach { (presetScale, label) ->
+                                    val selected = kotlin.math.abs(sliderScale - presetScale) < 0.03f
                                     FilterChip(
                                         selected = selected,
-                                        onClick = { viewModel.setFontScale(presetScale) },
+                                        onClick = {
+                                            sliderScale = presetScale
+                                            onCommitFontScale(presetScale)
+                                        },
                                         label = { Text(label, maxLines = 1) },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = palette.accent.copy(alpha = 0.18f),
@@ -518,65 +551,75 @@ fun SettingsScreen(
                                     )
                                 }
                             }
-
                             Spacer(modifier = Modifier.height(10.dp))
-                            // Live Chat Preview
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = "پیش‌نمایش زنده در گفتگو",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Box(modifier = Modifier.fillMaxWidth()) {
-                                        Surface(
-                                            color = palette.incomingBubble,
-                                            shape = RoundedCornerShape(14.dp, 14.dp, 14.dp, 4.dp),
-                                            modifier = Modifier.align(Alignment.CenterStart)
-                                        ) {
-                                            Text(
-                                                text = "سلام! فایل پروژه را بدون اینترنت بفرستم؟",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = palette.incomingText,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                            )
-                                        }
-                                    }
-                                    Box(modifier = Modifier.fillMaxWidth()) {
-                                        Surface(
-                                            color = palette.outgoingBubble,
-                                            shape = RoundedCornerShape(14.dp, 14.dp, 4.dp, 14.dp),
-                                            modifier = Modifier.align(Alignment.CenterEnd)
-                                        ) {
-                                            Text(
-                                                text = "بله حتماً، ارسال کن!",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = palette.outgoingText,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
 
+                    item(key = "appearance_preview", contentType = "appearance_preview") {
+                        SettingsSliceBox(position = SlicePosition.BOTTOM) {
+                            val previewShape = RoundedCornerShape(16.dp)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.surfaceContainer, previewShape)
+                                    .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), previewShape)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "پیش‌نمایش زنده در گفتگو",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .background(palette.incomingBubble, RoundedCornerShape(14.dp, 14.dp, 14.dp, 4.dp))
+                                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            text = "سلام! فایل پروژه را بدون اینترنت بفرستم؟",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = palette.incomingText
+                                        )
+                                    }
+                                }
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .background(palette.outgoingBubble, RoundedCornerShape(14.dp, 14.dp, 4.dp, 14.dp))
+                                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            text = "بله حتماً، ارسال کن!",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = palette.outgoingText
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(16.dp))
+                        }
+                    }
+
+                    item(key = "spacer_2", contentType = "spacer") {
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+
                     // 2. Security & Privacy
-                    item {
-                        SettingsSectionCard(
+                    item(key = "security_header", contentType = "section_header") {
+                        SettingsSectionHeaderSlice(
                             title = "امنیت و حریم خصوصی",
                             subtitle = "احراز هویت ارتباط مستقیم و محافظت از دسترسی",
                             icon = Icons.Filled.Security,
                             accentColor = palette.accent
-                        ) {
+                        )
+                    }
+
+                    item(key = "security_conn_pass", contentType = "switch_action_row") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE, showBottomDivider = true) {
                             SettingsSwitchActionRow(
                                 icon = Icons.Filled.Lock,
                                 title = "رمز عبور ارتباط با شما (P2P)",
@@ -601,9 +644,11 @@ fun SettingsScreen(
                                 },
                                 modifier = Modifier.testTag("settings_connection_password_row")
                             )
+                        }
+                    }
 
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-
+                    item(key = "security_app_lock", contentType = "switch_action_row") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE, showBottomDivider = true) {
                             SettingsSwitchActionRow(
                                 icon = Icons.Filled.Pin,
                                 title = "قفل ورود به برنامه (PIN)",
@@ -628,75 +673,92 @@ fun SettingsScreen(
                                 },
                                 modifier = Modifier.testTag("settings_app_lock_row")
                             )
+                        }
+                    }
 
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-
+                    item(key = "security_read_receipts", contentType = "toggle_row") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE, showBottomDivider = true) {
                             SettingsToggleRow(
                                 icon = Icons.Filled.MarkChatRead,
                                 title = "ارسال رسید خوانده شدن پیام‌ها",
                                 subtitle = "در صورت خاموش بودن، تیک دوم آبی برای فرستنده ارسال نمی‌شود",
                                 checked = settings.sendReadReceipts,
-                                onCheckedChange = viewModel::setSendReadReceipts,
+                                onCheckedChange = onToggleReadReceipts,
                                 testTag = "settings_read_receipts_switch"
                             )
+                        }
+                    }
 
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-
+                    item(key = "security_typing", contentType = "toggle_row") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE, showBottomDivider = true) {
                             SettingsToggleRow(
                                 icon = Icons.Filled.Keyboard,
                                 title = "نمایش وضعیت «در حال نوشتن» و ضبط صدا",
                                 subtitle = "مخاطب آنلاین متوجه تایپ یا ضبط ویس شما می‌شود",
                                 checked = settings.shareTypingIndicator,
-                                onCheckedChange = viewModel::setShareTypingIndicator,
+                                onCheckedChange = onToggleTypingIndicator,
                                 testTag = "settings_typing_indicator_switch"
                             )
+                        }
+                    }
 
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-
+                    item(key = "security_mesh", contentType = "toggle_row") {
+                        SettingsSliceBox(position = SlicePosition.BOTTOM) {
                             SettingsToggleRow(
                                 icon = Icons.Filled.WifiTethering,
                                 title = "کمک به ارسال پیام‌ها در شبکه مش",
                                 subtitle = "پیام‌های رمزنگاری‌شده دیگران به‌صورت ناشناس از طریق دستگاه شما به مقصد منتقل می‌شوند و محتوای آن‌ها هرگز قابل خواندن نیست",
                                 checked = settings.allowMeshRelay,
-                                onCheckedChange = viewModel::setAllowMeshRelay,
+                                onCheckedChange = onToggleMeshRelay,
                                 testTag = "settings_mesh_relay_switch"
                             )
+                            Spacer(modifier = Modifier.height(8.dp))
                         }
                     }
 
+                    item(key = "spacer_3", contentType = "spacer") {
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+
                     // 3. Downloads & Calls
-                    item {
-                        SettingsSectionCard(
+                    item(key = "downloads_header", contentType = "section_header") {
+                        SettingsSectionHeaderSlice(
                             title = "دریافت فایل‌ها و تماس‌ها",
                             subtitle = "تایید دستی پیش از ذخیره فایل‌ها و کیفیت تماس تصویری",
                             icon = Icons.Filled.DownloadForOffline,
                             accentColor = palette.accent
-                        ) {
+                        )
+                    }
+
+                    item(key = "downloads_private", contentType = "toggle_row") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE, showBottomDivider = true) {
                             SettingsToggleRow(
                                 icon = Icons.Filled.PhoneLocked,
                                 title = "تایید دستی فایل‌ها در چت خصوصی",
                                 subtitle = "عکس، ویدیو، ویس و فایل‌های چت شخصی تا قبل از زدن دکمه «دانلود» ذخیره نمی‌شوند",
                                 checked = settings.confirmDownloadPrivate,
-                                onCheckedChange = viewModel::setConfirmDownloadPrivate,
+                                onCheckedChange = onToggleConfirmPrivate,
                                 testTag = "settings_confirm_dl_private_switch"
                             )
+                        }
+                    }
 
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-
+                    item(key = "downloads_rooms", contentType = "toggle_row") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE, showBottomDivider = true) {
                             SettingsToggleRow(
                                 icon = Icons.Filled.Groups,
                                 title = "تایید دستی فایل‌ها در گروه‌ها و کانال‌ها",
                                 subtitle = "رسانه‌ها و فایل‌های ارسالی در گروه‌ها و کانال‌ها فقط با تایید شما دانلود می‌شوند",
                                 checked = settings.confirmDownloadRooms,
-                                onCheckedChange = viewModel::setConfirmDownloadRooms,
+                                onCheckedChange = onToggleConfirmRooms,
                                 testTag = "settings_confirm_dl_rooms_switch"
                             )
+                        }
+                    }
 
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 10.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                            )
-
+                    item(key = "calls_quality_label", contentType = "sub_header") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE) {
+                            Spacer(modifier = Modifier.height(10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Filled.Videocam,
@@ -712,167 +774,227 @@ fun SettingsScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
 
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                VideoCallQuality.entries.forEach { quality ->
-                                    val selected = settings.videoCallQuality == quality
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (selected) {
-                                            palette.accent.copy(alpha = if (palette.isDark) 0.20f else 0.12f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainer
-                                        },
-                                        border = BorderStroke(
-                                            width = if (selected) 1.5.dp else 0.8.dp,
-                                            color = if (selected) palette.accent else MaterialTheme.colorScheme.outlineVariant
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .clickable { viewModel.setVideoCallQuality(quality) }
-                                            .testTag("settings_video_quality_${quality.name}")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(18.dp)
-                                                    .clip(CircleShape)
-                                                    .border(
-                                                        width = 2.dp,
-                                                        color = if (selected) palette.accent else MaterialTheme.colorScheme.outline,
-                                                        shape = CircleShape
-                                                    ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                if (selected) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(10.dp)
-                                                            .clip(CircleShape)
-                                                            .background(palette.accent)
-                                                    )
-                                                }
-                                            }
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = quality.label,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = if (selected) palette.accent else MaterialTheme.colorScheme.onSurface
-                                                )
-                                                Text(
-                                                    text = quality.description,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 10.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    itemsIndexed(
+                        items = VideoCallQuality.entries,
+                        key = { _, quality -> "calls_quality_${quality.name}" },
+                        contentType = { _, _ -> "radio_option" }
+                    ) { index, quality ->
+                        val isLast = index == VideoCallQuality.entries.lastIndex
+                        SettingsSliceBox(position = SlicePosition.MIDDLE, showBottomDivider = isLast) {
+                            VideoQualityOptionRow(
+                                quality = quality,
+                                selected = settings.videoCallQuality == quality,
+                                onClick = { onSelectVideoQuality(quality) },
+                                modifier = Modifier.testTag("settings_video_quality_${quality.name}")
                             )
+                            Spacer(modifier = Modifier.height(if (isLast) 12.dp else 8.dp))
+                        }
+                    }
 
+                    item(key = "calls_keep_screen_on", contentType = "toggle_row") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE, showBottomDivider = true) {
                             SettingsToggleRow(
                                 icon = Icons.Filled.ScreenLockPortrait,
                                 title = "روشن ماندن صفحه هنگام تماس",
                                 subtitle = "جلوگیری از خاموش شدن صفحه نمایش حین مکالمه صوتی یا تصویری",
                                 checked = settings.keepScreenOnInCalls,
-                                onCheckedChange = viewModel::setKeepScreenOnInCalls,
+                                onCheckedChange = onToggleKeepScreenOn,
                                 testTag = "settings_keep_screen_on_switch"
                             )
+                        }
+                    }
 
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-
+                    item(key = "calls_sound_effects", contentType = "toggle_row") {
+                        SettingsSliceBox(position = SlicePosition.BOTTOM) {
                             SettingsToggleRow(
                                 icon = Icons.Filled.NotificationsActive,
                                 title = "صدای اعلان و افکت‌های صوتی",
                                 subtitle = "پخش افکت‌های صوتی بازی‌ها و اعلان‌های تعاملی",
                                 checked = settings.soundEffectsEnabled,
-                                onCheckedChange = viewModel::setSoundEffectsEnabled,
+                                onCheckedChange = onToggleSoundEffects,
                                 testTag = "settings_sound_effects_switch"
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
+
+                    item(key = "spacer_4", contentType = "spacer") {
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+
+                    // 4. Storage & Clear Data
+                    item(key = "storage_header", contentType = "section_header") {
+                        val stats = uiState.storageStats
+                        SettingsSectionHeaderSlice(
+                            title = "مدیریت حافظه و پاکسازی",
+                            subtitle = "${stats.chatCount} گفتگو • ${stats.messageCount} پیام • ${stats.callLogCount} تماس ثبت‌شده",
+                            icon = Icons.Filled.Storage,
+                            accentColor = palette.accent
+                        )
+                    }
+
+                    item(key = "storage_breakdown", contentType = "storage_breakdown") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE) {
+                            StorageBreakdownSummary(
+                                stats = uiState.storageStats,
+                                isBusy = uiState.isBusyStorageOp,
+                                isRefreshing = uiState.isRefreshingStorage,
+                                accentColor = palette.accent
                             )
                         }
                     }
 
-                    // 4. Storage & Clear Data
-                    item {
-                        StorageManagementCard(
-                            stats = uiState.storageStats,
-                            isBusy = uiState.isBusyStorageOp,
-                            isRefreshing = uiState.isRefreshingStorage,
-                            accentColor = palette.accent,
-                            onClearCache = { viewModel.clearTempCache() },
-                            onClearMedia = { showClearMediaConfirm = true },
-                            onClearCalls = { showClearCallsConfirm = true },
-                            onClearAllData = { showClearAllConfirm = true }
-                        )
+                    item(key = "storage_clear_cache", contentType = "action_button") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE) {
+                            OutlinedButton(
+                                onClick = onClearCache,
+                                enabled = !uiState.isBusyStorageOp,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_clear_cache_button")
+                            ) {
+                                Icon(Icons.Filled.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    "پاکسازی کش موقت (${ChatRepository.formatFileSize(uiState.storageStats.cacheBytes)})",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                     }
 
-                    // 5. Privacy Policy (Siasat Harim Khosusi)
-                    item {
-                        SettingsSectionCard(
+                    item(key = "storage_clear_media", contentType = "action_button") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE) {
+                            OutlinedButton(
+                                onClick = { showClearMediaConfirm = true },
+                                enabled = !uiState.isBusyStorageOp,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_clear_media_button")
+                            ) {
+                                Icon(Icons.Filled.FolderDelete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("پاکسازی فایل‌ها و رسانه‌های چت", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
+
+                    item(key = "storage_clear_calls", contentType = "action_button") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE) {
+                            OutlinedButton(
+                                onClick = { showClearCallsConfirm = true },
+                                enabled = !uiState.isBusyStorageOp && uiState.storageStats.callLogCount > 0,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_clear_calls_button")
+                            ) {
+                                Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    "پاکسازی تاریخچه تماس‌ها (${uiState.storageStats.callLogCount})",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
+
+                    item(key = "storage_clear_all", contentType = "danger_button") {
+                        SettingsSliceBox(position = SlicePosition.BOTTOM) {
+                            Button(
+                                onClick = { showClearAllConfirm = true },
+                                enabled = !uiState.isBusyStorageOp,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_clear_all_data_button")
+                            ) {
+                                Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(19.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("پاکسازی کامل داده‌ها (Clear Data)", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Spacer(modifier = Modifier.height(16.dp))
+                        }
+                    }
+
+                    item(key = "spacer_5", contentType = "spacer") {
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+
+                    // 5. Privacy Policy
+                    item(key = "privacy_header", contentType = "section_header") {
+                        SettingsSectionHeaderSlice(
                             title = "سیاست حریم خصوصی پیک",
                             subtitle = "معماری محلی بدون سرور، شفافیت مجوزها و حقوق کاربر",
                             icon = Icons.Filled.PrivacyTip,
                             accentColor = palette.accent
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = OnlineGreen.copy(alpha = if (palette.isDark) 0.13f else 0.08f),
-                                border = BorderStroke(0.8.dp, OnlineGreen.copy(alpha = 0.35f)),
-                                modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    item(key = "privacy_banner", contentType = "privacy_banner") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE) {
+                            val bannerShape = RoundedCornerShape(14.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(OnlineGreen.copy(alpha = if (palette.isDark) 0.13f else 0.08f), bannerShape)
+                                    .border(0.8.dp, OnlineGreen.copy(alpha = 0.35f), bannerShape)
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.Top
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.VerifiedUser,
-                                        contentDescription = null,
-                                        tint = if (palette.isDark) OnlineGreen else Color(0xFF0F8A47),
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "پیک ۱۰۰٪ آفلاین بر پایه Wi-Fi Direct و شبکه مش رمزنگاری‌شده است. هیچ پیام، تماس، فایل، شماره تلفن یا موقعیت جغرافیایی به هیچ سرور ابری یا شخص ثالثی ارسال نمی‌شود.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        lineHeight = 19.sp
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Filled.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = if (palette.isDark) OnlineGreen else Color(0xFF0F8A47),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "پیک ۱۰۰٪ آفلاین بر پایه Wi-Fi Direct و شبکه مش رمزنگاری‌شده است. هیچ پیام، تماس، فایل، شماره تلفن یا موقعیت جغرافیایی به هیچ سرور ابری یا شخص ثالثی ارسال نمی‌شود.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    lineHeight = 19.sp
+                                )
                             }
-
                             Spacer(modifier = Modifier.height(10.dp))
+                        }
+                    }
 
-                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                PrivacySummaryBullet(
-                                    title = "نگهداری انحصاری و رمزنگاری‌شده روی دستگاه:",
-                                    description = "پیام‌ها، کلیدهای محلی و رسانه‌ها فقط در حافظه خصوصی گوشی ذخیره می‌شوند و پیام‌های شبکه مش با رمزنگاری سرتاسری ارسال می‌گردند.",
-                                    accentColor = palette.accent
-                                )
-                                PrivacySummaryBullet(
-                                    title = "مصرف دقیق مجوزهای سخت‌افزاری:",
-                                    description = "میکروفون و دوربین فقط در زمان ثبت یا تماس، انتخابگر امن بدون دسترسی به کل گالری، مکان در اندروید ۱۲ و قبل فقط برای کشف Wi-Fi Direct، و اشتراک‌گذاری صفحه تنها با تایید سیستمی و اعلان فعال اجرا می‌شوند.",
-                                    accentColor = palette.accent
-                                )
-                                PrivacySummaryBullet(
-                                    title = "بدون ردیاب و حذف آنی:",
-                                    description = "فاقد تبلیغات و ردیابی است و با «پاکسازی کامل داده‌ها» تمام اطلاعات برای همیشه حذف می‌شوند.",
-                                    accentColor = palette.accent
-                                )
-                            }
+                    itemsIndexed(
+                        items = PRIVACY_BULLETS,
+                        key = { index, _ -> "privacy_bullet_$index" },
+                        contentType = { _, _ -> "privacy_bullet" }
+                    ) { index, (title, description) ->
+                        SettingsSliceBox(position = SlicePosition.MIDDLE) {
+                            PrivacySummaryBullet(
+                                title = title,
+                                description = description,
+                                accentColor = palette.accent
+                            )
+                            Spacer(modifier = Modifier.height(if (index == PRIVACY_BULLETS.lastIndex) 12.dp else 7.dp))
+                        }
+                    }
 
-                            Spacer(modifier = Modifier.height(12.dp))
-
+                    item(key = "privacy_full_button", contentType = "action_button") {
+                        SettingsSliceBox(position = SlicePosition.BOTTOM) {
                             Button(
                                 onClick = { showPrivacyPolicyDialog = true },
                                 shape = RoundedCornerShape(14.dp),
@@ -895,19 +1017,28 @@ fun SettingsScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            Spacer(modifier = Modifier.height(16.dp))
                         }
                     }
 
+                    item(key = "spacer_6", contentType = "spacer") {
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+
                     // 6. Help & App Info
-                    item {
-                        SettingsSectionCard(
+                    item(key = "help_header", contentType = "section_header") {
+                        SettingsSectionHeaderSlice(
                             title = "راهنما و اطلاعات برنامه",
                             subtitle = "تورهای تعاملی و مستندات استفاده",
                             icon = Icons.Filled.Info,
                             accentColor = palette.accent
-                        ) {
+                        )
+                    }
+
+                    item(key = "help_reset_tours", contentType = "action_button") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE) {
                             OutlinedButton(
-                                onClick = { viewModel.restartAllSpotlightTours() },
+                                onClick = onResetTours,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -919,6 +1050,11 @@ fun SettingsScreen(
                                 Text("بازنشانی و اجرای مجدد تورهای راهنما", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Spacer(modifier = Modifier.height(10.dp))
+                        }
+                    }
+
+                    item(key = "help_open_guide", contentType = "action_button") {
+                        SettingsSliceBox(position = SlicePosition.MIDDLE) {
                             OutlinedButton(
                                 onClick = onOpenUserGuide,
                                 shape = RoundedCornerShape(14.dp),
@@ -932,11 +1068,17 @@ fun SettingsScreen(
                                 Text("مشاهده راهنمای گام‌به‌گام پیک", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Spacer(modifier = Modifier.height(12.dp))
+                        }
+                    }
+
+                    item(key = "help_footer", contentType = "footer_text") {
+                        SettingsSliceBox(position = SlicePosition.BOTTOM) {
                             Text(
                                 text = "پیام‌رسان و مرکز بازی آفلاین پیک • نسخه ۱.۰ • ارتباط مستقیم Wi-Fi Direct بدون اینترنت",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Spacer(modifier = Modifier.height(16.dp))
                         }
                     }
                 }
@@ -962,7 +1104,7 @@ fun SettingsScreen(
     }
 
     pendingAvatarCropInput?.let { cropInput ->
-        com.example.ui.components.AvatarCropDialog(
+        AvatarCropDialog(
             input = cropInput,
             onDismiss = { pendingAvatarCropInput = null },
             onCroppedFileReady = { croppedFile ->
@@ -1067,495 +1209,6 @@ fun SettingsScreen(
     if (showPrivacyPolicyDialog) {
         PrivacyPolicyDialog(
             onDismiss = { showPrivacyPolicyDialog = false }
-        )
-    }
-}
-
-@Composable
-private fun PrivacySummaryBullet(
-    title: String,
-    description: String,
-    accentColor: Color
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top
-    ) {
-        Box(
-            modifier = Modifier
-                .padding(top = 6.dp)
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(accentColor)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 18.sp
-            )
-        }
-    }
-}
-
-@Composable
-private fun SettingsSectionCard(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    accentColor: Color,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.58f))
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(accentColor.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-            content()
-        }
-    }
-}
-
-@Composable
-private fun VisualSkinChoiceCard(
-    title: String,
-    subtitle: String,
-    primarySwatch: Color,
-    accentSwatch: Color,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalChatPalette.current
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) {
-            palette.accent.copy(alpha = if (palette.isDark) 0.18f else 0.10f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        },
-        border = BorderStroke(
-            width = if (selected) 1.6.dp else 0.8.dp,
-            color = if (selected) palette.accent else MaterialTheme.colorScheme.outlineVariant
-        ),
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(primarySwatch)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(accentSwatch)
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = if (selected) palette.accent else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun DarkModeChip(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalChatPalette.current
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) palette.accent else MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = if (selected) palette.onAccent else MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(
-            width = if (selected) 0.dp else 0.8.dp,
-            color = if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant
-        ),
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun SettingsToggleRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    testTag: String
-) {
-    val palette = LocalChatPalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = palette.accent,
-            modifier = Modifier.size(21.dp)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = palette.onAccent,
-                checkedTrackColor = palette.accent
-            ),
-            modifier = Modifier.testTag(testTag)
-        )
-    }
-}
-
-@Composable
-private fun SettingsSwitchActionRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    statusChip: String?,
-    checked: Boolean,
-    onRowClick: () -> Unit,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalChatPalette.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onRowClick)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (checked) OnlineGreen else palette.accent,
-            modifier = Modifier.size(21.dp)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (!statusChip.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = OnlineGreen.copy(alpha = 0.16f)
-                    ) {
-                        Text(
-                            text = statusChip,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (palette.isDark) OnlineGreen else Color(0xFF0F8A47),
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = palette.onAccent,
-                checkedTrackColor = palette.accent
-            )
-        )
-    }
-}
-
-@Composable
-private fun StorageManagementCard(
-    stats: PeykStorageStats,
-    isBusy: Boolean,
-    isRefreshing: Boolean,
-    accentColor: Color,
-    onClearCache: () -> Unit,
-    onClearMedia: () -> Unit,
-    onClearCalls: () -> Unit,
-    onClearAllData: () -> Unit
-) {
-    val total = stats.totalBytes.coerceAtLeast(1L)
-    val mediaColor = Color(0xFF0EA5E9)
-    val gamesColor = Color(0xFF8B5CF6)
-    val cacheColor = Color(0xFFF59E0B)
-    val dbColor = Color(0xFF10B981)
-
-    SettingsSectionCard(
-        title = "مدیریت حافظه و پاکسازی",
-        subtitle = "${stats.chatCount} گفتگو • ${stats.messageCount} پیام • ${stats.callLogCount} تماس ثبت‌شده",
-        icon = Icons.Filled.Storage,
-        accentColor = accentColor
-    ) {
-        if (isBusy || isRefreshing) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp)),
-                color = accentColor
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "حجم کل استفاده‌شده توسط پیک",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = ChatRepository.formatFileSize(stats.totalBytes),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = accentColor
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Segmented Storage Breakdown Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(12.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-        ) {
-            val parts = listOf(
-                stats.mediaBytes to mediaColor,
-                stats.gamesBytes to gamesColor,
-                stats.cacheBytes to cacheColor,
-                stats.databaseBytes to dbColor
-            )
-            parts.forEach { (bytes, color) ->
-                val frac = bytes.toFloat() / total.toFloat()
-                if (frac > 0.01f) {
-                    Box(
-                        modifier = Modifier
-                            .weight(frac)
-                            .height(12.dp)
-                            .background(color)
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            StorageLegendRow("فایل‌ها و رسانه‌های چت", ChatRepository.formatFileSize(stats.mediaBytes), mediaColor)
-            StorageLegendRow("بازی‌های نصب‌شده (.peykgame)", ChatRepository.formatFileSize(stats.gamesBytes), gamesColor)
-            StorageLegendRow("حافظه کش موقت", ChatRepository.formatFileSize(stats.cacheBytes), cacheColor)
-            StorageLegendRow("پایگاه داده پیام‌ها و تماس‌ها", ChatRepository.formatFileSize(stats.databaseBytes), dbColor)
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = onClearCache,
-                enabled = !isBusy,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("settings_clear_cache_button")
-            ) {
-                Icon(Icons.Filled.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("پاکسازی کش موقت (${ChatRepository.formatFileSize(stats.cacheBytes)})", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-
-            OutlinedButton(
-                onClick = onClearMedia,
-                enabled = !isBusy,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("settings_clear_media_button")
-            ) {
-                Icon(Icons.Filled.FolderDelete, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("پاکسازی فایل‌ها و رسانه‌های چت", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-
-            OutlinedButton(
-                onClick = onClearCalls,
-                enabled = !isBusy && stats.callLogCount > 0,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("settings_clear_calls_button")
-            ) {
-                Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("پاکسازی تاریخچه تماس‌ها (${stats.callLogCount})", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-
-            Button(
-                onClick = onClearAllData,
-                enabled = !isBusy,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("settings_clear_all_data_button")
-            ) {
-                Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(19.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("پاکسازی کامل داده‌ها (Clear Data)", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-@Composable
-private fun StorageLegendRow(label: String, sizeLabel: String, color: Color) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(color)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = sizeLabel,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold
         )
     }
 }

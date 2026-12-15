@@ -4,24 +4,34 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.games.BackgammonEngine
 import com.example.games.BackgammonMoveStep
 import com.example.games.BackgammonPhase
@@ -31,8 +41,8 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 enum class BackgammonBoardTheme(
     val id: String,
@@ -62,14 +72,14 @@ enum class BackgammonBoardTheme(
     PERSIAN_KHATAM(
         id = "khatam",
         titleFa = "خاتم شیراز",
-        backdropTop = Color(0xFF141118),
-        backdropBottom = Color(0xFF23191E),
+        backdropTop = Color(0xFF120F16),
+        backdropBottom = Color(0xFF21161A),
         frameOuter = Color(0xFF3E2213),
         frameTopBevel = Color(0xFF6B3E23),
-        frameInnerWall = Color(0xFF28150B),
-        frameAccentTrim = Color(0xFFD4AF37),
+        frameInnerWall = Color(0xFF241209),
+        frameAccentTrim = Color(0xFFD8B342),
         bedLight = Color(0xFFDEC08D),
-        bedDark = Color(0xFFC29B61),
+        bedDark = Color(0xFFC0985D),
         pointDarkFill = Color(0xFF1A3A5C),
         pointDarkRim = Color(0xFFDFB85A),
         pointLightFill = Color(0xFF8A272D),
@@ -81,20 +91,20 @@ enum class BackgammonBoardTheme(
         blackCheckerTop = Color(0xFF272226),
         blackCheckerRim = Color(0xFF0E0B0D),
         diceBodyLight = Color(0xFFFFF8EC),
-        diceBodyShade = Color(0xFFD6C5A7),
+        diceBodyShade = Color(0xFFD3C1A1),
         dicePipColor = Color(0xFF2B1810)
     ),
     CLASSIC_WALNUT(
         id = "walnut",
         titleFa = "گردوی اصیل",
-        backdropTop = Color(0xFF101613),
+        backdropTop = Color(0xFF0F1512),
         backdropBottom = Color(0xFF1A221D),
         frameOuter = Color(0xFF3A2010),
         frameTopBevel = Color(0xFF61391E),
         frameInnerWall = Color(0xFF231107),
         frameAccentTrim = Color(0xFFC89B54),
         bedLight = Color(0xFFD6B07B),
-        bedDark = Color(0xFFBB8F56),
+        bedDark = Color(0xFFB88B52),
         pointDarkFill = Color(0xFF472714),
         pointDarkRim = Color(0xFF8B5E34),
         pointLightFill = Color(0xFFF1E0C1),
@@ -112,14 +122,14 @@ enum class BackgammonBoardTheme(
     ROYAL_EBONY(
         id = "ebony",
         titleFa = "آبنوس سلطنتی",
-        backdropTop = Color(0xFF090D14),
-        backdropBottom = Color(0xFF111926),
+        backdropTop = Color(0xFF080C13),
+        backdropBottom = Color(0xFF101824),
         frameOuter = Color(0xFF1F1D24),
         frameTopBevel = Color(0xFF383440),
         frameInnerWall = Color(0xFF121016),
         frameAccentTrim = Color(0xFFE5B94C),
         bedLight = Color(0xFF2D353C),
-        bedDark = Color(0xFF21282E),
+        bedDark = Color(0xFF1E252B),
         pointDarkFill = Color(0xFF144D3D),
         pointDarkRim = Color(0xFF54A88B),
         pointLightFill = Color(0xFFB68F4A),
@@ -146,13 +156,11 @@ private class BackgammonCamera3D(
     pitchDeg: Float
 ) {
     val cx = width * 0.5f
-    val cy = height * 0.485f
+    val cy = height * 0.50f
     val pitchRad = pitchDeg * (PI.toFloat() / 180f)
     val sinA = sin(pitchRad)
     val cosA = cos(pitchRad)
     val camDist = 4.6f
-
-    // Fit board cleanly within viewport width & height without clipping side trays or corners
     val focal = camDist
     val scaleX: Float
     val scaleY: Float
@@ -162,7 +170,7 @@ private class BackgammonCamera3D(
         val pNear = focal / max(nearSpan, 1.2f)
         val isPortrait = height > width * 1.12f
         val maxScaleX = (width * 0.485f) / (1.08f * pNear)
-        val maxScaleY = (height * 0.455f) / (1.06f * max(cosA, 0.55f) * pNear)
+        val maxScaleY = (height * 0.445f) / (1.06f * max(cosA, 0.55f) * pNear)
         if (isPortrait) {
             scaleX = maxScaleX
             scaleY = min(maxScaleX * 1.22f, maxScaleY)
@@ -178,8 +186,7 @@ private class BackgammonCamera3D(
         val wy = v * scaleY
         val wz = h * min(scaleX, scaleY)
         val ry = wy * cosA - wz * sinA
-        val rz = (camDist - (wy / max(scaleY, 1f)) * sinA - (wz / max(min(scaleX, scaleY), 1f)) * sinA)
-            .coerceAtLeast(1.2f)
+        val rz = (camDist - v * sinA - h * sinA).coerceAtLeast(1.2f)
         val p = focal / rz
         return Offset(cx + wx * p, cy + ry * p)
     }
@@ -192,23 +199,29 @@ private class BackgammonCamera3D(
     fun unprojectGround(screen: Offset): Pair<Float, Float> {
         val nx = (screen.x - cx) / focal
         val ny = (screen.y - cy) / focal
-        // Exact closed-form inverse for v = wy / scaleY where wy = v * scaleY and rz = camDist - v * sinA:
         val denom = scaleY * cosA + ny * sinA
         val v = if (abs(denom) > 1e-4f) (ny * camDist) / denom else 0f
         val rz = (camDist - v * sinA).coerceAtLeast(1.2f)
-        val wx = nx * rz
-        val u = wx / max(scaleX, 1f)
+        val u = (nx * rz) / max(scaleX, 1f)
         return u to v
     }
 }
 
-private data class AnimatedCheckerOverlay(
-    val color: Int,
-    val u: Float,
-    val v: Float,
-    val h: Float,
-    val shadowRadiusBoost: Float
+private class BackgammonAssets3D(
+    val whiteChecker: ImageBitmap,
+    val blackChecker: ImageBitmap,
+    val woodTex: ImageBitmap
 )
+
+@Composable
+private fun rememberBackgammonAssets3D(): BackgammonAssets3D {
+    val wBmp = ImageBitmap.imageResource(R.drawable.img_backgammon_checker_w)
+    val bBmp = ImageBitmap.imageResource(R.drawable.img_backgammon_checker_b)
+    val wood = ImageBitmap.imageResource(R.drawable.img_board_wood_tex)
+    return remember {
+        BackgammonAssets3D(wBmp, bBmp, wood)
+    }
+}
 
 @Composable
 fun Backgammon3DBoard(
@@ -217,10 +230,11 @@ fun Backgammon3DBoard(
     perspectiveColor: Int,
     selectedPoint: Int?,
     legalDestinations: Map<Int, List<BackgammonMoveStep>>,
+    playableFromPoints: Set<Int>,
     interactiveEnabled: Boolean,
     pitchDeg: Float,
-    diceAnimProgress: Float, // 0f..1f (1f = settled)
-    moveAnimProgress: Float, // 0f..1f (1f = settled)
+    diceAnimProgress: Float,
+    moveAnimProgress: Float,
     animatingFromPoint: Int,
     animatingToPoint: Int,
     animatingCheckerColor: Int,
@@ -230,10 +244,15 @@ fun Backgammon3DBoard(
     modifier: Modifier = Modifier
 ) {
     val textMeasurer = rememberTextMeasurer()
-
+    val assets = rememberBackgammonAssets3D()
     val isRotatedForBlack = perspectiveColor == BackgammonEngine.BLACK
 
-    // Slot helpers mapping logical 1..24 <-> display slot on screen
+    // Freshest state references inside pointerInput so taps never become stale or drop
+    val latestState by rememberUpdatedState(state)
+    val latestLegalDestinations by rememberUpdatedState(legalDestinations)
+    val latestOnPointTapped by rememberUpdatedState(onPointTapped)
+    val latestOnDiceTrayTapped by rememberUpdatedState(onDiceTrayTapped)
+
     fun displayPointFor(logicalPoint: Int): Int =
         if (isRotatedForBlack) 25 - logicalPoint else logicalPoint
 
@@ -241,24 +260,22 @@ fun Backgammon3DBoard(
         if (isRotatedForBlack) 25 - displayPoint else displayPoint
 
     fun pointCenterU(displayPoint: Int): Float {
-        // Bottom-right 1..6 (right->left), Bottom-left 7..12 (right->left)
-        // Top-left 13..18 (left->right), Top-right 19..24 (left->right)
         val colWidth = 0.775f / 6f
         return when (displayPoint) {
             in 1..6 -> {
-                val idxFromLeft = 6 - displayPoint // 6 -> 0 (next to bar), 1 -> 5 (near tray)
+                val idxFromLeft = 6 - displayPoint
                 0.098f + (idxFromLeft + 0.5f) * colWidth
             }
             in 7..12 -> {
-                val idxFromRight = displayPoint - 7 // 7 -> 0 (next to bar), 12 -> 5 (far left)
+                val idxFromRight = displayPoint - 7
                 -0.098f - (idxFromRight + 0.5f) * colWidth
             }
             in 13..18 -> {
-                val idxFromLeft = displayPoint - 13 // 13 -> 0 (far left), 18 -> 5 (next to bar)
+                val idxFromLeft = displayPoint - 13
                 -0.873f + (idxFromLeft + 0.5f) * colWidth
             }
             else -> {
-                val idxFromLeft = displayPoint - 19 // 19 -> 0 (next to bar), 24 -> 5 (far right)
+                val idxFromLeft = displayPoint - 19
                 0.098f + (idxFromLeft + 0.5f) * colWidth
             }
         }
@@ -266,116 +283,185 @@ fun Backgammon3DBoard(
 
     fun isBottomDisplayPoint(displayPoint: Int): Boolean = displayPoint in 1..12
 
-    fun checkerPositionUVH(logicalPoint: Int, indexInStack: Int, isBottomOverride: Boolean? = null): Triple<Float, Float, Float> {
+    fun checkerPositionUVH(
+        logicalPoint: Int,
+        indexInStack: Int,
+        checkerColor: Int
+    ): Triple<Float, Float, Float> {
         if (logicalPoint == BackgammonEngine.POINT_BAR) {
-            // Stack White & Black cleanly on the raised center spine
-            val signV = if ((isRotatedForBlack && animatingCheckerColor == BackgammonEngine.BLACK) ||
-                (!isRotatedForBlack && animatingCheckerColor == BackgammonEngine.WHITE)
+            val whiteAtBottom = !isRotatedForBlack
+            val signV = if ((checkerColor == BackgammonEngine.WHITE && whiteAtBottom) ||
+                (checkerColor == BackgammonEngine.BLACK && !whiteAtBottom)
             ) 1f else -1f
-            val vPos = signV * (0.22f + (indexInStack % 4) * 0.11f)
-            val hPos = 0.09f + (indexInStack / 4) * 0.042f
+            val vPos = signV * (0.20f + (indexInStack % 4) * 0.11f)
+            val hPos = 0.092f + (indexInStack / 4) * 0.042f
             return Triple(0f, vPos, hPos)
         }
         if (logicalPoint == BackgammonEngine.POINT_BEAR_OFF) {
-            val isMyOwnTray = animatingCheckerColor == perspectiveColor
+            val isBottomTray = checkerColor == perspectiveColor
             val trayU = 0.962f
-            val trayV = if (isMyOwnTray) 0.45f else -0.45f
+            val trayV = if (isBottomTray) 0.45f else -0.45f
             return Triple(trayU, trayV, 0.05f)
         }
         val disp = displayPointFor(logicalPoint)
         val u = pointCenterU(disp)
-        val bottom = isBottomOverride ?: isBottomDisplayPoint(disp)
+        val bottom = isBottomDisplayPoint(disp)
         val slotInTier = indexInStack % 5
         val tier = indexInStack / 5
         val stepV = 0.128f
-        val v = if (bottom) {
-            0.818f - slotInTier * stepV
-        } else {
-            -0.818f + slotInTier * stepV
-        }
-        val h = 0.012f + tier * 0.040f
+        val v = if (bottom) 0.818f - slotInTier * stepV else -0.818f + slotInTier * stepV
+        val h = 0.012f + tier * 0.042f
         return Triple(u, v, h)
+    }
+
+    /**
+     * Exact 3D screen-space + ground picker so tall checker stacks, raised Bar checkers,
+     * Bear-Off tray pockets, and dice taps all land reliably on first touch.
+     */
+    fun pickBackgammonTapTarget(
+        offset: Offset,
+        width: Float,
+        height: Float,
+        pitch: Float,
+        curState: BackgammonState,
+        legalDests: Map<Int, List<BackgammonMoveStep>>
+    ): Int? {
+        val cam = BackgammonCamera3D(width, height, pitch)
+        val (u, v) = cam.unprojectGround(offset)
+
+        // 1. In AWAITING_ROLL, tapping anywhere on the playing bed or dice rolls immediately
+        if (curState.phase == BackgammonPhase.AWAITING_ROLL) {
+            if (abs(u) <= 0.90f && abs(v) <= 0.92f) {
+                return -999 // sentinel for dice tray roll
+            }
+            return null
+        }
+
+        // 2. Check Bear-off rail on right edge (supports both ground & elevated tray pockets)
+        if ((u in 0.875f..1.14f && abs(v) <= 1.04f) ||
+            legalDests.containsKey(BackgammonEngine.POINT_BEAR_OFF) && run {
+                val isCurrentBottomTray = curState.currentTurnColor == perspectiveColor
+                val trayCenter = cam.project(0.975f, if (isCurrentBottomTray) 0.46f else -0.46f, 0.05f)
+                val trayRx = abs(cam.project(1.06f, 0.46f, 0.05f).x - trayCenter.x).coerceAtLeast(22f)
+                val trayRy = abs(cam.project(0.975f, 0.06f, 0.05f).y - trayCenter.y).coerceAtLeast(48f)
+                abs(offset.x - trayCenter.x) <= trayRx * 1.3f && abs(offset.y - trayCenter.y) <= trayRy * 1.15f
+            }
+        ) {
+            return BackgammonEngine.POINT_BEAR_OFF
+        }
+
+        // 3. Check 3D Bar checkers (elevated above spine at h=0.09..0.15)
+        val whiteAtBottom = !isRotatedForBlack
+        val radU = 0.058f
+        if (curState.whiteBar > 0 || curState.blackBar > 0) {
+            val activeBarCount = BackgammonEngine.barCount(curState, curState.currentTurnColor)
+            val checkBarCount = activeBarCount.coerceAtMost(5).coerceAtLeast(1)
+            val signV = if ((curState.currentTurnColor == BackgammonEngine.WHITE && whiteAtBottom) ||
+                (curState.currentTurnColor == BackgammonEngine.BLACK && !whiteAtBottom)
+            ) 1f else -1f
+            for (i in checkBarCount - 1 downTo 0) {
+                val bv = signV * (0.20f + i * 0.11f)
+                val bh = 0.09f
+                val c = cam.project(0f, bv, bh + 0.04f)
+                val rx = abs(cam.project(radU, bv, bh).x - c.x).coerceAtLeast(14f) * 1.35f
+                if (abs(offset.x - c.x) <= rx && abs(offset.y - c.y) <= rx * 0.95f) {
+                    return BackgammonEngine.POINT_BAR
+                }
+            }
+        }
+        if (abs(u) <= 0.092f && abs(v) <= 0.98f) {
+            return BackgammonEngine.POINT_BAR
+        }
+
+        // 4. Front-to-back 3D Checker Stack hit-testing (topmost checker on front stacks checked first)
+        val orderedPoints = (1..12).toList() + (13..24).toList()
+        for (dispPoint in orderedPoints) {
+            val logical = logicalPointFor(dispPoint)
+            val count = abs(BackgammonEngine.pointCount(curState.points, logical))
+            if (count <= 0) continue
+            val pu = pointCenterU(dispPoint)
+            val isBottom = isBottomDisplayPoint(dispPoint)
+            val visibleCount = count.coerceAtMost(15)
+            for (i in visibleCount - 1 downTo 0) {
+                val slot = i % 5
+                val tier = i / 5
+                val pv = if (isBottom) 0.818f - slot * 0.128f else -0.818f + slot * 0.128f
+                val ph = 0.012f + tier * 0.042f + 0.025f
+                val center = cam.project(pu, pv, ph)
+                val rx = abs(cam.project(pu + radU, pv, ph).x - center.x).coerceAtLeast(14f) * 1.25f
+                if (abs(offset.x - center.x) <= rx && abs(offset.y - center.y) <= rx * 0.92f) {
+                    return logical
+                }
+            }
+        }
+
+        // 5. Fallback to ground plane point column unprojection (points 1..24)
+        if ((u in -0.885f..-0.078f || u in 0.078f..0.885f) && abs(v) <= 1.04f) {
+            val colWidth = 0.775f / 6f
+            val isBottom = v >= 0f
+            val dispPoint = if (u > 0f) {
+                val idx = ((u - 0.098f) / colWidth).toInt().coerceIn(0, 5)
+                if (isBottom) 6 - idx else 19 + idx
+            } else {
+                val idxFromBar = ((-u - 0.098f) / colWidth).toInt().coerceIn(0, 5)
+                if (isBottom) 7 + idxFromBar else 18 - idxFromBar
+            }
+            return logicalPointFor(dispPoint)
+        }
+        return null
     }
 
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(
-                interactiveEnabled,
-                perspectiveColor,
-                pitchDeg,
-                state.phase,
-                selectedPoint,
-                legalDestinations
-            ) {
+            .pointerInput(interactiveEnabled, perspectiveColor, pitchDeg) {
                 if (!interactiveEnabled) return@pointerInput
                 detectTapGestures { offset ->
-                    val cam = BackgammonCamera3D(
+                    val target = pickBackgammonTapTarget(
+                        offset = offset,
                         width = size.width.toFloat(),
                         height = size.height.toFloat(),
-                        pitchDeg = pitchDeg
-                    )
-                    val (u, v) = cam.unprojectGround(offset)
-                    if (abs(u) > 1.12f || abs(v) > 1.10f) return@detectTapGestures
-
-                    // 1. Dice tray tap during AWAITING_ROLL when tapping center open felt
-                    if (state.phase == BackgammonPhase.AWAITING_ROLL &&
-                        abs(v) < 0.25f &&
-                        ((u in 0.12f..0.85f) || (u in -0.85f..-0.12f))
-                    ) {
-                        onDiceTrayTapped()
-                        return@detectTapGestures
-                    }
-
-                    // 2. Bear-off tray tap (right channel u >= 0.88)
-                    if (u in 0.88f..1.10f && abs(v) <= 1.02f) {
-                        onPointTapped(BackgammonEngine.POINT_BEAR_OFF)
-                        return@detectTapGestures
-                    }
-
-                    // 3. Center Bar tap (|u| <= 0.088)
-                    if (abs(u) <= 0.088f && abs(v) <= 0.98f) {
-                        onPointTapped(BackgammonEngine.POINT_BAR)
-                        return@detectTapGestures
-                    }
-
-                    // 4. Board points 1..24
-                    if (u in -0.88f..-0.088f || u in 0.088f..0.88f) {
-                        val colWidth = 0.775f / 6f
-                        val isBottom = v >= 0f
-                        val dispPoint = if (u > 0f) {
-                            val idx = ((u - 0.098f) / colWidth).toInt().coerceIn(0, 5)
-                            if (isBottom) 6 - idx else 19 + idx
-                        } else {
-                            val idxFromBar = ((-u - 0.098f) / colWidth).toInt().coerceIn(0, 5)
-                            if (isBottom) 7 + idxFromBar else 18 - idxFromBar
-                        }
-                        onPointTapped(logicalPointFor(dispPoint))
+                        pitch = pitchDeg,
+                        curState = latestState,
+                        legalDests = latestLegalDestinations
+                    ) ?: return@detectTapGestures
+                    if (target == -999) {
+                        latestOnDiceTrayTapped()
+                    } else {
+                        latestOnPointTapped(target)
                     }
                 }
             }
     ) {
         val cam = BackgammonCamera3D(size.width, size.height, pitchDeg)
 
-        // 1. Table background
+        // 1. Studio Spotlight Table Backdrop
         drawRect(
             brush = Brush.verticalGradient(listOf(theme.backdropTop, theme.backdropBottom))
         )
-
-        // 2. Soft table cast shadow under cabinet
-        drawQuad3D(
-            cam = cam,
-            p1 = Triple(-1.14f, -1.04f, -0.15f),
-            p2 = Triple(1.16f, -1.04f, -0.15f),
-            p3 = Triple(1.18f, 1.15f, -0.15f),
-            p4 = Triple(-1.16f, 1.15f, -0.15f),
-            color = Color.Black.copy(alpha = 0.48f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(theme.frameAccentTrim.copy(alpha = 0.09f), Color.Transparent),
+                center = Offset(size.width * 0.5f, size.height * 0.48f),
+                radius = max(size.width, size.height) * 0.65f
+            ),
+            radius = max(size.width, size.height) * 0.65f,
+            center = Offset(size.width * 0.5f, size.height * 0.48f)
         )
 
-        // 3. 3D Wooden Cabinet Extruded Side & Front Walls
+        // 2. Soft table drop shadow under wooden cabinet
+        drawQuad3D(
+            cam = cam,
+            p1 = Triple(-1.15f, -1.05f, -0.155f),
+            p2 = Triple(1.18f, -1.05f, -0.155f),
+            p3 = Triple(1.22f, 1.18f, -0.155f),
+            p4 = Triple(-1.18f, 1.18f, -0.155f),
+            color = Color.Black.copy(alpha = 0.52f)
+        )
+
+        // 3. 3D Wooden Cabinet Extruded Front & Side Walls + Clasp
         val wallBottom = -0.14f
         val wallTop = 0.075f
-        // Front wall (closest to viewer)
         drawQuad3D(
             cam = cam,
             p1 = Triple(-1.08f, 1.06f, wallTop),
@@ -383,91 +469,69 @@ fun Backgammon3DBoard(
             p3 = Triple(1.08f, 1.06f, wallBottom),
             p4 = Triple(-1.08f, 1.06f, wallBottom),
             brush = Brush.verticalGradient(
-                listOf(theme.frameOuter, Color.Black.copy(alpha = 0.55f))
+                listOf(theme.frameOuter, Color.Black.copy(alpha = 0.62f))
             )
         )
-        // Front brass clasp latch
+        // Brass clasp latch
         drawQuad3D(
             cam = cam,
-            p1 = Triple(-0.08f, 1.063f, 0.025f),
-            p2 = Triple(0.08f, 1.063f, 0.025f),
-            p3 = Triple(0.08f, 1.063f, -0.075f),
-            p4 = Triple(-0.08f, 1.063f, -0.075f),
+            p1 = Triple(-0.085f, 1.063f, 0.025f),
+            p2 = Triple(0.085f, 1.063f, 0.025f),
+            p3 = Triple(0.085f, 1.063f, -0.075f),
+            p4 = Triple(-0.085f, 1.063f, -0.075f),
             brush = Brush.verticalGradient(listOf(theme.brassHighlight, theme.brassShadow))
         )
 
-        // Outer Frame Top Bevels (Top, Bottom, Left, Right)
-        drawCabinetFrame(cam, theme, wallTop)
+        // Outer Textured Frame & Persian Khatam Inlay Pinstripes
+        drawCabinetFrame(cam, theme, assets, wallTop)
 
-        // 4. Recessed Playing Bed (Left & Right Halves)
+        // 4. Recessed Playing Bed (Left & Right Halves) with Wood Satin Grain
         val bedBrush = Brush.verticalGradient(listOf(theme.bedDark, theme.bedLight, theme.bedDark))
-        drawQuad3D(
-            cam = cam,
-            p1 = Triple(-0.885f, -0.90f, 0f),
-            p2 = Triple(-0.078f, -0.90f, 0f),
-            p3 = Triple(-0.078f, 0.90f, 0f),
-            p4 = Triple(-0.885f, 0.90f, 0f),
-            brush = bedBrush
-        )
-        drawQuad3D(
-            cam = cam,
-            p1 = Triple(0.078f, -0.90f, 0f),
-            p2 = Triple(0.885f, -0.90f, 0f),
-            p3 = Triple(0.885f, 0.90f, 0f),
-            p4 = Triple(0.078f, 0.90f, 0f),
-            brush = bedBrush
-        )
+        drawBedWithWoodTexture(cam, assets, bedBrush, -0.885f, -0.078f, theme)
+        drawBedWithWoodTexture(cam, assets, bedBrush, 0.078f, 0.885f, theme)
 
-        // Inner shadow along recessed cabinet edges
+        // Recessed ambient occlusion shadow along inner cabinet edges
         drawQuad3D(
             cam = cam,
             p1 = Triple(-0.885f, -0.90f, 0.002f),
             p2 = Triple(-0.078f, -0.90f, 0.002f),
-            p3 = Triple(-0.078f, -0.82f, 0.002f),
-            p4 = Triple(-0.885f, -0.82f, 0.002f),
-            color = Color.Black.copy(alpha = 0.22f)
+            p3 = Triple(-0.078f, -0.80f, 0.002f),
+            p4 = Triple(-0.885f, -0.80f, 0.002f),
+            brush = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent))
         )
         drawQuad3D(
             cam = cam,
             p1 = Triple(0.078f, -0.90f, 0.002f),
             p2 = Triple(0.885f, -0.90f, 0.002f),
-            p3 = Triple(0.885f, -0.82f, 0.002f),
-            p4 = Triple(0.078f, -0.82f, 0.002f),
-            color = Color.Black.copy(alpha = 0.22f)
+            p3 = Triple(0.885f, -0.80f, 0.002f),
+            p4 = Triple(0.078f, -0.80f, 0.002f),
+            brush = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent))
         )
 
-        // Subtle wood grain lines across bed
-        for (g in -5..5) {
-            val gv = g * 0.15f
-            val a1 = cam.project(-0.88f, gv, 0f)
-            val a2 = cam.project(-0.085f, gv + 0.02f, 0f)
-            drawLine(Color.Black.copy(alpha = 0.045f), a1, a2, strokeWidth = 1.1f)
-            val b1 = cam.project(0.085f, gv, 0f)
-            val b2 = cam.project(0.88f, gv + 0.02f, 0f)
-            drawLine(Color.Black.copy(alpha = 0.045f), b1, b2, strokeWidth = 1.1f)
-        }
-
-        // 5. Bear-Off Trays on Right Rail
+        // 5. Bear-Off Trays on Right Rail (correctly highlight top tray for Black & bottom tray for White in Local 2P!)
+        val bearOffLegal = legalDestinations.containsKey(BackgammonEngine.POINT_BEAR_OFF)
+        val topTrayIsWhite = isRotatedForBlack
+        val currentTurnInTopTray = (state.currentTurnColor == BackgammonEngine.WHITE) == topTrayIsWhite
         drawBearOffTray(
             cam = cam,
             theme = theme,
             topSection = true,
-            count = if (isRotatedForBlack) state.whiteBorneOff else state.blackBorneOff,
-            isWhiteCheckers = isRotatedForBlack,
-            isLegalTarget = false,
+            count = if (topTrayIsWhite) state.whiteBorneOff else state.blackBorneOff,
+            isWhiteCheckers = topTrayIsWhite,
+            isLegalTarget = bearOffLegal && currentTurnInTopTray,
             textMeasurer = textMeasurer
         )
         drawBearOffTray(
             cam = cam,
             theme = theme,
             topSection = false,
-            count = if (isRotatedForBlack) state.blackBorneOff else state.whiteBorneOff,
-            isWhiteCheckers = !isRotatedForBlack,
-            isLegalTarget = legalDestinations.containsKey(BackgammonEngine.POINT_BEAR_OFF),
+            count = if (topTrayIsWhite) state.blackBorneOff else state.whiteBorneOff,
+            isWhiteCheckers = !topTrayIsWhite,
+            isLegalTarget = bearOffLegal && !currentTurnInTopTray,
             textMeasurer = textMeasurer
         )
 
-        // 6. 24 Inlaid Points (Triangles) + Target Beacons
+        // 6. 24 Inlaid Points (Triangles) + Wood/Lacquer Marquetry Sheen + Target Beacons
         val halfCol = (0.775f / 6f) * 0.455f
         for (dispPoint in 1..24) {
             val logical = logicalPointFor(dispPoint)
@@ -492,16 +556,17 @@ fun Backgammon3DBoard(
             drawPath(
                 path = triPath,
                 brush = Brush.verticalGradient(
-                    colors = if (isBottom) listOf(fillColor.copy(alpha = 0.88f), fillColor)
-                    else listOf(fillColor, fillColor.copy(alpha = 0.88f)),
+                    colors = if (isBottom) listOf(lerp(fillColor, Color.Black, 0.14f), fillColor)
+                    else listOf(fillColor, lerp(fillColor, Color.Black, 0.14f)),
                     startY = min(pLeft.y, pTip.y),
                     endY = max(pLeft.y, pTip.y)
                 )
             )
+            // Subtle inner marquetry inlay border
             drawPath(
                 path = triPath,
-                color = rimColor.copy(alpha = 0.58f),
-                style = Stroke(width = 1.4f)
+                color = rimColor.copy(alpha = 0.65f),
+                style = Stroke(width = 1.6f)
             )
 
             // Legal move beacon or selected point highlight
@@ -510,21 +575,21 @@ fun Backgammon3DBoard(
             if (isSelected) {
                 drawPath(
                     path = triPath,
-                    color = Color(0xFFFFD54F).copy(alpha = 0.28f)
+                    color = Color(0xFFFFD54F).copy(alpha = 0.30f)
                 )
             } else if (destSteps != null) {
                 val isCapture = destSteps.lastOrNull()?.isHit == true
                 val beaconColor = if (isCapture) Color(0xFFFF5252) else Color(0xFF10B981)
                 drawPath(
                     path = triPath,
-                    color = beaconColor.copy(alpha = 0.24f)
+                    color = beaconColor.copy(alpha = 0.25f)
                 )
-                val beaconCenter = cam.project(centerU, if (isBottom) 0.25f else -0.25f, 0.015f)
-                val scale = cam.perspectiveScale(if (isBottom) 0.25f else -0.25f)
+                val beaconCenter = cam.project(centerU, if (isBottom) 0.23f else -0.23f, 0.015f)
+                val scale = cam.perspectiveScale(if (isBottom) 0.23f else -0.23f)
                 val r = 13f * scale * (0.9f + 0.1f * diceHighlightPulse)
                 drawCircle(beaconColor.copy(alpha = 0.35f), radius = r * 1.45f, center = beaconCenter)
                 drawCircle(beaconColor, radius = r * 0.72f, center = beaconCenter)
-                drawCircle(Color.White.copy(alpha = 0.85f), radius = r * 0.28f, center = beaconCenter)
+                drawCircle(Color.White.copy(alpha = 0.88f), radius = r * 0.28f, center = beaconCenter)
             }
         }
 
@@ -532,11 +597,12 @@ fun Backgammon3DBoard(
         drawCenterBar(
             cam = cam,
             theme = theme,
+            assets = assets,
             wallTop = wallTop,
             isSelected = selectedPoint == BackgammonEngine.POINT_BAR
         )
 
-        // 8. Left Quadrant Doubling/Emblem Plaque & Roll Tap Prompt
+        // 8. Roll Tap Prompt ring when awaiting dice roll
         if (state.phase == BackgammonPhase.AWAITING_ROLL && interactiveEnabled) {
             val rollPromptPos = cam.project(0.48f, 0f, 0.01f)
             val rollBadgeW = size.width * 0.22f
@@ -546,22 +612,23 @@ fun Backgammon3DBoard(
                 center = rollPromptPos
             )
             drawCircle(
-                color = theme.frameAccentTrim.copy(alpha = 0.55f),
+                color = theme.frameAccentTrim.copy(alpha = 0.60f),
                 radius = rollBadgeW * 0.44f,
                 center = rollPromptPos,
-                style = Stroke(width = 2.2f)
+                style = Stroke(width = 2.4f)
             )
         }
 
-        // 9. Determine animating checker exclusion so source/target doesn't double-render during flight
+        // 9. Determine animating checker exclusion so target doesn't double-render mid-flight
         val isFlightActive = moveAnimProgress < 0.999f &&
             animatingFromPoint >= 0 &&
             animatingToPoint >= 0 &&
             animatingCheckerColor != 0
 
-        // Painter's order from back (v = -1, Top) to front (v = +1, Bottom) so front stacks naturally overlap back stacks!
-        val topDispOrder = (13..24).toList()
-        val bottomDispOrder = (1..12).toList()
+        // Painter's order from back (points 13..24) to front (points 1..12)
+        val canHighlightPlayable = interactiveEnabled &&
+            selectedPoint == null &&
+            state.phase == BackgammonPhase.MOVING
 
         fun drawStackOnPoint(dispPoint: Int) {
             val logical = logicalPointFor(dispPoint)
@@ -579,10 +646,7 @@ fun Backgammon3DBoard(
             val stepV = 0.128f
             val canSelectThisPoint = selectedPoint == logical
             val isCurrentTurnOwned = (if (isWhite) BackgammonEngine.WHITE else BackgammonEngine.BLACK) == state.currentTurnColor
-            val hasDestinations = interactiveEnabled &&
-                state.phase == BackgammonPhase.MOVING &&
-                isCurrentTurnOwned &&
-                legalDestinations.containsKey(logical)
+            val isPointPlayable = canHighlightPlayable && isCurrentTurnOwned && playableFromPoints.contains(logical)
 
             for (i in 0 until count) {
                 val slot = i % 5
@@ -591,34 +655,28 @@ fun Backgammon3DBoard(
                 val topLift = if (canSelectThisPoint && i == count - 1) 0.055f else 0f
                 val h = 0.012f + tier * 0.042f + topLift
                 val isTopSelected = canSelectThisPoint && i == count - 1
-                draw3DChecker(
+                drawBlender3DChecker(
                     cam = cam,
-                    theme = theme,
+                    assets = assets,
                     u = u,
                     v = v,
                     h = h,
                     isWhite = isWhite,
                     isSelected = isTopSelected,
-                    isPlayableGlow = !isTopSelected && isCurrentTurnOwned && i == count - 1 && selectedPoint == null && state.phase == BackgammonPhase.MOVING &&
-                        BackgammonEngine.legalNextSteps(state).any { it.fromPoint == logical },
+                    isPlayableGlow = !isTopSelected && isPointPlayable && i == count - 1,
                     stackLabel = if (count > 5 && i == count - 1) count.toString() else null,
                     textMeasurer = textMeasurer
                 )
             }
-
-            // Last-move destination indicator
-            if (hasDestinations && selectedPoint != null) {
-                // Target ring already drawn above
-            }
         }
 
-        // Draw back row first (points 13..24)
-        for (dp in topDispOrder) drawStackOnPoint(dp)
+        // Back row first (points 13..24)
+        for (dp in 13..24) drawStackOnPoint(dp)
 
-        // Draw Bar checkers (middle v)
+        // Bar checkers
         drawBarCheckers(
             cam = cam,
-            theme = theme,
+            assets = assets,
             whiteBar = if (isFlightActive && animatingToPoint == BackgammonEngine.POINT_BAR && animatingCheckerColor == BackgammonEngine.WHITE) {
                 (state.whiteBar - 1).coerceAtLeast(0)
             } else state.whiteBar,
@@ -628,57 +686,36 @@ fun Backgammon3DBoard(
             isRotatedForBlack = isRotatedForBlack,
             selectedPoint = selectedPoint,
             currentTurnColor = state.currentTurnColor,
+            isBarPlayable = canHighlightPlayable && playableFromPoints.contains(BackgammonEngine.POINT_BAR),
             textMeasurer = textMeasurer
         )
 
-        // Draw front row (points 1..12)
-        for (dp in bottomDispOrder) drawStackOnPoint(dp)
+        // Front row (points 1..12)
+        for (dp in 1..12) drawStackOnPoint(dp)
 
-        // 10. Draw in-flight animating 3D checker arc
+        // 10. In-flight animating 3D checker arc
         if (isFlightActive) {
             val fromCount = when (animatingFromPoint) {
                 BackgammonEngine.POINT_BAR -> 0
                 else -> BackgammonEngine.playerCheckersOn(state.points, animatingFromPoint, animatingCheckerColor)
             }
             val toCount = when (animatingToPoint) {
-                BackgammonEngine.POINT_BAR -> 0
-                BackgammonEngine.POINT_BEAR_OFF -> 0
+                BackgammonEngine.POINT_BAR, BackgammonEngine.POINT_BEAR_OFF -> 0
                 else -> (BackgammonEngine.playerCheckersOn(state.points, animatingToPoint, animatingCheckerColor) - 1).coerceAtLeast(0)
             }
-            val (u0, v0, h0) = if (animatingFromPoint == BackgammonEngine.POINT_BAR) {
-                val signV = if ((isRotatedForBlack && animatingCheckerColor == BackgammonEngine.BLACK) ||
-                    (!isRotatedForBlack && animatingCheckerColor == BackgammonEngine.WHITE)
-                ) 1f else -1f
-                Triple(0f, signV * 0.22f, 0.095f)
-            } else {
-                checkerPositionUVH(animatingFromPoint, fromCount)
-            }
-            val (u1, v1, h1) = if (animatingToPoint == BackgammonEngine.POINT_BEAR_OFF) {
-                val isMyOwnTray = animatingCheckerColor == perspectiveColor
-                Triple(0.962f, if (isMyOwnTray) 0.45f else -0.45f, 0.07f)
-            } else if (animatingToPoint == BackgammonEngine.POINT_BAR) {
-                val signV = if ((isRotatedForBlack && animatingCheckerColor == BackgammonEngine.BLACK) ||
-                    (!isRotatedForBlack && animatingCheckerColor == BackgammonEngine.WHITE)
-                ) 1f else -1f
-                Triple(0f, signV * 0.22f, 0.095f)
-            } else {
-                checkerPositionUVH(animatingToPoint, toCount)
-            }
+            val (u0, v0, h0) = checkerPositionUVH(animatingFromPoint, fromCount, animatingCheckerColor)
+            val (u1, v1, h1) = checkerPositionUVH(animatingToPoint, toCount, animatingCheckerColor)
 
-            // Smooth ease-out cubic
             val t = moveAnimProgress.coerceIn(0f, 1f)
             val ease = 1f - (1f - t) * (1f - t) * (1f - t)
             val arcLift = 4f * 0.24f * t * (1f - t)
-            val curU = u0 + (u1 - u0) * ease
-            val curV = v0 + (v1 - v0) * ease
-            val curH = h0 + (h1 - h0) * ease + arcLift
 
-            draw3DChecker(
+            drawBlender3DChecker(
                 cam = cam,
-                theme = theme,
-                u = curU,
-                v = curV,
-                h = curH,
+                assets = assets,
+                u = u0 + (u1 - u0) * ease,
+                v = v0 + (v1 - v0) * ease,
+                h = h0 + (h1 - h0) * ease + arcLift,
                 isWhite = animatingCheckerColor == BackgammonEngine.WHITE,
                 isSelected = true,
                 isPlayableGlow = false,
@@ -687,7 +724,7 @@ fun Backgammon3DBoard(
             )
         }
 
-        // 11. Draw True 3D Tumbling Dice (including visible dimmed dice when a turn auto-passes with 0 moves!)
+        // 11. True 3D Beveled Tumbling Dice
         if (state.dice.size == 2 && (state.phase != BackgammonPhase.AWAITING_ROLL || state.autoPassedMessage != null)) {
             val d1 = state.dice[0]
             val d2 = state.dice[1]
@@ -723,6 +760,36 @@ fun Backgammon3DBoard(
     }
 }
 
+private fun DrawScope.drawBedWithWoodTexture(
+    cam: BackgammonCamera3D,
+    assets: BackgammonAssets3D,
+    bedBrush: Brush,
+    uStart: Float,
+    uEnd: Float,
+    theme: BackgammonBoardTheme
+) {
+    val tl = cam.project(uStart, -0.90f, 0f)
+    val tr = cam.project(uEnd, -0.90f, 0f)
+    val br = cam.project(uEnd, 0.90f, 0f)
+    val bl = cam.project(uStart, 0.90f, 0f)
+    val path = Path().apply {
+        moveTo(tl.x, tl.y); lineTo(tr.x, tr.y); lineTo(br.x, br.y); lineTo(bl.x, bl.y); close()
+    }
+    drawPath(path, brush = bedBrush)
+    clipPath(path) {
+        val minX = min(tl.x, bl.x).roundToInt()
+        val minY = min(tl.y, tr.y).roundToInt()
+        val maxX = max(tr.x, br.x).roundToInt()
+        val maxY = max(bl.y, br.y).roundToInt()
+        drawImage(
+            image = assets.woodTex,
+            dstOffset = IntOffset(minX, minY),
+            dstSize = IntSize((maxX - minX).coerceAtLeast(1), (maxY - minY).coerceAtLeast(1)),
+            alpha = if (theme == BackgammonBoardTheme.ROYAL_EBONY) 0.18f else 0.28f
+        )
+    }
+}
+
 private fun DrawScope.drawQuad3D(
     cam: BackgammonCamera3D,
     p1: Triple<Float, Float, Float>,
@@ -750,47 +817,42 @@ private fun DrawScope.drawQuad3D(
 private fun DrawScope.drawCabinetFrame(
     cam: BackgammonCamera3D,
     theme: BackgammonBoardTheme,
+    assets: BackgammonAssets3D,
     wallTop: Float
 ) {
     val frameBrush = Brush.linearGradient(listOf(theme.frameTopBevel, theme.frameOuter))
-    // Top rail
-    drawQuad3D(
-        cam,
-        Triple(-1.08f, -1.06f, wallTop),
-        Triple(1.08f, -1.06f, wallTop),
-        Triple(1.08f, -0.90f, wallTop),
-        Triple(-1.08f, -0.90f, wallTop),
-        brush = frameBrush
+    // Outer top/bottom/left/right rail paths with wood grain tint
+    val rails = listOf(
+        listOf(Triple(-1.08f, -1.06f, wallTop), Triple(1.08f, -1.06f, wallTop), Triple(1.08f, -0.90f, wallTop), Triple(-1.08f, -0.90f, wallTop)),
+        listOf(Triple(-1.08f, 0.90f, wallTop), Triple(1.08f, 0.90f, wallTop), Triple(1.08f, 1.06f, wallTop), Triple(-1.08f, 1.06f, wallTop)),
+        listOf(Triple(-1.08f, -0.90f, wallTop), Triple(-0.885f, -0.90f, wallTop), Triple(-0.885f, 0.90f, wallTop), Triple(-1.08f, 0.90f, wallTop)),
+        listOf(Triple(0.885f, -0.90f, wallTop), Triple(1.08f, -0.90f, wallTop), Triple(1.08f, 0.90f, wallTop), Triple(0.885f, 0.90f, wallTop))
     )
-    // Bottom rail
-    drawQuad3D(
-        cam,
-        Triple(-1.08f, 0.90f, wallTop),
-        Triple(1.08f, 0.90f, wallTop),
-        Triple(1.08f, 1.06f, wallTop),
-        Triple(-1.08f, 1.06f, wallTop),
-        brush = frameBrush
-    )
-    // Left rail
-    drawQuad3D(
-        cam,
-        Triple(-1.08f, -0.90f, wallTop),
-        Triple(-0.885f, -0.90f, wallTop),
-        Triple(-0.885f, 0.90f, wallTop),
-        Triple(-1.08f, 0.90f, wallTop),
-        brush = frameBrush
-    )
-    // Right outer rail (with space inside for Bear-off tray)
-    drawQuad3D(
-        cam,
-        Triple(0.885f, -0.90f, wallTop),
-        Triple(1.08f, -0.90f, wallTop),
-        Triple(1.08f, 0.90f, wallTop),
-        Triple(0.885f, 0.90f, wallTop),
-        brush = frameBrush
-    )
+    for (r in rails) {
+        val o0 = cam.project(r[0].first, r[0].second, r[0].third)
+        val o1 = cam.project(r[1].first, r[1].second, r[1].third)
+        val o2 = cam.project(r[2].first, r[2].second, r[2].third)
+        val o3 = cam.project(r[3].first, r[3].second, r[3].third)
+        val rp = Path().apply {
+            moveTo(o0.x, o0.y); lineTo(o1.x, o1.y); lineTo(o2.x, o2.y); lineTo(o3.x, o3.y); close()
+        }
+        drawPath(rp, brush = frameBrush)
+        clipPath(rp) {
+            val minX = min(o0.x, o3.x).roundToInt()
+            val minY = min(o0.y, o1.y).roundToInt()
+            val maxX = max(o1.x, o2.x).roundToInt()
+            val maxY = max(o3.y, o2.y).roundToInt()
+            drawImage(
+                image = assets.woodTex,
+                dstOffset = IntOffset(minX, minY),
+                dstSize = IntSize((maxX - minX).coerceAtLeast(1), (maxY - minY).coerceAtLeast(1)),
+                alpha = 0.28f,
+                colorFilter = ColorFilter.tint(theme.frameOuter, BlendMode.Overlay)
+            )
+        }
+    }
 
-    // Inner recessed wood walls visible from perspective camera
+    // Inner recessed wood walls visible from 3D perspective camera
     drawQuad3D(
         cam,
         Triple(-0.885f, -0.90f, wallTop),
@@ -816,28 +878,40 @@ private fun DrawScope.drawCabinetFrame(
         color = theme.frameInnerWall.copy(alpha = 0.85f)
     )
 
-    // Gold Khatam inlay pinstripe around outer frame
+    // Gold Khatam inlay pinstripe + corner diamonds
     val c1 = cam.project(-1.045f, -1.025f, wallTop + 0.002f)
     val c2 = cam.project(1.045f, -1.025f, wallTop + 0.002f)
     val c3 = cam.project(1.045f, 1.025f, wallTop + 0.002f)
     val c4 = cam.project(-1.045f, 1.025f, wallTop + 0.002f)
     val trimPath = Path().apply {
-        moveTo(c1.x, c1.y)
-        lineTo(c2.x, c2.y)
-        lineTo(c3.x, c3.y)
-        lineTo(c4.x, c4.y)
-        close()
+        moveTo(c1.x, c1.y); lineTo(c2.x, c2.y); lineTo(c3.x, c3.y); lineTo(c4.x, c4.y); close()
     }
-    drawPath(trimPath, color = theme.frameAccentTrim.copy(alpha = 0.45f), style = Stroke(width = 1.6f))
+    drawPath(trimPath, color = theme.frameAccentTrim.copy(alpha = 0.52f), style = Stroke(width = 1.8f))
+
+    // Decorative Persian Khatam diamond inlay along horizontal top/bottom rails
+    for (k in -8..8) {
+        if (k == 0) continue
+        val ku = k * 0.115f
+        for (kv in listOf(-0.98f, 0.98f)) {
+            val topD = cam.project(ku, kv - 0.025f, wallTop + 0.002f)
+            val rD = cam.project(ku + 0.025f, kv, wallTop + 0.002f)
+            val botD = cam.project(ku, kv + 0.025f, wallTop + 0.002f)
+            val lD = cam.project(ku - 0.025f, kv, wallTop + 0.002f)
+            val dPath = Path().apply {
+                moveTo(topD.x, topD.y); lineTo(rD.x, rD.y); lineTo(botD.x, botD.y); lineTo(lD.x, lD.y); close()
+            }
+            drawPath(dPath, color = theme.frameAccentTrim.copy(alpha = 0.34f))
+        }
+    }
 }
 
 private fun DrawScope.drawCenterBar(
     cam: BackgammonCamera3D,
     theme: BackgammonBoardTheme,
+    assets: BackgammonAssets3D,
     wallTop: Float,
     isSelected: Boolean
 ) {
-    // Bar vertical bevel walls
     drawQuad3D(
         cam,
         Triple(-0.078f, -0.90f, wallTop),
@@ -855,17 +929,30 @@ private fun DrawScope.drawCenterBar(
         color = theme.frameInnerWall
     )
 
-    // Bar top surface
-    drawQuad3D(
-        cam,
-        Triple(-0.078f, -0.93f, wallTop),
-        Triple(0.078f, -0.93f, wallTop),
-        Triple(0.078f, 0.93f, wallTop),
-        Triple(-0.078f, 0.93f, wallTop),
-        brush = Brush.horizontalGradient(
-            listOf(theme.frameTopBevel, theme.frameOuter, theme.frameTopBevel)
-        )
+    val tl = cam.project(-0.078f, -0.93f, wallTop)
+    val tr = cam.project(0.078f, -0.93f, wallTop)
+    val br = cam.project(0.078f, 0.93f, wallTop)
+    val bl = cam.project(-0.078f, 0.93f, wallTop)
+    val barPath = Path().apply {
+        moveTo(tl.x, tl.y); lineTo(tr.x, tr.y); lineTo(br.x, br.y); lineTo(bl.x, bl.y); close()
+    }
+    drawPath(
+        barPath,
+        brush = Brush.horizontalGradient(listOf(theme.frameTopBevel, theme.frameOuter, theme.frameTopBevel))
     )
+    clipPath(barPath) {
+        val minX = min(tl.x, bl.x).roundToInt()
+        val minY = min(tl.y, tr.y).roundToInt()
+        val maxX = max(tr.x, br.x).roundToInt()
+        val maxY = max(bl.y, br.y).roundToInt()
+        drawImage(
+            image = assets.woodTex,
+            dstOffset = IntOffset(minX, minY),
+            dstSize = IntSize((maxX - minX).coerceAtLeast(1), (maxY - minY).coerceAtLeast(1)),
+            alpha = 0.25f
+        )
+    }
+
     if (isSelected) {
         drawQuad3D(
             cam,
@@ -873,14 +960,13 @@ private fun DrawScope.drawCenterBar(
             Triple(0.078f, -0.93f, wallTop + 0.002f),
             Triple(0.078f, 0.93f, wallTop + 0.002f),
             Triple(-0.078f, 0.93f, wallTop + 0.002f),
-            color = Color(0xFFFFD54F).copy(alpha = 0.25f)
+            color = Color(0xFFFFD54F).copy(alpha = 0.28f)
         )
     }
 
-    // Center fold seam line
     val seamTop = cam.project(0f, -0.95f, wallTop + 0.002f)
     val seamBot = cam.project(0f, 0.95f, wallTop + 0.002f)
-    drawLine(Color.Black.copy(alpha = 0.5f), seamTop, seamBot, strokeWidth = 1.6f)
+    drawLine(Color.Black.copy(alpha = 0.55f), seamTop, seamBot, strokeWidth = 1.6f)
 
     // Brass hinges
     listOf(-0.56f, 0.56f).forEach { hv ->
@@ -908,14 +994,13 @@ private fun DrawScope.drawBearOffTray(
     val vEnd = if (topSection) -0.06f else 0.86f
     val pocketFloor = 0.025f
 
-    // Recessed wooden slot pocket
     drawQuad3D(
         cam,
         Triple(0.905f, vStart, pocketFloor),
         Triple(1.045f, vStart, pocketFloor),
         Triple(1.045f, vEnd, pocketFloor),
         Triple(0.905f, vEnd, pocketFloor),
-        color = Color.Black.copy(alpha = 0.42f)
+        color = Color.Black.copy(alpha = 0.45f)
     )
     if (isLegalTarget) {
         drawQuad3D(
@@ -924,11 +1009,10 @@ private fun DrawScope.drawBearOffTray(
             Triple(1.045f, vStart, pocketFloor + 0.004f),
             Triple(1.045f, vEnd, pocketFloor + 0.004f),
             Triple(0.905f, vEnd, pocketFloor + 0.004f),
-            color = Color(0xFF10B981).copy(alpha = 0.42f)
+            color = Color(0xFF10B981).copy(alpha = 0.48f)
         )
     }
 
-    // Edge-on stacked 3D checkers inside tray
     val clamped = count.coerceIn(0, 15)
     val slotPitch = (vEnd - vStart - 0.10f) / 15f
     val cTop = if (isWhiteCheckers) theme.whiteCheckerTop else theme.blackCheckerTop
@@ -957,10 +1041,10 @@ private fun DrawScope.drawBearOffTray(
             )
         )
         drawRoundRect(
-            color = if (isLegalTarget) Color(0xFF059669) else Color.Black.copy(alpha = 0.72f),
+            color = if (isLegalTarget) Color(0xFF059669) else Color.Black.copy(alpha = 0.74f),
             topLeft = Offset(labelPos.x - layout.size.width * 0.5f - 6f, labelPos.y - layout.size.height * 0.5f - 2f),
             size = Size(layout.size.width + 12f, layout.size.height + 4f),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f)
+            cornerRadius = CornerRadius(10f, 10f)
         )
         drawText(
             textLayoutResult = layout,
@@ -971,29 +1055,32 @@ private fun DrawScope.drawBearOffTray(
 
 private fun DrawScope.drawBarCheckers(
     cam: BackgammonCamera3D,
-    theme: BackgammonBoardTheme,
+    assets: BackgammonAssets3D,
     whiteBar: Int,
     blackBar: Int,
     isRotatedForBlack: Boolean,
     selectedPoint: Int?,
     currentTurnColor: Int,
+    isBarPlayable: Boolean,
     textMeasurer: TextMeasurer
 ) {
     val whiteAtBottom = !isRotatedForBlack
     if (whiteBar > 0) {
         val signV = if (whiteAtBottom) 1f else -1f
-        for (i in 0 until whiteBar.coerceAtMost(5)) {
+        val visible = whiteBar.coerceAtMost(5)
+        for (i in 0 until visible) {
             val v = signV * (0.20f + i * 0.11f)
-            val isTop = i == whiteBar.coerceAtMost(5) - 1
-            draw3DChecker(
+            val isTop = i == visible - 1
+            val isSel = selectedPoint == BackgammonEngine.POINT_BAR && currentTurnColor == BackgammonEngine.WHITE && isTop
+            drawBlender3DChecker(
                 cam = cam,
-                theme = theme,
+                assets = assets,
                 u = 0f,
                 v = v,
-                h = 0.09f + (if (selectedPoint == BackgammonEngine.POINT_BAR && currentTurnColor == BackgammonEngine.WHITE && isTop) 0.05f else 0f),
+                h = 0.09f + (if (isSel) 0.05f else 0f),
                 isWhite = true,
-                isSelected = selectedPoint == BackgammonEngine.POINT_BAR && currentTurnColor == BackgammonEngine.WHITE && isTop,
-                isPlayableGlow = currentTurnColor == BackgammonEngine.WHITE && isTop && selectedPoint == null,
+                isSelected = isSel,
+                isPlayableGlow = !isSel && isBarPlayable && currentTurnColor == BackgammonEngine.WHITE && isTop,
                 stackLabel = if (whiteBar > 5 && isTop) whiteBar.toString() else null,
                 textMeasurer = textMeasurer
             )
@@ -1001,18 +1088,20 @@ private fun DrawScope.drawBarCheckers(
     }
     if (blackBar > 0) {
         val signV = if (whiteAtBottom) -1f else 1f
-        for (i in 0 until blackBar.coerceAtMost(5)) {
+        val visible = blackBar.coerceAtMost(5)
+        for (i in 0 until visible) {
             val v = signV * (0.20f + i * 0.11f)
-            val isTop = i == blackBar.coerceAtMost(5) - 1
-            draw3DChecker(
+            val isTop = i == visible - 1
+            val isSel = selectedPoint == BackgammonEngine.POINT_BAR && currentTurnColor == BackgammonEngine.BLACK && isTop
+            drawBlender3DChecker(
                 cam = cam,
-                theme = theme,
+                assets = assets,
                 u = 0f,
                 v = v,
-                h = 0.09f + (if (selectedPoint == BackgammonEngine.POINT_BAR && currentTurnColor == BackgammonEngine.BLACK && isTop) 0.05f else 0f),
+                h = 0.09f + (if (isSel) 0.05f else 0f),
                 isWhite = false,
-                isSelected = selectedPoint == BackgammonEngine.POINT_BAR && currentTurnColor == BackgammonEngine.BLACK && isTop,
-                isPlayableGlow = currentTurnColor == BackgammonEngine.BLACK && isTop && selectedPoint == null,
+                isSelected = isSel,
+                isPlayableGlow = !isSel && isBarPlayable && currentTurnColor == BackgammonEngine.BLACK && isTop,
                 stackLabel = if (blackBar > 5 && isTop) blackBar.toString() else null,
                 textMeasurer = textMeasurer
             )
@@ -1020,9 +1109,13 @@ private fun DrawScope.drawBarCheckers(
     }
 }
 
-private fun DrawScope.draw3DChecker(
+/**
+ * Renders a pre-rendered Blender Cycles 3D mother-of-pearl or obsidian-gold dished checker
+ * with soft ambient contact shadow, selection/playable glow halo, and stack count label.
+ */
+private fun DrawScope.drawBlender3DChecker(
     cam: BackgammonCamera3D,
-    theme: BackgammonBoardTheme,
+    assets: BackgammonAssets3D,
     u: Float,
     v: Float,
     h: Float,
@@ -1032,87 +1125,55 @@ private fun DrawScope.draw3DChecker(
     stackLabel: String?,
     textMeasurer: TextMeasurer
 ) {
-    val radU = 0.054f
+    val radU = 0.058f
     val radV = radU * (cam.scaleX / cam.scaleY.coerceAtLeast(1f))
-    val thickness = 0.040f
-    val topCenter = cam.project(u, v, h + thickness)
-    val botCenter = cam.project(u, v, h)
-    val edgeRight = cam.project(u + radU, v, h + thickness)
-    val edgeTop = cam.project(u, v - radV, h + thickness)
-    val rx = abs(edgeRight.x - topCenter.x).coerceAtLeast(8f)
-    val ry = abs(topCenter.y - edgeTop.y).coerceAtLeast(5f)
+    val baseCenter = cam.project(u, v, h)
+    val topCenter = cam.project(u, v, h + 0.036f)
+    val edgeRight = cam.project(u + radU, v, h + 0.02f)
+    val edgeTop = cam.project(u, v - radV, h + 0.02f)
+    val rx = abs(edgeRight.x - baseCenter.x).coerceAtLeast(9f)
+    val ry = abs(baseCenter.y - edgeTop.y).coerceAtLeast(5.5f)
 
-    // 1. Soft drop shadow projected slightly toward lower-right
-    val shadowCenter = cam.project(u + 0.018f + h * 0.14f, v + 0.018f + h * 0.14f, 0.002f)
-    drawOval(
-        color = Color.Black.copy(alpha = (0.34f - h * 0.45f).coerceIn(0.10f, 0.34f)),
-        topLeft = Offset(shadowCenter.x - rx * 1.06f, shadowCenter.y - ry * 1.06f),
-        size = Size(rx * 2.12f, ry * 2.12f)
-    )
-
-    val topCol = if (isWhite) theme.whiteCheckerTop else theme.blackCheckerTop
-    val rimCol = if (isWhite) theme.whiteCheckerRim else theme.blackCheckerRim
-
-    // 2. Cylindrical extruded 3D side wall (slices from bottom to top for clean rounded cylinder silhouette)
-    val sideHeight = (botCenter.y - topCenter.y).coerceAtLeast(2f)
-    val sideBrush = Brush.horizontalGradient(
-        colors = listOf(
-            rimCol.copy(alpha = 0.85f),
-            topCol.copy(alpha = if (isWhite) 0.86f else 0.45f),
-            rimCol,
-            Color.Black.copy(alpha = if (isWhite) 0.25f else 0.72f)
-        ),
-        startX = botCenter.x - rx,
-        endX = botCenter.x + rx
-    )
-    drawOval(
-        brush = sideBrush,
-        topLeft = Offset(botCenter.x - rx, botCenter.y - ry),
-        size = Size(rx * 2f, ry * 2f)
-    )
-    drawRect(
-        brush = sideBrush,
-        topLeft = Offset(topCenter.x - rx, topCenter.y),
-        size = Size(rx * 2f, sideHeight)
-    )
-
-    // 3. Top face with lathe concentric ring & studio specular highlight
+    // 1. Soft studio drop shadow
+    val shadowCenter = cam.project(u + 0.018f + h * 0.14f, v + 0.018f + h * 0.14f, max(0.002f, h - 0.01f))
     drawOval(
         brush = Brush.radialGradient(
-            colors = listOf(topCol, rimCol),
-            center = Offset(topCenter.x - rx * 0.28f, topCenter.y - ry * 0.28f),
-            radius = rx * 1.3f
+            colors = listOf(
+                Color.Black.copy(alpha = (0.44f - h * 0.45f).coerceIn(0.12f, 0.44f)),
+                Color.Transparent
+            ),
+            center = shadowCenter,
+            radius = rx * 1.25f
         ),
-        topLeft = Offset(topCenter.x - rx, topCenter.y - ry),
-        size = Size(rx * 2f, ry * 2f)
-    )
-    // Lathe groove inner circle
-    drawOval(
-        color = if (isWhite) rimCol.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f),
-        topLeft = Offset(topCenter.x - rx * 0.68f, topCenter.y - ry * 0.68f),
-        size = Size(rx * 1.36f, ry * 1.36f),
-        style = Stroke(width = 1.3f)
-    )
-    drawOval(
-        color = if (isWhite) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.22f),
-        topLeft = Offset(topCenter.x - rx, topCenter.y - ry),
-        size = Size(rx * 2f, ry * 2f),
-        style = Stroke(width = 1.2f)
+        topLeft = Offset(shadowCenter.x - rx * 1.18f, shadowCenter.y - ry * 1.18f),
+        size = Size(rx * 2.36f, ry * 2.36f)
     )
 
+    // 2. Blender-rendered 3D dished checker sprite scaled cleanly to 3D perspective width
+    val bmp = if (isWhite) assets.whiteChecker else assets.blackChecker
+    val drawSize = (rx * 2.10f).roundToInt().coerceAtLeast(16)
+    val dstLeft = (baseCenter.x - drawSize * 0.5f).roundToInt()
+    val dstTop = (baseCenter.y - drawSize * 0.54f).roundToInt()
+    drawImage(
+        image = bmp,
+        dstOffset = IntOffset(dstLeft, dstTop),
+        dstSize = IntSize(drawSize, drawSize)
+    )
+
+    // 3. Selection / Playable highlight ring aligned to the upper rim
     if (isSelected) {
         drawOval(
             color = Color(0xFFFFD54F),
-            topLeft = Offset(topCenter.x - rx * 1.14f, topCenter.y - ry * 1.14f),
-            size = Size(rx * 2.28f, ry * 2.28f),
-            style = Stroke(width = 3.0f)
+            topLeft = Offset(topCenter.x - rx * 1.12f, topCenter.y - ry * 1.02f),
+            size = Size(rx * 2.24f, ry * 2.04f),
+            style = Stroke(width = 3.2f)
         )
     } else if (isPlayableGlow) {
         drawOval(
-            color = Color(0xFF38BDF8).copy(alpha = 0.70f),
-            topLeft = Offset(topCenter.x - rx * 1.07f, topCenter.y - ry * 1.07f),
-            size = Size(rx * 2.14f, ry * 2.14f),
-            style = Stroke(width = 1.8f)
+            color = Color(0xFF38BDF8).copy(alpha = 0.85f),
+            topLeft = Offset(topCenter.x - rx * 1.07f, topCenter.y - ry * 0.96f),
+            size = Size(rx * 2.14f, ry * 1.92f),
+            style = Stroke(width = 2.0f)
         )
     }
 
@@ -1133,8 +1194,8 @@ private fun DrawScope.draw3DChecker(
 }
 
 /**
- * Renders a genuine 3D tumbling cube die with backface-culled faces, directional wood/ivory shading,
- * and 3D-transformed pips that always land upright showing [value] (1..6) on the top face!
+ * Renders a luxury 3D beveled tumbling cube die with backface-culled shaded faces,
+ * specular highlight rims, and 3D-mapped recessed pips showing [value] (1..6) on the top face.
  */
 private fun DrawScope.draw3DTumblingDie(
     cam: BackgammonCamera3D,
@@ -1147,7 +1208,6 @@ private fun DrawScope.draw3DTumblingDie(
     isUsed: Boolean
 ) {
     val t = animProgress.coerceIn(0f, 1f)
-    // Multi-bounce vertical arc during roll
     val bounceHeight = when {
         t >= 0.995f -> 0f
         t < 0.55f -> {
@@ -1164,23 +1224,26 @@ private fun DrawScope.draw3DTumblingDie(
         }
     }
 
-    // Angles converge cleanly to 0 mod 2pi so the top face (+Z local) shows [value]
     val decay = (1f - t) * (1f - t)
     val rx = decay * (2f * PI.toFloat() * 1.5f + sin(seedOffset) * 1.1f)
     val ry = decay * (2f * PI.toFloat() * 2.0f + cos(seedOffset) * 1.2f)
     val finalYaw = ((seedOffset * 13f) % 0.45f) - 0.22f
     val rz = finalYaw + decay * (2f * PI.toFloat() * 1.2f)
 
-    val halfSize = 0.056f
+    val halfSize = 0.058f
     val halfSizeV = halfSize * (cam.scaleX / cam.scaleY.coerceAtLeast(1f))
     val baseH = halfSize + bounceHeight + 0.008f
 
     // Cast shadow on board
     val shadowO = cam.project(centerU + 0.02f + bounceHeight * 0.2f, centerV + 0.02f + bounceHeight * 0.2f, 0.004f)
     val sc = cam.perspectiveScale(centerV)
-    val shadowRad = halfSize * cam.scaleX * sc * (1.25f + bounceHeight)
+    val shadowRad = halfSize * cam.scaleX * sc * (1.35f + bounceHeight)
     drawOval(
-        color = Color.Black.copy(alpha = (0.38f - bounceHeight * 0.5f).coerceIn(0.10f, 0.38f)),
+        brush = Brush.radialGradient(
+            colors = listOf(Color.Black.copy(alpha = (0.42f - bounceHeight * 0.5f).coerceIn(0.10f, 0.42f)), Color.Transparent),
+            center = shadowO,
+            radius = shadowRad
+        ),
         topLeft = Offset(shadowO.x - shadowRad, shadowO.y - shadowRad * 0.72f),
         size = Size(shadowRad * 2f, shadowRad * 1.44f)
     )
@@ -1188,13 +1251,10 @@ private fun DrawScope.draw3DTumblingDie(
     data class Vec3(val x: Float, val y: Float, val z: Float)
 
     fun rotate(v: Vec3): Vec3 {
-        // Rotate X
         val y1 = v.y * cos(rx) - v.z * sin(rx)
         val z1 = v.y * sin(rx) + v.z * cos(rx)
-        // Rotate Y
         val x2 = v.x * cos(ry) + z1 * sin(ry)
         val z2 = -v.x * sin(ry) + z1 * cos(ry)
-        // Rotate Z
         val x3 = x2 * cos(rz) - y1 * sin(rz)
         val y3 = x2 * sin(rz) + y1 * cos(rz)
         return Vec3(x3, y3, z2)
@@ -1209,7 +1269,6 @@ private fun DrawScope.draw3DTumblingDie(
         )
     }
 
-    // Face definitions: (normal, uAxis, vAxis, pipCount) -> Top(+Z) always carries [value]!
     val opposite = 7 - value
     val sideA = if (value == 1 || value == 6) 2 else 1
     val sideB = 7 - sideA
@@ -1226,7 +1285,6 @@ private fun DrawScope.draw3DTumblingDie(
         DieFace(Vec3(-1f, 0f, 0f), Vec3(0f, -1f, 0f), Vec3(0f, 0f, 1f), sideD)
     )
 
-    // Camera view direction in board coordinates (~ (0, sinA, cosA) -> viewer is at +v/bottom, +h/above)
     val viewVec = Vec3(0f, cam.sinA, cam.cosA)
     val lightVec = Vec3(-0.38f, -0.35f, 0.85f)
 
@@ -1234,12 +1292,11 @@ private fun DrawScope.draw3DTumblingDie(
         val nRot = rotate(face.normal)
         val facing = nRot.x * viewVec.x + nRot.y * viewVec.y + nRot.z * viewVec.z
         if (facing <= 0.01f) return@mapNotNull null
-        val cRot = rotate(face.normal)
-        val depth = cRot.z - cRot.y * 0.4f
+        val depth = nRot.z - nRot.y * 0.4f
         Triple(face, nRot, depth)
     }.sortedBy { it.third }
 
-    val dieAlpha = if (isUsed) 0.42f else 1f
+    val dieAlpha = if (isUsed) 0.44f else 1f
 
     for ((face, nRot, _) in visibleFaces) {
         val c0 = projectDiePoint(Vec3(face.normal.x - face.uAxis.x - face.vAxis.x, face.normal.y - face.uAxis.y - face.vAxis.y, face.normal.z - face.uAxis.z - face.vAxis.z))
@@ -1249,19 +1306,26 @@ private fun DrawScope.draw3DTumblingDie(
 
         val lit = (nRot.x * lightVec.x + nRot.y * lightVec.y + nRot.z * lightVec.z).coerceIn(-0.4f, 1f)
         val shadeT = ((lit + 0.4f) / 1.4f).coerceIn(0f, 1f)
-        val faceColor = androidx.compose.ui.graphics.lerp(theme.diceBodyShade, theme.diceBodyLight, shadeT).copy(alpha = dieAlpha)
+        val faceLight = lerp(theme.diceBodyShade, theme.diceBodyLight, (shadeT * 1.05f).coerceIn(0f, 1f)).copy(alpha = dieAlpha)
+        val faceDark = lerp(theme.diceBodyShade, theme.diceBodyLight, (shadeT * 0.84f).coerceIn(0f, 1f)).copy(alpha = dieAlpha)
 
         val fPath = Path().apply {
-            moveTo(c0.x, c0.y)
-            lineTo(c1.x, c1.y)
-            lineTo(c2.x, c2.y)
-            lineTo(c3.x, c3.y)
-            close()
+            moveTo(c0.x, c0.y); lineTo(c1.x, c1.y); lineTo(c2.x, c2.y); lineTo(c3.x, c3.y); close()
         }
-        drawPath(fPath, color = faceColor)
-        drawPath(fPath, color = Color(0xFF4A3B2A).copy(alpha = 0.42f * dieAlpha), style = Stroke(width = 1.4f))
+        drawPath(
+            path = fPath,
+            brush = Brush.linearGradient(
+                colors = listOf(faceLight, faceDark),
+                start = c0,
+                end = c2
+            )
+        )
+        // Rounded bevel edge highlight + dark seam
+        drawPath(fPath, color = Color.White.copy(alpha = 0.36f * dieAlpha), style = Stroke(width = 2.0f))
+        drawPath(fPath, color = Color(0xFF4A3B2A).copy(alpha = 0.40f * dieAlpha), style = Stroke(width = 1.1f))
 
-        // Draw authentic 3D-mapped pips on this face
+        // Inner circular face dish sheen + recessed 3D pips
+        val faceCenter = projectDiePoint(face.normal)
         val pipOffsets = when (face.pips) {
             1 -> listOf(0f to 0f)
             2 -> listOf(-0.48f to -0.48f, 0.48f to 0.48f)
@@ -1271,7 +1335,7 @@ private fun DrawScope.draw3DTumblingDie(
             else -> listOf(-0.48f to -0.54f, 0.48f to -0.54f, -0.48f to 0f, 0.48f to 0f, -0.48f to 0.54f, 0.48f to 0.54f)
         }
         val pipColor = if (face.pips == 1) Color(0xFFB91C1C).copy(alpha = dieAlpha) else theme.dicePipColor.copy(alpha = dieAlpha)
-        val pipRadius = halfSize * cam.scaleX * sc * (if (face.pips == 1) 0.19f else 0.145f)
+        val pipRadius = (halfSize * cam.scaleX * sc * (if (face.pips == 1) 0.19f else 0.145f)).coerceAtLeast(2.4f)
         for ((pu, pv) in pipOffsets) {
             val pipLocal = Vec3(
                 face.normal.x * 1.01f + face.uAxis.x * pu + face.vAxis.x * pv,
@@ -1279,7 +1343,21 @@ private fun DrawScope.draw3DTumblingDie(
                 face.normal.z * 1.01f + face.uAxis.z * pu + face.vAxis.z * pv
             )
             val pipCenter = projectDiePoint(pipLocal)
-            drawCircle(pipColor, radius = pipRadius.coerceAtLeast(2.2f), center = pipCenter)
+            // Subtle light bevel around recessed pip pit
+            drawCircle(
+                color = Color.White.copy(alpha = 0.45f * dieAlpha),
+                radius = pipRadius * 1.15f,
+                center = Offset(pipCenter.x + 0.6f, pipCenter.y + 0.8f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.Black.copy(alpha = 0.35f * dieAlpha), pipColor),
+                    center = Offset(pipCenter.x - pipRadius * 0.2f, pipCenter.y - pipRadius * 0.25f),
+                    radius = pipRadius * 1.2f
+                ),
+                radius = pipRadius,
+                center = pipCenter
+            )
         }
     }
 }

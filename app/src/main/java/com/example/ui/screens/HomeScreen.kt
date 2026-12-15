@@ -191,6 +191,7 @@ fun HomeScreen(
     onSelectFolder: (ChatFolderFilter) -> Unit,
     onDiscoverPeers: () -> Unit,
     onConnectPeer: (WifiP2pDevice) -> Unit,
+    onCancelConnect: () -> Unit = {},
     onCreateHostGroup: () -> Unit,
     onDisconnectWifiDirect: () -> Unit,
     hasWifiPermissions: () -> Boolean,
@@ -999,6 +1000,7 @@ fun HomeScreen(
                                 showScanPrerequisitesDialog = true
                             }
                         },
+                        onCancelConnect = onCancelConnect,
                         onCreateHostGroup = {
                             val readiness = onRefreshScanReadiness()
                             if (readiness.isReadyToScan) {

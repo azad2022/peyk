@@ -21,7 +21,6 @@ import android.net.wifi.p2p.WifiP2pDeviceList
 import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pInfo
 import android.net.wifi.p2p.WifiP2pManager
-import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -127,11 +126,31 @@ object WifiDirectCompatibility {
         return reason == WifiP2pManager.BUSY && attemptIndex < maxRetries
     }
 
+    /**
+     * Only cancel an in-flight P2P request when the peer explicitly failed/invited
+     * OR a previous connect attempt was ALREADY pending before this user tap.
+     */
+    fun shouldCancelBeforeConnect(
+        hadPendingConnectBeforeTap: Boolean,
+        peerStatus: Int
+    ): Boolean {
+        return hadPendingConnectBeforeTap || peerStatus == WifiP2pDevice.FAILED
+    }
+
+    fun describePeerStatus(status: Int): String = when (status) {
+        WifiP2pDevice.AVAILABLE -> "AVAILABLE"
+        WifiP2pDevice.INVITED -> "INVITED"
+        WifiP2pDevice.CONNECTED -> "CONNECTED"
+        WifiP2pDevice.FAILED -> "FAILED"
+        WifiP2pDevice.UNAVAILABLE -> "UNAVAILABLE"
+        else -> "UNKNOWN($status)"
+    }
+
     fun formatConnectFailureMessage(reason: Int): String {
         return when (reason) {
             WifiP2pManager.BUSY -> "وای‌فای دایرکت مشغول است؛ چند ثانیه صبر کنید یا «قطع اتصال» را بزنید"
             WifiP2pManager.P2P_UNSUPPORTED -> "این دستگاه از اتصال Wi-Fi Direct پشتیبانی نمی‌کند"
-            else -> "برقراری اتصال ناموفق بود (کد $reason) — از آماده بودن گوشی مقابل مطمئن شوید"
+            else -> "برقراری اتصال ناموفق بود (کد $reason) — هر دو گوشی پویش هوایی را روشن بگذارند"
         }
     }
 }
@@ -164,10 +183,16 @@ data class WifiDirectState(
     val connectingPeerName: String? = null,
     val hostFrequencyMhz: Int = 0,
     val hostNetworkName: String = "",
-    val statusMessage: String = "آماده اتصال وای‌فای دایرکت"
+    val statusMessage: String = "آماده اتصال وای‌فای دایرکت",
+    val diagnosticLogs: List<String> = emptyList()
 )
 
 class WifiDirectManager(private val context: Context) {
+
+    private companion object {
+        const val MAX_DIAG_LOGS = 20
+        const val MAX_GO_IP_RETRIES = 10
+    }
 
     private val manager: WifiP2pManager? =
         context.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
@@ -181,6 +206,7 @@ class WifiDirectManager(private val context: Context) {
     private var p2pListeningActive = false
     private var connectOperationSeq = 0L
     private var connectWatchdogRunnable: Runnable? = null
+    private var goIpRetryCount = 0
 
     private val _state = MutableStateFlow(
         WifiDirectState(isSupported = detectP2pHardwareSupported())
@@ -194,6 +220,26 @@ class WifiDirectManager(private val context: Context) {
     var onConnectionLost: (() -> Unit)? = null
     var onOperationFeedback: ((String) -> Unit)? = null
     var onDiscoveryActivityChanged: ((Boolean) -> Unit)? = null
+
+    fun logExternalEvent(event: String) {
+        appendDiag(event)
+    }
+
+    private fun appendDiag(event: String) {
+        val cal = java.util.Calendar.getInstance()
+        val stamp = String.format(
+            java.util.Locale.US,
+            "%02d:%02d:%02d",
+            cal.get(java.util.Calendar.HOUR_OF_DAY),
+            cal.get(java.util.Calendar.MINUTE),
+            cal.get(java.util.Calendar.SECOND)
+        )
+        val entry = "$stamp • $event"
+        _state.update { current ->
+            val updated = (current.diagnosticLogs + entry).takeLast(MAX_DIAG_LOGS)
+            current.copy(diagnosticLogs = updated)
+        }
+    }
 
     private val intentFilter = IntentFilter().apply {
         addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
@@ -210,6 +256,9 @@ class WifiDirectManager(private val context: Context) {
 
     private val channelListener = object : WifiP2pManager.ChannelListener {
         override fun onChannelDisconnected() {
+            localServiceRegistered = false
+            p2pListeningActive = false
+            appendDiag("P2P Channel قطع شد؛ تلاش برای اتصال مجدد")
             val mgr = manager ?: return
             if (channelReinitCount < 5) {
                 channelReinitCount += 1
@@ -239,23 +288,47 @@ class WifiDirectManager(private val context: Context) {
     }
 
     private fun applyUpdatedPeerList(devices: List<WifiP2pDevice>) {
+        var clearedTarget = false
+        var failedPeerLabel: String? = null
+        val prev = _state.value
+        val targetAddr = prev.connectingPeerAddress
+        val targetPeer = if (targetAddr != null) devices.firstOrNull { it.deviceAddress == targetAddr } else null
+
+        val summary = if (devices.isEmpty()) {
+            "0 دستگاه"
+        } else {
+            devices.joinToString(" | ") { d ->
+                val name = d.deviceName.ifBlank { d.deviceAddress }
+                "$name[${WifiDirectCompatibility.describePeerStatus(d.status)}${if (d.isGroupOwner) ",GO" else ""}]"
+            }
+        }
+        if (devices.size != prev.peers.size || targetPeer?.status != prev.peers.firstOrNull { it.deviceAddress == targetAddr }?.status) {
+            appendDiag("PeerList (${devices.size}): $summary")
+        }
+
         _state.update { current ->
-            val targetAddr = current.connectingPeerAddress
-            val targetPeer = if (targetAddr != null) devices.firstOrNull { it.deviceAddress == targetAddr } else null
-            val clearConnecting = targetAddr != null && (
+            val currentTargetAddr = current.connectingPeerAddress
+            val currentTargetPeer = if (currentTargetAddr != null) {
+                devices.firstOrNull { it.deviceAddress == currentTargetAddr }
+            } else null
+            val clearConnecting = currentTargetAddr != null && (
                 current.isConnected ||
-                    targetPeer == null && current.peers.none { it.deviceAddress == targetAddr } ||
-                    targetPeer?.status == WifiP2pDevice.CONNECTED ||
-                    targetPeer?.status == WifiP2pDevice.FAILED ||
-                    targetPeer?.status == WifiP2pDevice.UNAVAILABLE
+                    currentTargetPeer?.status == WifiP2pDevice.CONNECTED ||
+                    currentTargetPeer?.status == WifiP2pDevice.FAILED ||
+                    currentTargetPeer?.status == WifiP2pDevice.UNAVAILABLE
                 )
             if (clearConnecting) {
-                cancelConnectWatchdog()
+                clearedTarget = true
+            }
+            if (currentTargetAddr != null && currentTargetPeer?.status == WifiP2pDevice.FAILED) {
+                failedPeerLabel = currentTargetPeer.deviceName.ifBlank { "دستگاه مقابل" }
             }
             val nextStatus = when {
                 current.isConnected -> current.statusMessage
-                targetPeer?.status == WifiP2pDevice.FAILED -> "اتصال به ${targetPeer.deviceName.ifBlank { "دستگاه" }} ناموفق بود؛ دوباره تلاش کنید"
-                targetPeer?.status == WifiP2pDevice.INVITED -> "درخواست اتصال ارسال شد؛ در گوشی مقابل تایید را بزنید"
+                currentTargetPeer?.status == WifiP2pDevice.FAILED ->
+                    "اتصال به ${currentTargetPeer.deviceName.ifBlank { "دستگاه" }} ناموفق بود؛ دوباره تلاش کنید"
+                currentTargetPeer?.status == WifiP2pDevice.INVITED ->
+                    "درخواست اتصال ارسال شد؛ در گوشی مقابل تایید را بزنید"
                 current.connectingPeerAddress != null && !clearConnecting -> current.statusMessage
                 devices.isEmpty() -> if (current.isDiscovering) "در حال اسکن دستگاه‌های اطراف..." else "دستگاهی در اطراف یافت نشد"
                 else -> "${devices.size} دستگاه پیدا شد"
@@ -266,6 +339,12 @@ class WifiDirectManager(private val context: Context) {
                 connectingPeerName = if (clearConnecting) null else current.connectingPeerName,
                 statusMessage = nextStatus
             )
+        }
+        if (clearedTarget) {
+            cancelConnectWatchdog()
+        }
+        failedPeerLabel?.let { label ->
+            onOperationFeedback?.invoke("اتصال به $label ناموفق بود؛ در گوشی مقابل پنجره تایید را بررسی کنید")
         }
     }
 
@@ -278,17 +357,25 @@ class WifiDirectManager(private val context: Context) {
         if (info.groupFormed) {
             val goIp = info.groupOwnerAddress?.hostAddress
             if (!info.isGroupOwner && goIp.isNullOrBlank()) {
-                mainHandler.postDelayed({
-                    val ch = channel
-                    if (ch != null && hasWifiPermissions()) {
-                        manager?.requestConnectionInfo(ch, connectionInfoListener)
-                    }
-                }, 350L)
+                if (goIpRetryCount < MAX_GO_IP_RETRIES) {
+                    goIpRetryCount++
+                    appendDiag("groupFormed=true ولی IP میزبان هنوز آماده نیست (تلاش $goIpRetryCount)")
+                    mainHandler.postDelayed({
+                        val ch = channel
+                        if (ch != null && hasWifiPermissions()) {
+                            manager?.requestConnectionInfo(ch, connectionInfoListener)
+                        }
+                    }, 350L)
+                } else {
+                    appendDiag("خطا: groupFormed=true اما IP میزبان دریافت نشد")
+                }
                 return
             }
 
+            goIpRetryCount = 0
             cancelConnectWatchdog()
             onDiscoveryActivityChanged?.invoke(false)
+            appendDiag("groupFormed=true (isGO=${info.isGroupOwner}, goIp=${goIp ?: "null"})")
             _state.update {
                 it.copy(
                     isConnected = true,
@@ -311,7 +398,11 @@ class WifiDirectManager(private val context: Context) {
             }
             onConnectionEstablished?.invoke(info)
         } else {
+            goIpRetryCount = 0
             val wasConnected = _state.value.isConnected
+            if (wasConnected) {
+                appendDiag("groupFormed=false (گروه قطع شد)")
+            }
             _state.update {
                 it.copy(
                     isConnected = false,
@@ -377,6 +468,10 @@ class WifiDirectManager(private val context: Context) {
                         WifiP2pManager.WIFI_P2P_DISCOVERY_STOPPED
                     )
                     val discovering = discoveryState == WifiP2pManager.WIFI_P2P_DISCOVERY_STARTED
+                    appendDiag(
+                        if (discovering) "رویداد سیستم: کشف دستگاه فعال شد"
+                        else "رویداد سیستم: کشف دستگاه متوقف شد"
+                    )
                     onDiscoveryActivityChanged?.invoke(discovering)
                     _state.update { current ->
                         val nextStatus = if (!discovering && current.statusMessage == "در حال اسکن دستگاه‌های اطراف...") {
@@ -416,6 +511,9 @@ class WifiDirectManager(private val context: Context) {
                         intent,
                         WifiP2pManager.EXTRA_WIFI_P2P_INFO,
                         WifiP2pInfo::class.java
+                    )
+                    appendDiag(
+                        "CONNECTION_CHANGED: net=${networkInfo?.isConnected} p2p=${p2pInfo?.groupFormed} isGO=${p2pInfo?.isGroupOwner}"
                     )
                     val ch = channel
                     if (ch != null) {
@@ -541,7 +639,42 @@ class WifiDirectManager(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun discoverPeers(): Boolean {
+    fun discoverPeers(allowExitEmptyHostGroup: Boolean = false): Boolean {
+        val mgr = manager ?: return false
+        val ch = ensureChannel() ?: return false
+        val current = _state.value
+        if (current.isConnected && current.isGroupOwner) {
+            if (allowExitEmptyHostGroup) {
+                appendDiag("خروج از میزبان بدون کلاینت برای شروع پویش هوایی")
+                stopHostListeningAndServices()
+                mgr.removeGroup(ch, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() {
+                        _state.update {
+                            it.copy(
+                                isConnected = false,
+                                isGroupOwner = false,
+                                groupOwnerIp = null,
+                                hostFrequencyMhz = 0,
+                                hostNetworkName = ""
+                            )
+                        }
+                        mainHandler.postDelayed({ discoverPeersInternal(allowRetryOnBusy = true) }, 250L)
+                    }
+
+                    override fun onFailure(reason: Int) {
+                        appendDiag("removeGroup پیش از پویش ناموفق (کد $reason)")
+                        discoverPeersInternal(allowRetryOnBusy = true)
+                    }
+                })
+                return true
+            } else {
+                val msg = "در حالت میزبان فعال، گوشی دوم باید «پویش هوایی» را بزند (یا «قطع اتصال» را بزنید)"
+                appendDiag("اسکن حین میزبان فعال مسدود شد")
+                _state.update { it.copy(statusMessage = msg) }
+                onOperationFeedback?.invoke(msg)
+                return false
+            }
+        }
         return discoverPeersInternal(allowRetryOnBusy = true)
     }
 
@@ -552,6 +685,7 @@ class WifiDirectManager(private val context: Context) {
         val readiness = refreshScanReadiness()
         if (!readiness.isReadyToScan) {
             val blockReason = buildReadinessBlockMessage(readiness)
+            appendDiag("پیش‌نیاز پویش کامل نیست: $blockReason")
             _state.update { it.copy(isDiscovering = false, statusMessage = blockReason) }
             onOperationFeedback?.invoke(blockReason)
             return false
@@ -559,24 +693,27 @@ class WifiDirectManager(private val context: Context) {
         refreshDeviceInfo()
         onDiscoveryActivityChanged?.invoke(true)
         _state.update { it.copy(isDiscovering = true, statusMessage = "در حال اسکن دستگاه‌های اطراف...") }
+        appendDiag("discoverPeers() شروع شد")
         mgr.discoverPeers(ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
+                appendDiag("discoverPeers() موفق")
                 mgr.requestPeers(ch, peerListListener)
             }
 
             override fun onFailure(reason: Int) {
+                appendDiag("discoverPeers() خطا: کد $reason (retry=$allowRetryOnBusy)")
                 if (reason == WifiP2pManager.BUSY && allowRetryOnBusy) {
                     stopDiscoveryThen(mgr, ch) {
                         mainHandler.postDelayed({
                             discoverPeersInternal(allowRetryOnBusy = false)
-                        }, 300L)
+                        }, 350L)
                     }
                     return
                 }
                 onDiscoveryActivityChanged?.invoke(false)
                 val reasonMsg = when (reason) {
                     WifiP2pManager.P2P_UNSUPPORTED -> "سخت‌افزار وای‌فای دایرکت در دسترس نیست"
-                    WifiP2pManager.BUSY -> "سیستم مشغول است، لطفاً چند لحظه بعد دوباره تلاش کنید"
+                    WifiP2pManager.BUSY -> "سیستم مشغول است؛ یک‌بار «قطع اتصال» را بزنید و دوباره تلاش کنید"
                     else -> "خطا در اسکن (کد $reason) — از روشن بودن Wi-Fi و GPS مطمئن شوید"
                 }
                 _state.update { it.copy(isDiscovering = false, statusMessage = reasonMsg) }
@@ -613,25 +750,40 @@ class WifiDirectManager(private val context: Context) {
             return
         }
 
-        val label = device.deviceName.ifBlank { "دستگاه مقابل" }
+        // If Wi-Fi Direct group already formed in OS, re-query ConnectionInfo to wake up socket immediately.
+        if (device.status == WifiP2pDevice.CONNECTED && _state.value.isConnected) {
+            appendDiag("peer=${device.deviceName} از قبل CONNECTED است؛ بازیابی ConnectionInfo")
+            mgr.requestConnectionInfo(ch, connectionInfoListener)
+            onOperationFeedback?.invoke("لینک Wi-Fi Direct برقرار است؛ در حال همگام‌سازی چت...")
+            return
+        }
+
+        val hadPendingConnectBeforeTap = _state.value.connectingPeerAddress != null
+        val freshDevice = _state.value.peers.firstOrNull { it.deviceAddress == device.deviceAddress } ?: device
+        val label = freshDevice.deviceName.ifBlank { "دستگاه مقابل" }
         val seq = ++connectOperationSeq
         cancelConnectWatchdog()
         onDiscoveryActivityChanged?.invoke(true)
+        appendDiag(
+            "connectToPeer($label, status=${WifiDirectCompatibility.describePeerStatus(freshDevice.status)}, isGO=${freshDevice.isGroupOwner})"
+        )
         _state.update {
             it.copy(
-                connectingPeerAddress = device.deviceAddress,
+                connectingPeerAddress = freshDevice.deviceAddress,
                 connectingPeerName = label,
-                statusMessage = "در حال آماده‌سازی اتصال به $label..."
+                statusMessage = "در حال ارسال درخواست اتصال به $label..."
             )
         }
         onOperationFeedback?.invoke("در حال ارسال درخواست اتصال به $label...")
 
-        stopDiscoveryThen(mgr, ch) {
-            if (seq != connectOperationSeq) return@stopDiscoveryThen
-            prepareClientBeforeConnect(mgr, ch, device) {
-                if (seq != connectOperationSeq) return@prepareClientBeforeConnect
-                connectToPeerInternal(mgr, ch, device, seq, attemptIndex = 0)
-            }
+        prepareClientBeforeConnect(
+            mgr = mgr,
+            ch = ch,
+            device = freshDevice,
+            hadPendingConnectBeforeTap = hadPendingConnectBeforeTap
+        ) {
+            if (seq != connectOperationSeq) return@prepareClientBeforeConnect
+            connectToPeerInternal(mgr, ch, freshDevice, seq, attemptIndex = 0)
         }
     }
 
@@ -640,11 +792,13 @@ class WifiDirectManager(private val context: Context) {
         mgr: WifiP2pManager,
         ch: WifiP2pManager.Channel,
         device: WifiP2pDevice,
+        hadPendingConnectBeforeTap: Boolean,
         onReady: () -> Unit
     ) {
         val current = _state.value
         val needsRemoveOwnHostGroup = current.isConnected && current.isGroupOwner
         if (needsRemoveOwnHostGroup) {
+            appendDiag("حذف گروه میزبان قبلی پیش از اتصال به‌عنوان کلاینت")
             stopHostListeningAndServices()
             mgr.removeGroup(ch, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
@@ -667,10 +821,11 @@ class WifiDirectManager(private val context: Context) {
             return
         }
 
-        if (device.status == WifiP2pDevice.FAILED || current.connectingPeerAddress != null) {
+        if (WifiDirectCompatibility.shouldCancelBeforeConnect(hadPendingConnectBeforeTap, device.status)) {
+            appendDiag("پاکسازی درخواست قبلی با cancelConnect() پیش از اتصال جدید")
             mgr.cancelConnect(ch, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
-                    mainHandler.postDelayed(onReady, 120L)
+                    mainHandler.postDelayed(onReady, 150L)
                 }
 
                 override fun onFailure(reason: Int) {
@@ -692,44 +847,51 @@ class WifiDirectManager(private val context: Context) {
         attemptIndex: Int
     ) {
         if (seq != connectOperationSeq) return
+        val latestDevice = _state.value.peers.firstOrNull { it.deviceAddress == device.deviceAddress } ?: device
         val config = WifiP2pConfig().apply {
-            deviceAddress = device.deviceAddress
+            deviceAddress = latestDevice.deviceAddress
             wps.setup = WpsInfo.PBC
-            groupOwnerIntent = WifiDirectCompatibility.preferredGroupOwnerIntent(device.isGroupOwner)
+            groupOwnerIntent = WifiDirectCompatibility.preferredGroupOwnerIntent(latestDevice.isGroupOwner)
         }
-        val label = device.deviceName.ifBlank { "دستگاه مقابل" }
+        val label = latestDevice.deviceName.ifBlank { "دستگاه مقابل" }
         _state.update { it.copy(statusMessage = "در حال ارسال درخواست اتصال به $label...") }
+        appendDiag("mgr.connect(addr=${latestDevice.deviceAddress}, goIntent=${config.groupOwnerIntent}, attempt=$attemptIndex)")
 
+        // Note: Do NOT call stopPeerDiscovery() right before connect() — Android's WifiP2pService
+        // stops discovery natively while keeping the peer table warm in wpa_supplicant.
         mgr.connect(ch, config, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
                 if (seq != connectOperationSeq) return
                 onDiscoveryActivityChanged?.invoke(false)
+                appendDiag("mgr.connect() -> onSuccess (درخواست ارسال شد)")
                 _state.update {
                     it.copy(
                         isDiscovering = false,
-                        statusMessage = "درخواست اتصال به $label ارسال شد؛ منتظر تایید روی گوشی مقابل..."
+                        statusMessage = "درخواست ارسال شد؛ پنجره «تایید» را در $label بپذیرید..."
                     )
                 }
                 startConnectWatchdog(seq, label)
                 if (hasWifiPermissions()) {
                     mgr.requestPeers(ch, peerListListener)
                 }
+                mgr.requestConnectionInfo(ch, connectionInfoListener)
             }
 
             override fun onFailure(reason: Int) {
                 if (seq != connectOperationSeq) return
+                appendDiag("mgr.connect() -> onFailure(reason=$reason, attempt=$attemptIndex)")
                 if (WifiDirectCompatibility.shouldRetryOnFailure(reason, attemptIndex)) {
                     stopDiscoveryThen(mgr, ch) {
                         mgr.cancelConnect(ch, object : WifiP2pManager.ActionListener {
                             override fun onSuccess() {
                                 mainHandler.postDelayed({
-                                    connectToPeerInternal(mgr, ch, device, seq, attemptIndex + 1)
+                                    connectToPeerInternal(mgr, ch, latestDevice, seq, attemptIndex + 1)
                                 }, 450L * (attemptIndex + 1))
                             }
 
                             override fun onFailure(r: Int) {
                                 mainHandler.postDelayed({
-                                    connectToPeerInternal(mgr, ch, device, seq, attemptIndex + 1)
+                                    connectToPeerInternal(mgr, ch, latestDevice, seq, attemptIndex + 1)
                                 }, 450L * (attemptIndex + 1))
                             }
                         })
@@ -757,7 +919,8 @@ class WifiDirectManager(private val context: Context) {
             if (seq != connectOperationSeq) return@Runnable
             val current = _state.value
             if (!current.isConnected && current.connectingPeerAddress != null) {
-                val timeoutMsg = "پاسخی از $label دریافت نشد؛ پنجره تایید روی گوشی میزبان را بررسی کنید یا دوباره بزنید"
+                val timeoutMsg = "پاسخی از $label نرسید؛ روی هر دو گوشی «پویش هوایی» بزنید و تایید سیستم را بپذیرید"
+                appendDiag("Watchdog 25s: اتصالی برقرار نشد ($label)")
                 _state.update {
                     it.copy(
                         connectingPeerAddress = null,
@@ -782,6 +945,7 @@ class WifiDirectManager(private val context: Context) {
         connectOperationSeq++
         cancelConnectWatchdog()
         onDiscoveryActivityChanged?.invoke(false)
+        appendDiag("cancelConnect() توسط کاربر")
         val mgr = manager ?: return
         val ch = channel ?: return
         mgr.cancelConnect(ch, object : WifiP2pManager.ActionListener {
@@ -831,7 +995,7 @@ class WifiDirectManager(private val context: Context) {
             return
         }
         stopDiscoveryThen(mgr, ch) {
-            createGroupInternal(mgr, ch, preferExplicit24Ghz = true, allowRetryOnBusy = true)
+            createGroupInternal(mgr, ch, allowRetryOnBusy = true)
         }
     }
 
@@ -839,14 +1003,15 @@ class WifiDirectManager(private val context: Context) {
     private fun createGroupInternal(
         mgr: WifiP2pManager,
         ch: WifiP2pManager.Channel,
-        preferExplicit24Ghz: Boolean,
         allowRetryOnBusy: Boolean
     ) {
-        _state.update { it.copy(statusMessage = "در حال راه‌اندازی گروه میزبان (باند ۲.۴ گیگاهرتز)...") }
+        _state.update { it.copy(statusMessage = "در حال راه‌اندازی گروه میزبان...") }
+        appendDiag("createGroup() استاندارد شروع شد (retry=$allowRetryOnBusy)")
 
         val listener = object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
                 onDiscoveryActivityChanged?.invoke(false)
+                appendDiag("createGroup() -> onSuccess")
                 _state.update {
                     it.copy(
                         isDiscovering = false,
@@ -858,17 +1023,13 @@ class WifiDirectManager(private val context: Context) {
             }
 
             override fun onFailure(reason: Int) {
-                if (preferExplicit24Ghz && reason != WifiP2pManager.BUSY && reason != WifiP2pManager.P2P_UNSUPPORTED) {
-                    // Fallback if a particular OEM HAL rejects custom WifiP2pConfig in createGroup()
-                    createGroupInternal(mgr, ch, preferExplicit24Ghz = false, allowRetryOnBusy = allowRetryOnBusy)
-                    return
-                }
+                appendDiag("createGroup() -> onFailure(reason=$reason)")
                 if (reason == WifiP2pManager.BUSY && allowRetryOnBusy) {
                     stopDiscoveryThen(mgr, ch) {
                         mgr.removeGroup(ch, object : WifiP2pManager.ActionListener {
                             override fun onSuccess() {
                                 mainHandler.postDelayed({
-                                    createGroupInternal(mgr, ch, preferExplicit24Ghz, allowRetryOnBusy = false)
+                                    createGroupInternal(mgr, ch, allowRetryOnBusy = false)
                                 }, 350L)
                             }
 
@@ -876,13 +1037,13 @@ class WifiDirectManager(private val context: Context) {
                                 mgr.cancelConnect(ch, object : WifiP2pManager.ActionListener {
                                     override fun onSuccess() {
                                         mainHandler.postDelayed({
-                                            createGroupInternal(mgr, ch, preferExplicit24Ghz, allowRetryOnBusy = false)
+                                            createGroupInternal(mgr, ch, allowRetryOnBusy = false)
                                         }, 350L)
                                     }
 
                                     override fun onFailure(r2: Int) {
                                         mainHandler.postDelayed({
-                                            createGroupInternal(mgr, ch, preferExplicit24Ghz, allowRetryOnBusy = false)
+                                            createGroupInternal(mgr, ch, allowRetryOnBusy = false)
                                         }, 350L)
                                     }
                                 })
@@ -895,7 +1056,7 @@ class WifiDirectManager(private val context: Context) {
                     if (info.groupFormed) {
                         connectionInfoListener.onConnectionInfoAvailable(info)
                     } else {
-                        val msg = "امکان ساخت گروه میزبان نیست (کد $reason)"
+                        val msg = "امکان ساخت گروه میزبان نیست (کد $reason) — هر دو گوشی از «پویش هوایی» استفاده کنند"
                         _state.update { it.copy(statusMessage = msg) }
                         onOperationFeedback?.invoke(msg)
                     }
@@ -903,25 +1064,7 @@ class WifiDirectManager(private val context: Context) {
             }
         }
 
-        if (preferExplicit24Ghz && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val hostSpec = WifiDirectCompatibility.buildHostGroupSpec(_state.value.localDeviceName)
-            val builtConfig = runCatching {
-                WifiP2pConfig.Builder()
-                    .setNetworkName(hostSpec.networkName)
-                    .setPassphrase(hostSpec.passphrase)
-                    .setGroupOperatingBand(hostSpec.band)
-                    .enablePersistentMode(hostSpec.persistent)
-                    .build()
-            }.getOrNull()
-            if (builtConfig != null) {
-                runCatching {
-                    mgr.createGroup(ch, builtConfig, listener)
-                }.onFailure {
-                    mgr.createGroup(ch, listener)
-                }
-                return
-            }
-        }
+        // Standard OS-managed P2P group creation preserves WPS-PBC compatibility across Samsung, ASUS, Xiaomi & Pixel.
         mgr.createGroup(ch, listener)
     }
 
@@ -936,6 +1079,7 @@ class WifiDirectManager(private val context: Context) {
                 val freq = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) group.frequency else 0
                 val netName = group.networkName ?: ""
                 val bandLabel = WifiDirectCompatibility.describeFrequencyBand(freq)
+                appendDiag("Host GroupInfo: ssid=$netName freq=${freq}MHz clients=${group.clientList.size}")
                 _state.update { current ->
                     val suffix = if (bandLabel.isNotEmpty()) " • $bandLabel" else ""
                     current.copy(
@@ -951,42 +1095,17 @@ class WifiDirectManager(private val context: Context) {
             }
         }
 
-        if (!localServiceRegistered) {
-            val svcInfo = WifiP2pDnsSdServiceInfo.newInstance(
-                "peyk_host",
-                "_peyk._tcp",
-                mapOf("app" to "peyk", "port" to P2pTransportEngine.PORT_CONTROL.toString())
-            )
-            runCatching {
-                mgr.clearLocalServices(ch, object : WifiP2pManager.ActionListener {
-                    override fun onSuccess() {
-                        runCatching {
-                            mgr.addLocalService(ch, svcInfo, object : WifiP2pManager.ActionListener {
-                                override fun onSuccess() {
-                                    localServiceRegistered = true
-                                }
-                                override fun onFailure(reason: Int) = Unit
-                            })
-                        }
-                    }
-
-                    override fun onFailure(reason: Int) {
-                        runCatching {
-                            mgr.addLocalService(ch, svcInfo, null)
-                            localServiceRegistered = true
-                        }
-                    }
-                })
-            }
-        }
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !p2pListeningActive) {
             runCatching {
                 mgr.startListening(ch, object : WifiP2pManager.ActionListener {
                     override fun onSuccess() {
                         p2pListeningActive = true
+                        appendDiag("startListening() موفق (قابل کشف در کانال‌های ۲.۴)")
                     }
-                    override fun onFailure(reason: Int) = Unit
+
+                    override fun onFailure(reason: Int) {
+                        appendDiag("startListening() در حالت میزبان پشتیبانی نشد (کد $reason)")
+                    }
                 })
             }
         }
@@ -1049,6 +1168,7 @@ class WifiDirectManager(private val context: Context) {
         connectOperationSeq++
         cancelConnectWatchdog()
         onDiscoveryActivityChanged?.invoke(false)
+        appendDiag("disconnect() توسط کاربر")
         val mgr = manager
         val ch = channel
         if (mgr == null || ch == null) {
