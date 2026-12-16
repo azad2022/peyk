@@ -3,10 +3,14 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,8 +21,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,7 +37,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,24 +46,35 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.repository.ChatRepository
+import androidx.compose.ui.unit.sp
 import com.example.media.InstalledAppItem
+import com.example.media.InstalledAppsHelper
 import com.example.ui.theme.LocalChatPalette
+import java.util.Locale
 
 private val AndroidBrandGreen = Color(0xFF3DDC84)
+private val AndroidBrandDarkGreen = Color(0xFF0E8F4E)
+private val AppCardShape = RoundedCornerShape(16.dp)
+private val BadgePillShape = RoundedCornerShape(8.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,17 +88,26 @@ fun ApkPickerBottomSheet(
 ) {
     val palette = LocalChatPalette.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val listState = rememberLazyListState()
     var searchQuery by remember { mutableStateOf("") }
     var showSystemApps by remember { mutableStateOf(false) }
 
     val filteredApps = remember(apps, searchQuery, showSystemApps) {
-        val q = searchQuery.trim()
-        apps.filter { item ->
-            val matchesSystem = showSystemApps || !item.isSystemApp
-            val matchesQuery = q.isEmpty() ||
-                item.appName.contains(q, ignoreCase = true) ||
-                item.packageName.contains(q, ignoreCase = true)
-            matchesSystem && matchesQuery
+        val q = searchQuery.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty() && showSystemApps) {
+            apps
+        } else {
+            apps.filter { item ->
+                val matchesSystem = showSystemApps || !item.isSystemApp
+                val matchesQuery = q.isEmpty() || item.searchKey.contains(q)
+                matchesSystem && matchesQuery
+            }
+        }
+    }
+
+    LaunchedEffect(searchQuery, showSystemApps) {
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+            listState.scrollToItem(0)
         }
     }
 
@@ -98,7 +123,7 @@ fun ApkPickerBottomSheet(
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 18.dp)
+                .padding(bottom = 16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -106,31 +131,32 @@ fun ApkPickerBottomSheet(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(AndroidBrandGreen.copy(alpha = 0.16f)),
+                        .size(42.dp)
+                        .background(AndroidBrandGreen.copy(alpha = 0.16f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Android,
                         contentDescription = null,
-                        tint = AndroidBrandGreen,
+                        tint = if (palette.isDark) AndroidBrandGreen else AndroidBrandDarkGreen,
                         modifier = Modifier.size(22.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "ارسال برنامه اندروید (APK)",
+                        text = "ارسال برنامه اندروید",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "ارسال مستقیم از برنامه‌های نصب‌شده یا حافظه گوشی",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "انتخاب مستقیم از برنامه‌ها یا فایل APK",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        lineHeight = 17.sp
                     )
                 }
                 IconButton(
@@ -158,55 +184,54 @@ fun ApkPickerBottomSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = AndroidBrandGreen.copy(alpha = if (palette.isDark) 0.14f else 0.10f),
-                border = BorderStroke(1.dp, AndroidBrandGreen.copy(alpha = 0.40f)),
+            val storageBorderColor = AndroidBrandGreen.copy(alpha = if (palette.isDark) 0.42f else 0.50f)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 58.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable {
+                    .background(
+                        AndroidBrandGreen.copy(alpha = if (palette.isDark) 0.13f else 0.10f),
+                        RoundedCornerShape(14.dp)
+                    )
+                    .border(1.dp, storageBorderColor, RoundedCornerShape(14.dp))
+                    .clickable(role = Role.Button) {
                         onDismiss()
                         onPickApkFromStorage()
                     }
-                    .testTag("pick_apk_from_storage_button")
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("pick_apk_from_storage_button"),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .size(38.dp)
+                        .background(AndroidBrandGreen, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(AndroidBrandGreen),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.FolderOpen,
-                            contentDescription = null,
-                            tint = Color(0xFF062814),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "انتخاب فایل .apk از حافظه گوشی",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "مرور پوشه دانلودها و فایل‌های APK ذخیره‌شده",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.FolderOpen,
+                        contentDescription = null,
+                        tint = Color(0xFF062814),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "انتخاب فایل APK از حافظه گوشی",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "مرور پوشه دانلودها و فایل‌های ذخیره‌شده",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        lineHeight = 16.sp
+                    )
                 }
             }
 
@@ -215,7 +240,13 @@ fun ApkPickerBottomSheet(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("جستجو در برنامه‌های نصب‌شده...") },
+                placeholder = {
+                    Text(
+                        text = "جستجو در نام یا بسته برنامه...",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = {
                     Icon(Icons.Filled.Search, contentDescription = null)
                 },
@@ -244,12 +275,22 @@ fun ApkPickerBottomSheet(
                     text = "برنامه‌های نصب‌شده (${filteredApps.size})",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 FilterChip(
                     selected = showSystemApps,
                     onClick = { showSystemApps = !showSystemApps },
-                    label = { Text("برنامه‌های سیستمی") },
+                    label = {
+                        Text(
+                            text = "برنامه‌های سیستمی",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     modifier = Modifier.testTag("toggle_system_apps_chip")
                 )
             }
@@ -305,24 +346,37 @@ fun ApkPickerBottomSheet(
                 }
 
                 else -> {
+                    val cardBg = MaterialTheme.colorScheme.surfaceContainerLow
+                    val cardBorder = MaterialTheme.colorScheme.outlineVariant.copy(
+                        alpha = if (palette.isDark) 0.35f else 0.55f
+                    )
+                    val metaBg = MaterialTheme.colorScheme.surfaceContainerHighest.copy(
+                        alpha = if (palette.isDark) 0.72f else 0.85f
+                    )
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 180.dp, max = 380.dp)
-                            .testTag("installed_apps_list")
+                            .heightIn(min = 200.dp, max = 410.dp)
+                            .testTag("installed_apps_list"),
+                        contentPadding = PaddingValues(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(filteredApps, key = { it.packageName }) { app ->
-                            InstalledAppRow(
+                        items(
+                            items = filteredApps,
+                            key = { it.packageName },
+                            contentType = { "installed_app_card" }
+                        ) { app ->
+                            InstalledAppCard(
                                 app = app,
                                 accentColor = palette.accent,
-                                onClick = {
+                                cardBg = cardBg,
+                                cardBorder = cardBorder,
+                                metaBg = metaBg,
+                                onSelect = {
                                     onDismiss()
                                     onSelectInstalledApp(app)
                                 }
-                            )
-                            HorizontalDivider(
-                                thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                             )
                         }
                     }
@@ -332,44 +386,59 @@ fun ApkPickerBottomSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InstalledAppRow(
+private fun InstalledAppCard(
     app: InstalledAppItem,
     accentColor: Color,
-    onClick: () -> Unit
+    cardBg: Color,
+    cardBorder: Color,
+    metaBg: Color,
+    onSelect: () -> Unit
 ) {
+    val context = LocalContext.current
+    val resolvedIcon by produceState<ImageBitmap?>(
+        initialValue = app.iconBitmap ?: InstalledAppsHelper.getCachedIcon(app.packageName),
+        key1 = app.packageName,
+        key2 = app.iconBitmap
+    ) {
+        if (value == null) {
+            value = InstalledAppsHelper.loadAppIcon(context, app.packageName)
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp)
+            .heightIn(min = 68.dp)
+            .clip(AppCardShape)
+            .background(cardBg, AppCardShape)
+            .border(0.75.dp, cardBorder, AppCardShape)
+            .clickable(role = Role.Button, onClick = onSelect)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("installed_app_item_${app.packageName}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (app.iconBitmap != null) {
+        val iconBmp = resolvedIcon
+        if (iconBmp != null) {
             Image(
-                bitmap = app.iconBitmap,
+                bitmap = iconBmp,
                 contentDescription = app.appName,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                modifier = Modifier.size(44.dp)
             )
         } else {
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(AndroidBrandGreen.copy(alpha = 0.16f)),
+                    .background(AndroidBrandGreen.copy(alpha = 0.16f), RoundedCornerShape(11.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.Android,
                     contentDescription = app.appName,
                     tint = AndroidBrandGreen,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }
@@ -377,63 +446,94 @@ private fun InstalledAppRow(
         Spacer(modifier = Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Text(
+                text = app.appName,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                lineHeight = 19.sp,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(5.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = app.appName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
+                Box(
+                    modifier = Modifier
+                        .background(metaBg, BadgePillShape)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = app.formattedSize,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 148.dp)
+                        .background(metaBg, BadgePillShape)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "نسخه ${app.versionName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 if (app.isSplitApk) {
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = BadgePillShape,
                         color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
                             text = "Split APK",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "نسخه ${app.versionName} • ${ChatRepository.formatFileSize(app.sizeBytes)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
             Text(
                 text = app.packageName,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    textDirection = TextDirection.Ltr
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(10.dp))
 
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(accentColor.copy(alpha = 0.14f)),
+                .size(38.dp)
+                .background(accentColor.copy(alpha = 0.14f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.Send,
                 contentDescription = "ارسال ${app.appName}",
                 tint = accentColor,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(17.dp)
             )
         }
     }

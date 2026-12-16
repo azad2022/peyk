@@ -321,8 +321,6 @@ fun rememberCreateRoomSpotlightSteps(): List<SpotlightStep> {
 
 @Composable
 fun rememberGamesHubSpotlightSteps(): List<SpotlightStep> {
-    val backgammonTitle = stringResource(R.string.spotlight_games_backgammon_title)
-    val backgammonDesc = stringResource(R.string.spotlight_games_backgammon_desc)
     val chessTitle = stringResource(R.string.spotlight_games_chess_title)
     val chessDesc = stringResource(R.string.spotlight_games_chess_desc)
     val tttTitle = stringResource(R.string.spotlight_games_ttt_title)
@@ -336,14 +334,6 @@ fun rememberGamesHubSpotlightSteps(): List<SpotlightStep> {
 
     return remember {
         listOf(
-            SpotlightStep(
-                id = "games_backgammon",
-                targetId = "builtin_backgammon_card",
-                title = backgammonTitle,
-                description = backgammonDesc,
-                cutoutPadding = 6.dp,
-                cutoutCornerRadius = 24.dp
-            ),
             SpotlightStep(
                 id = "games_chess",
                 targetId = "builtin_chess_card",

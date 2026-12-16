@@ -755,6 +755,52 @@ class PeykUiRobolectricTest {
     }
 
     @Test
+    fun `NearbyPeersRadarSection empty airspace method cards render with identical height and trigger actions`() {
+        var dualClicked = false
+        var hostClicked = false
+
+        composeRule.setContent {
+            PeykTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    NearbyPeersRadarSection(
+                        uiState = HomeUiState(
+                            wifiState = WifiDirectState(
+                                isWifiP2pEnabled = true,
+                                localDeviceName = "Galaxy A12",
+                                peers = emptyList()
+                            )
+                        ),
+                        hasPermissions = true,
+                        onRequestPermissions = {},
+                        onDiscoverPeers = { dualClicked = true },
+                        onConnectPeer = {},
+                        onCreateHostGroup = { hostClicked = true },
+                        onDisconnect = {},
+                        onOpenActiveChat = {}
+                    )
+                }
+            }
+        }
+
+        val nearbyList = composeRule.onNodeWithTag("nearby_peers_list")
+        nearbyList.performScrollToNode(hasTestTag("nearby_connection_methods_row"))
+        composeRule.waitForIdle()
+
+        val dualNode = composeRule.onNodeWithTag("nearby_dual_scan_card").assertIsDisplayed()
+        val hostNode = composeRule.onNodeWithTag("nearby_host_tower_card").assertIsDisplayed()
+
+        val dualHeight = dualNode.fetchSemanticsNode().boundsInRoot.height
+        val hostHeight = hostNode.fetchSemanticsNode().boundsInRoot.height
+        assertTrue("Expected equal height cards, got dual=$dualHeight, host=$hostHeight", dualHeight > 0f && kotlin.math.abs(dualHeight - hostHeight) < 1f)
+
+        dualNode.performClick()
+        hostNode.performClick()
+        composeRule.waitForIdle()
+        assertTrue(dualClicked)
+        assertTrue(hostClicked)
+    }
+
+    @Test
     fun `WifiDirectManager disconnect always invokes onConnectionLost and clears local state`() {
         val manager = WifiDirectManager(ApplicationProvider.getApplicationContext())
         var connectionLostCalled = false

@@ -73,7 +73,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -126,8 +125,8 @@ fun GamesHubScreen(
     onUninstallGame: (String) -> Unit,
     onOpenGuide: () -> Unit,
     onClearFeedback: () -> Unit,
-    onLaunchBackgammon: (GameLaunchMode) -> Unit = {},
     onLaunchChess: (GameLaunchMode) -> Unit = {},
+    onLaunchChuzan: (GameLaunchMode) -> Unit = {},
     completedSpotlightSections: Set<String> = emptySet(),
     isPreferencesHydrated: Boolean = false,
     onCompleteSpotlightSection: (String) -> Unit = {}
@@ -280,12 +279,11 @@ fun GamesHubScreen(
                 }
             }
 
-            // 0. Flagship 3D Backgammon Card (Khatam, Walnut & Ebony Boards, 2 Players)
+            // 0. Traditional Kurdish Chuzan Card (24-point 3-square board, Red vs Blue, Wi-Fi Direct / AI / Local)
             item {
-                FeaturedBackgammonCard(
+                FeaturedChuzanCard(
                     accent = palette.accent,
-                    onLaunchBackgammon = onLaunchBackgammon,
-                    spotlightState = spotlightState
+                    onLaunchChuzan = onLaunchChuzan
                 )
             }
 
@@ -499,99 +497,28 @@ fun GamesHubScreen(
 }
 
 @Composable
-private fun MiniBackgammonBoardEmblem() {
-    Box(
-        modifier = Modifier
-            .size(56.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF4A2815), Color(0xFF281409))
-                )
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-            val w = size.width
-            val h = size.height
-            // Wood playing bed
-            drawRoundRect(
-                color = Color(0xFFD5B079),
-                topLeft = Offset.Zero,
-                size = Size(w, h),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f)
-            )
-            // Center bar spine
-            drawRect(
-                color = Color(0xFF3E2213),
-                topLeft = Offset(w * 0.45f, 0f),
-                size = Size(w * 0.10f, h)
-            )
-            // Top & bottom triangles
-            val pts = listOf(0.12f, 0.28f, 0.68f, 0.84f)
-            pts.forEachIndexed { idx, cx ->
-                val fill = if (idx % 2 == 0) Color(0xFF1A3A5C) else Color(0xFF8A272D)
-                val topTri = Path().apply {
-                    moveTo(w * (cx - 0.07f), 0f)
-                    lineTo(w * (cx + 0.07f), 0f)
-                    lineTo(w * cx, h * 0.42f)
-                    close()
-                }
-                drawPath(topTri, fill)
-                val botTri = Path().apply {
-                    moveTo(w * (cx - 0.07f), h)
-                    lineTo(w * (cx + 0.07f), h)
-                    lineTo(w * cx, h * 0.58f)
-                    close()
-                }
-                drawPath(botTri, fill)
-            }
-            // Ivory & Ebony 3D checkers
-            drawCircle(Color(0xFFFBF3E2), radius = w * 0.095f, center = Offset(w * 0.22f, h * 0.72f))
-            drawCircle(Color(0xFF1E1B1E), radius = w * 0.095f, center = Offset(w * 0.78f, h * 0.28f))
-            // Mini die in center
-            drawRoundRect(
-                color = Color(0xFFFFF8EC),
-                topLeft = Offset(w * 0.62f, h * 0.56f),
-                size = Size(w * 0.20f, w * 0.20f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f)
-            )
-            drawCircle(Color(0xFFB91C1C), radius = w * 0.025f, center = Offset(w * 0.72f, h * 0.66f))
-        }
-    }
-}
-
-@Composable
-private fun FeaturedBackgammonCard(
+private fun FeaturedChuzanCard(
     accent: Color,
-    onLaunchBackgammon: (GameLaunchMode) -> Unit,
-    spotlightState: SpotlightTourState? = null
+    onLaunchChuzan: (GameLaunchMode) -> Unit
 ) {
-    val khatamGold = Color(0xFFE0B85A)
+    val chuzAmber = Color(0xFFF59E0B)
     val onAccent = LocalChatPalette.current.onAccent
 
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.2.dp, khatamGold.copy(alpha = 0.50f)),
+        border = BorderStroke(1.2.dp, chuzAmber.copy(alpha = 0.50f)),
         shadowElevation = 10.dp,
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 600.dp)
-            .then(
-                if (spotlightState != null) {
-                    Modifier.spotlightTarget(spotlightState, "builtin_backgammon_card")
-                } else {
-                    Modifier
-                }
-            )
-            .testTag("builtin_backgammon_card")
+            .testTag("builtin_chuzan_card")
     ) {
         Box(
             modifier = Modifier
                 .background(
                     Brush.linearGradient(
-                        colors = listOf(Color(0xFF28160C), Color(0xFF3E2212), Color(0xFF1C2738))
+                        colors = listOf(Color(0xFF2D190E), Color(0xFF472816), Color(0xFF1D2434))
                     )
                 )
                 .padding(18.dp)
@@ -601,7 +528,12 @@ private fun FeaturedBackgammonCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    MiniBackgammonBoardEmblem()
+                    ChuzanBoardEmblem(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(14.dp)),
+                        showSamplePieces = true
+                    )
 
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
@@ -609,7 +541,7 @@ private fun FeaturedBackgammonCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "تخته نرد سه‌بعدی",
+                                text = "چوزان",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
@@ -619,13 +551,13 @@ private fun FeaturedBackgammonCard(
                             )
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = khatamGold.copy(alpha = 0.20f),
-                                border = BorderStroke(1.dp, khatamGold.copy(alpha = 0.55f))
+                                color = chuzAmber.copy(alpha = 0.20f),
+                                border = BorderStroke(1.dp, chuzAmber.copy(alpha = 0.55f))
                             ) {
                                 Text(
-                                    text = "خاتم • ۳D",
+                                    text = "محلی کردی • ۲۴ خانه",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = khatamGold,
+                                    color = chuzAmber,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -634,9 +566,9 @@ private fun FeaturedBackgammonCard(
                         }
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = "تخته چوبی و خاتم سه‌بعدی، تاس و مهره واقعی با تمام قوانین استاندارد تخته نرد",
+                            text = "بازی سنتی کردی با ۱۲ مهره قرمز و آبی؛ ساخت چوز و دوبرچوزان با دوستان در Wi-Fi Direct، ربات یا روی یک گوشی",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.80f),
+                            color = Color.White.copy(alpha = 0.82f),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -644,7 +576,7 @@ private fun FeaturedBackgammonCard(
                 }
 
                 Button(
-                    onClick = { onLaunchBackgammon(GameLaunchMode.MULTIPLAYER_P2P) },
+                    onClick = { onLaunchChuzan(GameLaunchMode.MULTIPLAYER_P2P) },
                     shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -654,7 +586,7 @@ private fun FeaturedBackgammonCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 50.dp)
-                        .testTag("play_backgammon_multiplayer_button")
+                        .testTag("play_chuzan_multiplayer_button")
                 ) {
                     Icon(Icons.Filled.WifiTethering, contentDescription = null, modifier = Modifier.size(19.dp))
                     Spacer(modifier = Modifier.width(8.dp))
@@ -674,20 +606,20 @@ private fun FeaturedBackgammonCard(
                     ArcadeSecondaryModeButton(
                         icon = Icons.Filled.SmartToy,
                         label = "با ربات هوشمند",
-                        iconTint = khatamGold,
-                        onClick = { onLaunchBackgammon(GameLaunchMode.VS_BOT) },
+                        iconTint = chuzAmber,
+                        onClick = { onLaunchChuzan(GameLaunchMode.VS_BOT) },
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("play_backgammon_bot_button")
+                            .testTag("play_chuzan_bot_button")
                     )
                     ArcadeSecondaryModeButton(
                         icon = Icons.Filled.Group,
                         label = "دونفره روی گوشی",
                         iconTint = OnlineGreen,
-                        onClick = { onLaunchBackgammon(GameLaunchMode.LOCAL_TWO_PLAYER) },
+                        onClick = { onLaunchChuzan(GameLaunchMode.LOCAL_TWO_PLAYER) },
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("play_backgammon_local_button")
+                            .testTag("play_chuzan_local_button")
                     )
                 }
             }

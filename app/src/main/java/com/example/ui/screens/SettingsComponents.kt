@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,9 +20,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -27,205 +35,112 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.prefs.VideoCallQuality
 import com.example.data.repository.ChatRepository
 import com.example.data.repository.PeykStorageStats
 import com.example.ui.theme.LocalChatPalette
 import com.example.ui.theme.OnlineGreen
 
-internal enum class SlicePosition {
-    SINGLE,
-    TOP,
-    MIDDLE,
-    BOTTOM
+@Composable
+internal fun SettingsGroupTitle(
+    title: String,
+    icon: ImageVector,
+    accentColor: Color,
+    trailingSummary: String? = null,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(17.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (!trailingSummary.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = trailingSummary,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }
 
 @Composable
-internal fun SettingsSliceBox(
-    position: SlicePosition,
-    showBottomDivider: Boolean = false,
+internal fun SettingsGroupCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.58f)
-    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            content = content
+        )
+    }
+}
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .drawWithCache {
-                val radiusPx = 22.dp.toPx()
-                val strokePx = 1.dp.toPx()
-                val halfStroke = strokePx / 2f
-                val dividerPx = 0.8.dp.toPx()
-                val dividerInsetPx = 16.dp.toPx()
-                val w = size.width
-                val h = size.height
-                val r = radiusPx.coerceAtMost(minOf(w, h) / 2f)
-
-                val fillPath = when (position) {
-                    SlicePosition.SINGLE -> Path().apply {
-                        addRoundRect(
-                            androidx.compose.ui.geometry.RoundRect(
-                                left = 0f,
-                                top = 0f,
-                                right = w,
-                                bottom = h,
-                                radiusX = r,
-                                radiusY = r
-                            )
-                        )
-                    }
-                    SlicePosition.TOP -> Path().apply {
-                        moveTo(0f, r)
-                        arcTo(Rect(0f, 0f, 2f * r, 2f * r), 180f, 90f, false)
-                        lineTo(w - r, 0f)
-                        arcTo(Rect(w - 2f * r, 0f, w, 2f * r), 270f, 90f, false)
-                        lineTo(w, h)
-                        lineTo(0f, h)
-                        close()
-                    }
-                    SlicePosition.MIDDLE -> null
-                    SlicePosition.BOTTOM -> Path().apply {
-                        moveTo(0f, 0f)
-                        lineTo(w, 0f)
-                        lineTo(w, h - r)
-                        arcTo(Rect(w - 2f * r, h - 2f * r, w, h), 0f, 90f, false)
-                        lineTo(r, h)
-                        arcTo(Rect(0f, h - 2f * r, 2f * r, h), 90f, 90f, false)
-                        close()
-                    }
-                }
-
-                val strokePath = when (position) {
-                    SlicePosition.SINGLE -> Path().apply {
-                        addRoundRect(
-                            androidx.compose.ui.geometry.RoundRect(
-                                left = halfStroke,
-                                top = halfStroke,
-                                right = w - halfStroke,
-                                bottom = h - halfStroke,
-                                radiusX = (r - halfStroke).coerceAtLeast(0f),
-                                radiusY = (r - halfStroke).coerceAtLeast(0f)
-                            )
-                        )
-                    }
-                    SlicePosition.TOP -> Path().apply {
-                        val sr = (r - halfStroke).coerceAtLeast(0f)
-                        moveTo(halfStroke, h)
-                        lineTo(halfStroke, r)
-                        arcTo(Rect(halfStroke, halfStroke, halfStroke + 2f * sr, halfStroke + 2f * sr), 180f, 90f, false)
-                        lineTo(w - r, halfStroke)
-                        arcTo(Rect(w - halfStroke - 2f * sr, halfStroke, w - halfStroke, halfStroke + 2f * sr), 270f, 90f, false)
-                        lineTo(w - halfStroke, h)
-                    }
-                    SlicePosition.MIDDLE -> null
-                    SlicePosition.BOTTOM -> Path().apply {
-                        val sr = (r - halfStroke).coerceAtLeast(0f)
-                        moveTo(w - halfStroke, 0f)
-                        lineTo(w - halfStroke, h - r)
-                        arcTo(Rect(w - halfStroke - 2f * sr, h - halfStroke - 2f * sr, w - halfStroke, h - halfStroke), 0f, 90f, false)
-                        lineTo(r, h - halfStroke)
-                        arcTo(Rect(halfStroke, h - halfStroke - 2f * sr, halfStroke + 2f * sr, h - halfStroke), 90f, 90f, false)
-                        lineTo(halfStroke, 0f)
-                    }
-                }
-
-                val borderStroke = Stroke(width = strokePx)
-                onDrawBehind {
-                    if (fillPath != null) {
-                        drawPath(fillPath, color = containerColor)
-                    } else {
-                        drawRect(color = containerColor)
-                    }
-
-                    if (strokePath != null) {
-                        drawPath(strokePath, color = borderColor, style = borderStroke)
-                    } else {
-                        drawLine(
-                            color = borderColor,
-                            start = Offset(halfStroke, 0f),
-                            end = Offset(halfStroke, h),
-                            strokeWidth = strokePx
-                        )
-                        drawLine(
-                            color = borderColor,
-                            start = Offset(w - halfStroke, 0f),
-                            end = Offset(w - halfStroke, h),
-                            strokeWidth = strokePx
-                        )
-                    }
-
-                    if (showBottomDivider) {
-                        val y = h - dividerPx / 2f
-                        drawLine(
-                            color = dividerColor,
-                            start = Offset(dividerInsetPx, y),
-                            end = Offset(w - dividerInsetPx, y),
-                            strokeWidth = dividerPx
-                        )
-                    }
-                }
-            }
-            .padding(horizontal = 16.dp),
-        content = content
+@Composable
+internal fun SettingsRowDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        thickness = 0.7.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
     )
 }
 
 @Composable
-internal fun SettingsSectionHeaderSlice(
-    title: String,
-    subtitle: String,
+private fun SettingsIconBadge(
     icon: ImageVector,
-    accentColor: Color
+    tint: Color
 ) {
-    SettingsSliceBox(position = SlicePosition.TOP) {
-        Spacer(modifier = Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accentColor.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(12.dp))
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(tint.copy(alpha = 0.13f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(19.dp)
+        )
     }
 }
 
@@ -240,37 +155,52 @@ internal fun VisualSkinChoiceCard(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalChatPalette.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(14.dp)
     val bgColor = if (selected) {
         palette.accent.copy(alpha = if (palette.isDark) 0.18f else 0.10f)
     } else {
         MaterialTheme.colorScheme.surfaceContainer
     }
-    val borderWidth = if (selected) 1.6.dp else 0.8.dp
-    val borderColor = if (selected) palette.accent else MaterialTheme.colorScheme.outlineVariant
+    val borderWidth = if (selected) 1.5.dp else 0.8.dp
+    val borderColor = if (selected) palette.accent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
 
     Column(
         modifier = modifier
+            .heightIn(min = 74.dp)
             .clip(shape)
             .background(bgColor, shape)
             .border(borderWidth, borderColor, shape)
             .clickable(onClick = onClick)
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(primarySwatch)
-            )
-            Box(
-                modifier = Modifier
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(accentSwatch)
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(primarySwatch)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(accentSwatch)
+                )
+            }
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
         Text(
             text = title,
@@ -299,7 +229,7 @@ internal fun DarkModeChip(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalChatPalette.current
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(12.dp)
     val bgColor = if (selected) palette.accent else MaterialTheme.colorScheme.surfaceContainer
     val fgColor = if (selected) palette.onAccent else MaterialTheme.colorScheme.onSurface
 
@@ -310,7 +240,7 @@ internal fun DarkModeChip(
             .background(bgColor, shape)
             .then(
                 if (selected) Modifier
-                else Modifier.border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                else Modifier.border(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), shape)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 10.dp),
@@ -331,64 +261,82 @@ internal fun DarkModeChip(
 }
 
 @Composable
-internal fun VideoQualityOptionRow(
-    quality: VideoCallQuality,
-    selected: Boolean,
-    onClick: () -> Unit,
+internal fun VideoQualitySegmentedSelector(
+    selectedQuality: VideoCallQuality,
+    onSelect: (VideoCallQuality) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalChatPalette.current
-    val shape = RoundedCornerShape(14.dp)
-    val bgColor = if (selected) {
-        palette.accent.copy(alpha = if (palette.isDark) 0.20f else 0.12f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
-    }
-    val borderColor = if (selected) palette.accent else MaterialTheme.colorScheme.outlineVariant
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(shape)
-            .background(bgColor, shape)
-            .border(if (selected) 1.5.dp else 0.8.dp, borderColor, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(18.dp)
-                .border(
-                    width = 2.dp,
-                    color = if (selected) palette.accent else MaterialTheme.colorScheme.outline,
-                    shape = CircleShape
-                ),
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (selected) {
-                Box(
+            VideoCallQuality.entries.forEach { quality ->
+                val selected = selectedQuality == quality
+                val shape = RoundedCornerShape(12.dp)
+                val shortTitle = when (quality) {
+                    VideoCallQuality.DATA_SAVER -> "کم‌مصرف"
+                    VideoCallQuality.BALANCED -> "متعادل"
+                    VideoCallQuality.HIGH -> "کیفیت بالا"
+                }
+                val shortRes = when (quality) {
+                    VideoCallQuality.DATA_SAVER -> "۲۴۰p"
+                    VideoCallQuality.BALANCED -> "۳۲۰p"
+                    VideoCallQuality.HIGH -> "۴۸۰p"
+                }
+                val bgColor = if (selected) {
+                    palette.accent.copy(alpha = if (palette.isDark) 0.22f else 0.13f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                }
+                val borderColor = if (selected) {
+                    palette.accent
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                }
+                Column(
                     modifier = Modifier
-                        .size(10.dp)
-                        .background(palette.accent, CircleShape)
-                )
+                        .weight(1f)
+                        .heightIn(min = 56.dp)
+                        .clip(shape)
+                        .background(bgColor, shape)
+                        .border(if (selected) 1.5.dp else 0.8.dp, borderColor, shape)
+                        .clickable { onSelect(quality) }
+                        .padding(horizontal = 6.dp, vertical = 8.dp)
+                        .testTag("settings_video_quality_${quality.name}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = shortTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) palette.accent else MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = shortRes,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
+                    )
+                }
             }
         }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = quality.label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (selected) palette.accent else MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = quality.description,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        Text(
+            text = "${selectedQuality.label} • ${selectedQuality.description}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -405,31 +353,33 @@ internal fun SettingsToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 56.dp)
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = palette.accent,
-            modifier = Modifier.size(21.dp)
-        )
+        SettingsIconBadge(icon = icon, tint = palette.accent)
         Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(10.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -442,6 +392,7 @@ internal fun SettingsToggleRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsSwitchActionRow(
     icon: ImageVector,
@@ -457,38 +408,45 @@ internal fun SettingsSwitchActionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 56.dp)
             .clickable(onClick = onRowClick)
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (checked) OnlineGreen else palette.accent,
-            modifier = Modifier.size(21.dp)
+        SettingsIconBadge(
+            icon = icon,
+            tint = if (checked) OnlineGreen else palette.accent
         )
         Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f, fill = false)
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.CenterVertically)
                 )
                 if (!statusChip.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
+                            .align(Alignment.CenterVertically)
                             .background(OnlineGreen.copy(alpha = 0.16f), RoundedCornerShape(50))
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .padding(horizontal = 8.dp, vertical = 1.dp)
                     ) {
                         Text(
                             text = statusChip,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (palette.isDark) OnlineGreen else Color(0xFF0F8A47),
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                     }
                 }
@@ -496,10 +454,12 @@ internal fun SettingsSwitchActionRow(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(10.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -507,6 +467,83 @@ internal fun SettingsSwitchActionRow(
                 checkedThumbColor = palette.onAccent,
                 checkedTrackColor = palette.accent
             )
+        )
+    }
+}
+
+@Composable
+internal fun SettingsActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    trailingBadge: String? = null,
+    iconTint: Color? = null,
+    titleColor: Color? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalChatPalette.current
+    val resolvedIconTint = iconTint ?: palette.accent
+    val resolvedTitleColor = titleColor ?: MaterialTheme.colorScheme.onSurface
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SettingsIconBadge(
+            icon = icon,
+            tint = if (enabled) resolvedIconTint else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (enabled) resolvedTitleColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (!trailingBadge.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(50))
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = trailingBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(4.dp))
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 0.7f else 0.35f),
+            modifier = Modifier.size(18.dp)
         )
     }
 }
@@ -524,121 +561,110 @@ internal fun StorageBreakdownSummary(
     val cacheColor = Color(0xFFF59E0B)
     val dbColor = Color(0xFF10B981)
 
-    if (isBusy || isRefreshing) {
-        LinearProgressIndicator(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 10.dp)
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp)),
-            color = accentColor
-        )
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "حجم کل استفاده‌شده توسط پیک",
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            text = ChatRepository.formatFileSize(stats.totalBytes),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.ExtraBold,
-            color = accentColor
-        )
-    }
-
-    Spacer(modifier = Modifier.height(10.dp))
-
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(12.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        val mediaFrac = stats.mediaBytes.toFloat() / total.toFloat()
-        val gamesFrac = stats.gamesBytes.toFloat() / total.toFloat()
-        val cacheFrac = stats.cacheBytes.toFloat() / total.toFloat()
-        val dbFrac = stats.databaseBytes.toFloat() / total.toFloat()
-        if (mediaFrac > 0.01f) Box(modifier = Modifier.weight(mediaFrac).height(12.dp).background(mediaColor))
-        if (gamesFrac > 0.01f) Box(modifier = Modifier.weight(gamesFrac).height(12.dp).background(gamesColor))
-        if (cacheFrac > 0.01f) Box(modifier = Modifier.weight(cacheFrac).height(12.dp).background(cacheColor))
-        if (dbFrac > 0.01f) Box(modifier = Modifier.weight(dbFrac).height(12.dp).background(dbColor))
-    }
+        if (isBusy || isRefreshing) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp)),
+                color = accentColor
+            )
+        }
 
-    Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "فضای اشغال‌شده",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = ChatRepository.formatFileSize(stats.totalBytes),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = accentColor,
+                maxLines = 1
+            )
+        }
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        StorageLegendRow("فایل‌ها و رسانه‌های چت", ChatRepository.formatFileSize(stats.mediaBytes), mediaColor)
-        StorageLegendRow("بازی‌های نصب‌شده (.peykgame)", ChatRepository.formatFileSize(stats.gamesBytes), gamesColor)
-        StorageLegendRow("حافظه کش موقت", ChatRepository.formatFileSize(stats.cacheBytes), cacheColor)
-        StorageLegendRow("پایگاه داده پیام‌ها و تماس‌ها", ChatRepository.formatFileSize(stats.databaseBytes), dbColor)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+        ) {
+            val mediaFrac = stats.mediaBytes.toFloat() / total.toFloat()
+            val gamesFrac = stats.gamesBytes.toFloat() / total.toFloat()
+            val cacheFrac = stats.cacheBytes.toFloat() / total.toFloat()
+            val dbFrac = stats.databaseBytes.toFloat() / total.toFloat()
+            if (mediaFrac > 0.01f) Box(modifier = Modifier.weight(mediaFrac).height(10.dp).background(mediaColor))
+            if (gamesFrac > 0.01f) Box(modifier = Modifier.weight(gamesFrac).height(10.dp).background(gamesColor))
+            if (cacheFrac > 0.01f) Box(modifier = Modifier.weight(cacheFrac).height(10.dp).background(cacheColor))
+            if (dbFrac > 0.01f) Box(modifier = Modifier.weight(dbFrac).height(10.dp).background(dbColor))
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                StorageLegendCompactItem("رسانه‌ها", ChatRepository.formatFileSize(stats.mediaBytes), mediaColor)
+                StorageLegendCompactItem("کش موقت", ChatRepository.formatFileSize(stats.cacheBytes), cacheColor)
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                StorageLegendCompactItem("بازی‌ها", ChatRepository.formatFileSize(stats.gamesBytes), gamesColor)
+                StorageLegendCompactItem("پیام‌ها", ChatRepository.formatFileSize(stats.databaseBytes), dbColor)
+            }
+        }
     }
-    Spacer(modifier = Modifier.height(12.dp))
 }
 
 @Composable
-private fun StorageLegendRow(label: String, sizeLabel: String, color: Color) {
+private fun StorageLegendCompactItem(label: String, sizeLabel: String, color: Color) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(10.dp)
+                .size(8.dp)
                 .background(color, CircleShape)
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
+        Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = sizeLabel,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
         )
-    }
-}
-
-@Composable
-internal fun PrivacySummaryBullet(
-    title: String,
-    description: String,
-    accentColor: Color
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top
-    ) {
-        Box(
-            modifier = Modifier
-                .padding(top = 6.dp)
-                .size(6.dp)
-                .background(accentColor, CircleShape)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 18.sp
-            )
-        }
     }
 }

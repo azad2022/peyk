@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +94,8 @@ import com.example.ui.screens.MediaViewerScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.UserGuideScreen
 import com.example.ui.theme.LocalChatPalette
+import com.example.ui.theme.LocalPeykSoundEngine
+import com.example.ui.theme.LocalSoundEffectsEnabled
 import com.example.ui.theme.PeykTheme
 import com.example.ui.viewmodel.CallViewModel
 import com.example.ui.viewmodel.ChatInfoViewModel
@@ -219,6 +222,31 @@ private fun PeykNavApp(
         }
     }
 
+    LaunchedEffect(incomingInvite?.callId, settings.callRingtoneEnabled) {
+        val invite = incomingInvite
+        if (invite != null && settings.callRingtoneEnabled) {
+            container.soundEngine.startIncomingRingtone(invite.isVideo)
+        } else {
+            container.soundEngine.stopCallTone()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            container.soundEngine.stopCallTone()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        var wasConnected = container.transportEngine.connection.value.isSocketConnected
+        container.transportEngine.connection.collect { conn ->
+            if (!wasConnected && conn.isSocketConnected) {
+                container.soundEngine.playPeerConnected()
+            }
+            wasConnected = conn.isSocketConnected
+        }
+    }
+
     LaunchedEffect(Unit) {
         container.transportEngine.authEvents.collect { event ->
             when (event) {
@@ -240,6 +268,10 @@ private fun PeykNavApp(
         }
     }
 
+    CompositionLocalProvider(
+        LocalSoundEffectsEnabled provides settings.soundEffectsEnabled,
+        LocalPeykSoundEngine provides container.soundEngine
+    ) {
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(
             navController = navController,
@@ -482,11 +514,6 @@ private fun PeykNavApp(
                     onImportPackageUri = vm::importPackage,
                     onInstallSampleGame = vm::installSampleGame,
                     onShareSampleTemplate = vm::shareSampleTemplatePackage,
-                    onLaunchBackgammon = { mode ->
-                        vm.launchBuiltInBackgammon(mode, route.chatId) { sessionId ->
-                            navController.navigate(GamePlayRoute(sessionId))
-                        }
-                    },
                     onLaunchChess = { mode ->
                         vm.launchBuiltInChess(mode, route.chatId) { sessionId ->
                             navController.navigate(GamePlayRoute(sessionId))
@@ -494,6 +521,11 @@ private fun PeykNavApp(
                     },
                     onLaunchTicTacToe = { mode ->
                         vm.launchBuiltInTicTacToe(mode, route.chatId) { sessionId ->
+                            navController.navigate(GamePlayRoute(sessionId))
+                        }
+                    },
+                    onLaunchChuzan = { mode ->
+                        vm.launchBuiltInChuzan(mode, route.chatId) { sessionId ->
                             navController.navigate(GamePlayRoute(sessionId))
                         }
                     },
@@ -535,6 +567,7 @@ private fun PeykNavApp(
             event = incomingInvite,
             onAccept = { invite ->
                 incomingInvite = null
+                container.soundEngine.stopCallTone()
                 container.transportEngine.sendPacket(P2pPacket.CallAccept(invite.callId))
                 navController.navigate(
                     CallRoute(
@@ -549,6 +582,8 @@ private fun PeykNavApp(
             },
             onReject = { invite ->
                 incomingInvite = null
+                container.soundEngine.stopCallTone()
+                container.soundEngine.playCallEnded()
                 container.transportEngine.sendPacket(P2pPacket.CallReject(invite.callId))
             },
             modifier = Modifier
@@ -578,6 +613,7 @@ private fun PeykNavApp(
                 onUnlocked = { isAppUnlocked = true }
             )
         }
+    }
     }
 
     activeAuthChallenge?.let { challenge ->

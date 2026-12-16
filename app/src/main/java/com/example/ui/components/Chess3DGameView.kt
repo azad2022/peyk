@@ -80,6 +80,7 @@ import com.example.games.ChessState
 import com.example.games.GameBridgeEvent
 import com.example.games.GameSessionManager
 import com.example.ui.theme.LocalChatPalette
+import com.example.ui.theme.LocalSoundEffectsEnabled
 import com.example.ui.theme.OnlineGreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -93,6 +94,7 @@ fun Chess3DGameView(
 ) {
     val context = LocalContext.current
     val palette = LocalChatPalette.current
+    val globalSoundEffectsEnabled = LocalSoundEffectsEnabled.current
 
     val audioEngine = remember { ChessAudioEngine(context) }
     DisposableEffect(Unit) {
@@ -148,8 +150,8 @@ fun Chess3DGameView(
         label = "chessPulseVal"
     )
 
-    LaunchedEffect(isMuted) {
-        audioEngine.muted = isMuted
+    LaunchedEffect(isMuted, globalSoundEffectsEnabled) {
+        audioEngine.muted = isMuted || !globalSoundEffectsEnabled
     }
 
     LaunchedEffect(gameState.lastMoveNonce) {

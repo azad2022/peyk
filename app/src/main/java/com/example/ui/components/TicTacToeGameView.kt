@@ -64,6 +64,8 @@ import com.example.games.TicTacToeActionPayload
 import com.example.games.TicTacToeEngine
 import com.example.games.TicTacToeState
 import com.example.ui.theme.LocalChatPalette
+import com.example.ui.theme.LocalPeykSoundEngine
+import com.example.ui.theme.LocalSoundEffectsEnabled
 import kotlinx.coroutines.delay
 
 @Composable
@@ -74,11 +76,35 @@ fun TicTacToeGameView(
 ) {
     val palette = LocalChatPalette.current
     val haptics = LocalHapticFeedback.current
+    val soundEngine = LocalPeykSoundEngine.current
+    val globalSoundEffectsEnabled = LocalSoundEffectsEnabled.current
 
     var boardState by remember(session.sessionId) {
         mutableStateOf(
             TicTacToeEngine.decodeState(session.stateJson) ?: TicTacToeEngine.initialState()
         )
+    }
+    var lastObservedFilledCount by remember(session.sessionId) {
+        mutableStateOf(boardState.board.count { it.isNotEmpty() })
+    }
+    var lastObservedWinner by remember(session.sessionId) {
+        mutableStateOf(boardState.winnerSymbol)
+    }
+
+    LaunchedEffect(boardState.board, boardState.winnerSymbol, globalSoundEffectsEnabled) {
+        val filled = boardState.board.count { it.isNotEmpty() }
+        val wonNow = boardState.winnerSymbol.isNotEmpty() && lastObservedWinner.isEmpty()
+        if (wonNow) {
+            if (globalSoundEffectsEnabled) {
+                soundEngine?.playGameWin()
+            }
+        } else if (filled > lastObservedFilledCount) {
+            if (globalSoundEffectsEnabled) {
+                soundEngine?.playGameMove()
+            }
+        }
+        lastObservedFilledCount = filled
+        lastObservedWinner = boardState.winnerSymbol
     }
 
     val xPlayer = session.players.getOrNull(0)

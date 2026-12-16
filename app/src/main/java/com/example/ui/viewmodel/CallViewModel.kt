@@ -95,7 +95,10 @@ class CallViewModel(
         }
         if (autoAccept) {
             startActiveMediaSession()
-        } else if (!isIncoming) {
+        } else if (isIncoming) {
+            container.soundEngine.startIncomingRingtone(isVideo = isVideo)
+        } else {
+            container.soundEngine.startOutgoingRingback(speakerOn = _uiState.value.isSpeakerOn)
             viewModelScope.launch {
                 delay(45_000L)
                 if (_uiState.value.stage == CallStage.RINGING_OUTGOING) {
@@ -166,6 +169,8 @@ class CallViewModel(
                     }
                     is CallSignalingEvent.Rejected -> {
                         if (event.callId == callId) {
+                            container.soundEngine.stopCallTone()
+                            container.soundEngine.playCallEnded()
                             ScreenCaptureForegroundService.stop(container.appContext)
                             _uiState.update {
                                 it.copy(
@@ -229,6 +234,8 @@ class CallViewModel(
 
     fun startActiveMediaSession() {
         if (_uiState.value.stage == CallStage.CONNECTED) return
+        container.soundEngine.stopCallTone()
+        container.soundEngine.playCallConnected()
         val peerIp = container.transportEngine.getPeerIp(peerId)
         container.callMediaEngine.setSpeakerphoneOn(_uiState.value.isSpeakerOn)
         container.callMediaEngine.startAudioCall(peerIp)
@@ -262,6 +269,9 @@ class CallViewModel(
         val next = !_uiState.value.isSpeakerOn
         _uiState.update { it.copy(isSpeakerOn = next) }
         container.callMediaEngine.setSpeakerphoneOn(next)
+        if (_uiState.value.stage == CallStage.RINGING_OUTGOING) {
+            container.soundEngine.updateOutgoingRingbackSpeaker(next)
+        }
     }
 
     fun toggleCamera() {
@@ -321,6 +331,8 @@ class CallViewModel(
     private fun finishCallInternal(sendSignal: Boolean, status: CallStatus) {
         timerJob?.cancel()
         noticeJob?.cancel()
+        container.soundEngine.stopCallTone()
+        container.soundEngine.playCallEnded()
         ScreenCaptureForegroundService.stop(container.appContext)
         val duration = _uiState.value.elapsedSeconds
         if (sendSignal) {
@@ -377,6 +389,7 @@ class CallViewModel(
         super.onCleared()
         timerJob?.cancel()
         noticeJob?.cancel()
+        container.soundEngine.stopCallTone()
         ScreenCaptureForegroundService.stop(container.appContext)
         container.callMediaEngine.stopAll()
     }

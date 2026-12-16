@@ -104,9 +104,6 @@
     <string name="spotlight_create_confirm_desc">پس از وارد کردن نام و انتخاب اعضای حاضر، تیک بالا را بزنید تا اتاق ساخته شود.</string>
 
     <!-- Games Hub Screen -->
-    <string name="spotlight_games_backgammon_title">تخته نرد سه‌بعدی</string>
-    <string name="spotlight_games_backgammon_desc">روی تخته چوبی و خاتم سه‌بعدی با تاس و مهره‌های واقعی، به‌صورت دونفره در Wi-Fi Direct، مقابل ربات هوشمند یا روی یک گوشی رقابت کنید.</string>
-
     <string name="spotlight_games_chess_title">شطرنج سه‌بعدی استاندارد</string>
     <string name="spotlight_games_chess_desc">مهره‌های سه‌بعدی با قوانین کامل فیده (قلعه، آن‌پاسان، ترفیع و کیش‌ومات)؛ دونفره در Wi-Fi Direct، با ربات هوشمند یا روی یک گوشی بازی کنید.</string>
 

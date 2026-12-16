@@ -13,11 +13,17 @@ import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Low-CPU procedural wood & dice sound + tactile haptic engine for 3D Backgammon.
- * Synthesizes realistic walnut clacks, ivory dice bounces, blot captures, and victory chords
- * with zero external audio assets.
+ * Fixed, non-configurable sound-effects synthesizer for «چوزان» (Chuzan).
+ *
+ * Strictly obeys spec:
+ * - No background music.
+ * - No mute/volume toggle or settings control.
+ * - Plays crisp wooden tactile sound effects for:
+ *   1. Piece selection (`playSelect`)
+ *   2. Piece placement / movement (`playMove`)
+ *   3. Double-mill «دوبرچوزان» achievement (`playDoberChuzan`)
  */
-class BackgammonAudioEngine(context: Context) {
+class ChuzanAudioEngine(context: Context) {
 
     private val appContext = context.applicationContext
 
@@ -35,22 +41,20 @@ class BackgammonAudioEngine(context: Context) {
         @Volatile var active = false
         var delaySec = 0f
         var time = 0f
-        var duration = 0.12f
-        var freqStart = 240f
-        var freqEnd = 95f
+        var duration = 0.08f
+        var freqStart = 320f
+        var freqEnd = 120f
         var gain = 0.35f
-        var noiseMix = 0.15f
-        var decayRate = 18f
+        var noiseMix = 0.2f
+        var decayRate = 28f
         var phase = 0.0
     }
 
-    private val voices = Array(12) { SynthVoice() }
+    private val voices = Array(10) { SynthVoice() }
     private var voiceCursor = 0
     private val voiceLock = Any()
 
-    @Volatile var muted: Boolean = false
     @Volatile private var released = false
-
     private var audioThread: Thread? = null
     private var audioTrack: AudioTrack? = null
 
@@ -60,11 +64,13 @@ class BackgammonAudioEngine(context: Context) {
 
     private fun startAudioLoop() {
         val sampleRate = 22050
-        val minBuf = AudioTrack.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(2048)
+        val minBuf = runCatching {
+            AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+        }.getOrDefault(2048).coerceAtLeast(2048)
 
         val track = runCatching {
             AudioTrack.Builder()
@@ -97,7 +103,7 @@ class BackgammonAudioEngine(context: Context) {
             val chunkSamples = 512
             val pcm = ShortArray(chunkSamples)
             val dt = 1f / sampleRate
-            var lfsr = 0x6D4B2A91
+            var lfsr = 0x3D91A75B
 
             while (!released) {
                 var anyActive = false
@@ -109,7 +115,7 @@ class BackgammonAudioEngine(context: Context) {
                         }
                     }
                 }
-                if (muted || !anyActive) {
+                if (!anyActive) {
                     runCatching { Thread.sleep(20) }
                     continue
                 }
@@ -144,15 +150,13 @@ class BackgammonAudioEngine(context: Context) {
                             }
                         }
                     }
-
-                    val clamped = (sample * 32767f).toInt().coerceIn(-32767, 32767)
-                    pcm[i] = clamped.toShort()
+                    pcm[i] = (sample * 32767f).toInt().coerceIn(-32767, 32767).toShort()
                 }
 
                 val written = runCatching { track.write(pcm, 0, chunkSamples) }.getOrDefault(-1)
                 if (written < 0) break
             }
-        }, "BackgammonAudio").apply {
+        }, "ChuzanAudio").apply {
             isDaemon = true
             priority = Thread.MAX_PRIORITY - 2
             start()
@@ -168,7 +172,7 @@ class BackgammonAudioEngine(context: Context) {
         decayRate: Float = 24f,
         delaySec: Float = 0f
     ) {
-        if (muted || released) return
+        if (released) return
         synchronized(voiceLock) {
             val v = voices[voiceCursor]
             voiceCursor = (voiceCursor + 1) % voices.size
@@ -185,59 +189,46 @@ class BackgammonAudioEngine(context: Context) {
         }
     }
 
-    fun playDiceRoll(isDoubles: Boolean = false) {
-        // Organic bouncing ivory dice rattle across 340ms
-        val offsets = floatArrayOf(0.0f, 0.065f, 0.13f, 0.195f, 0.255f, 0.32f)
-        offsets.forEachIndexed { idx, d ->
-            val f = 760f + (idx % 3) * 180f
-            val g = 0.26f * (1f - idx * 0.11f)
-            triggerPulse(f, f * 0.55f, duration = 0.048f, gain = g, noiseMix = 0.42f, decayRate = 40f, delaySec = d)
-        }
-        if (isDoubles) {
-            triggerPulse(523f, 784f, duration = 0.14f, gain = 0.16f, noiseMix = 0.05f, decayRate = 12f, delaySec = 0.36f)
-        }
-        vibrateWaveform(
-            longArrayOf(0, 14, 42, 16, 46, 14, 42, 18),
-            intArrayOf(0, 140, 0, 180, 0, 150, 0, 210)
+    fun playSelect() {
+        triggerPulse(
+            freqStart = 540f,
+            freqEnd = 660f,
+            duration = 0.042f,
+            gain = 0.16f,
+            noiseMix = 0.08f,
+            decayRate = 34f
         )
-    }
-
-    fun playCheckerClack(isHit: Boolean = false, isBearOff: Boolean = false) {
-        when {
-            isHit -> {
-                // Sharp wooden smack + secondary blot rattle
-                triggerPulse(340f, 92f, duration = 0.11f, gain = 0.48f, noiseMix = 0.36f, decayRate = 28f)
-                triggerPulse(620f, 210f, duration = 0.07f, gain = 0.28f, noiseMix = 0.28f, decayRate = 34f, delaySec = 0.045f)
-                vibrateWaveform(longArrayOf(0, 28, 30, 38), intArrayOf(0, 220, 0, 255))
-            }
-            isBearOff -> {
-                triggerPulse(440f, 660f, duration = 0.12f, gain = 0.24f, noiseMix = 0.08f, decayRate = 16f)
-                triggerPulse(280f, 110f, duration = 0.075f, gain = 0.28f, noiseMix = 0.22f, decayRate = 30f, delaySec = 0.03f)
-                vibrateOneShot(18L, 165)
-            }
-            else -> {
-                // Warm walnut wood knock
-                triggerPulse(290f, 105f, duration = 0.085f, gain = 0.36f, noiseMix = 0.24f, decayRate = 30f)
-                vibrateOneShot(12L, 120)
-            }
-        }
-    }
-
-    fun playSelectChecker() {
-        triggerPulse(540f, 620f, duration = 0.038f, gain = 0.15f, noiseMix = 0.12f, decayRate = 36f)
         vibrateOneShot(8L, 80)
     }
 
-    fun playTurnConfirm() {
-        triggerPulse(392f, 523f, duration = 0.09f, gain = 0.18f, noiseMix = 0.05f, decayRate = 18f)
-        vibrateOneShot(14L, 130)
+    fun playMove() {
+        // Warm wooden coin tap onto a hardwood board
+        triggerPulse(
+            freqStart = 295f,
+            freqEnd = 108f,
+            duration = 0.085f,
+            gain = 0.36f,
+            noiseMix = 0.24f,
+            decayRate = 30f
+        )
+        triggerPulse(
+            freqStart = 175f,
+            freqEnd = 78f,
+            duration = 0.075f,
+            gain = 0.22f,
+            noiseMix = 0.12f,
+            decayRate = 26f
+        )
+        vibrateOneShot(14L, 125)
     }
 
-    fun playVictoryFanfare() {
-        triggerPulse(523f, 523f, duration = 0.16f, gain = 0.24f, noiseMix = 0.02f, decayRate = 10f, delaySec = 0f)
-        triggerPulse(659f, 659f, duration = 0.18f, gain = 0.24f, noiseMix = 0.02f, decayRate = 10f, delaySec = 0.11f)
-        triggerPulse(784f, 1046f, duration = 0.32f, gain = 0.28f, noiseMix = 0.02f, decayRate = 7f, delaySec = 0.22f)
-        vibrateWaveform(longArrayOf(0, 22, 30, 22, 30, 44), intArrayOf(0, 170, 0, 200, 0, 255))
+    fun playDoberChuzan() {
+        // Celebratory rising harmonic chord for «دوبرچوزان»
+        triggerPulse(523.25f, 523.25f, 0.16f, 0.24f, noiseMix = 0.02f, decayRate = 10f, delaySec = 0f)
+        triggerPulse(659.25f, 659.25f, 0.18f, 0.24f, noiseMix = 0.02f, decayRate = 10f, delaySec = 0.09f)
+        triggerPulse(783.99f, 783.99f, 0.22f, 0.25f, noiseMix = 0.02f, decayRate = 9f, delaySec = 0.18f)
+        triggerPulse(1046.5f, 1046.5f, 0.34f, 0.28f, noiseMix = 0.02f, decayRate = 7f, delaySec = 0.27f)
+        vibrateWaveform(longArrayOf(0, 22, 34, 24, 34, 42), intArrayOf(0, 175, 0, 200, 0, 245))
     }
 
     @Suppress("DEPRECATION")

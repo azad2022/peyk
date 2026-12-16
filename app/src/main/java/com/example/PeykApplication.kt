@@ -7,6 +7,7 @@ import com.example.data.repository.ChatRepository
 import com.example.games.GameSessionManager
 import com.example.games.PeykGamePackageManager
 import com.example.media.CallMediaEngine
+import com.example.media.PeykSoundEngine
 import com.example.media.VoiceRecorderPlayer
 import com.example.p2p.P2pTransportEngine
 import com.example.p2p.WifiDirectManager
@@ -36,6 +37,7 @@ class AppContainer(application: Application) {
     )
     val voiceRecorderPlayer = VoiceRecorderPlayer(application)
     val callMediaEngine = CallMediaEngine(application)
+    val soundEngine = PeykSoundEngine(application, prefsRepository)
     val gamePackageManager = PeykGamePackageManager(
         context = application,
         installedGameDao = database.installedGameDao()
@@ -43,7 +45,8 @@ class AppContainer(application: Application) {
     val gameSessionManager = GameSessionManager(
         transportEngine = transportEngine,
         prefsRepository = prefsRepository,
-        packageManager = gamePackageManager
+        packageManager = gamePackageManager,
+        soundEngine = soundEngine
     )
     val storageManager = com.example.data.repository.PeykStorageManager(
         context = application,

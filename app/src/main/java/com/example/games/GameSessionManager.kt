@@ -2,6 +2,7 @@ package com.example.games
 
 import com.example.data.local.InstalledGameEntity
 import com.example.data.prefs.UserPreferencesRepository
+import com.example.media.PeykSoundEngine
 import com.example.p2p.GameSignalingEvent
 import com.example.p2p.P2pPacket
 import com.example.p2p.P2pTransportEngine
@@ -87,7 +88,8 @@ data class ActiveGameSession(
 class GameSessionManager(
     private val transportEngine: P2pTransportEngine,
     private val prefsRepository: UserPreferencesRepository,
-    private val packageManager: PeykGamePackageManager
+    private val packageManager: PeykGamePackageManager,
+    private val soundEngine: PeykSoundEngine? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -245,6 +247,7 @@ class GameSessionManager(
         _activeSession.value = session
 
         if (transportEngine.connection.value.isSocketConnected) {
+            soundEngine?.playGameConnected()
             transportEngine.sendPacket(
                 P2pPacket.GameInvite(
                     sessionId = sessionId,
@@ -326,6 +329,7 @@ class GameSessionManager(
                 )
             )
         } else {
+            soundEngine?.playGameConnected()
             transportEngine.sendPacketToPeer(
                 invite.hostPeerId,
                 P2pPacket.GameReady(
@@ -478,6 +482,7 @@ class GameSessionManager(
                 if (event.invite.hostPeerId == transportEngine.localDeviceId) return
                 if (_activeSession.value?.sessionId == event.invite.sessionId) return
                 _incomingInvite.value = event.invite
+                soundEngine?.playGameInvite()
             }
 
             is GameSignalingEvent.JoinReceived -> {
@@ -505,6 +510,7 @@ class GameSessionManager(
                             }
                         )
                     }
+                    soundEngine?.playGameConnected()
                     _bridgeEvents.emit(GameBridgeEvent.PlayerJoined(newPlayer))
                 }
 
@@ -608,6 +614,7 @@ class GameSessionManager(
                         sess.copy(players = updated, transferStatusMessage = "${p.peerName} آماده بازی است")
                     }
                 }
+                soundEngine?.playGameConnected()
                 if (current.isHost && current.stateVersion > 0) {
                     transportEngine.sendPacketToPeer(
                         p.peerId,

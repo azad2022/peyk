@@ -76,6 +76,7 @@ data class UserSettings(
     val shareTypingIndicator: Boolean = true,
     val videoCallQuality: VideoCallQuality = VideoCallQuality.BALANCED,
     val keepScreenOnInCalls: Boolean = true,
+    val callRingtoneEnabled: Boolean = true,
     val soundEffectsEnabled: Boolean = true,
     val allowMeshRelay: Boolean = true,
     val hasCompletedSpotlightTour: Boolean = false,
@@ -100,6 +101,7 @@ class UserPreferencesRepository(private val context: Context) {
         val SHARE_TYPING_INDICATOR = booleanPreferencesKey("share_typing_indicator")
         val VIDEO_CALL_QUALITY = stringPreferencesKey("video_call_quality")
         val KEEP_SCREEN_ON_CALLS = booleanPreferencesKey("keep_screen_on_calls")
+        val CALL_RINGTONE_ENABLED = booleanPreferencesKey("call_ringtone_enabled")
         val SOUND_EFFECTS_ENABLED = booleanPreferencesKey("sound_effects_enabled")
         val ALLOW_MESH_RELAY = booleanPreferencesKey("allow_mesh_relay")
         val SPOTLIGHT_TOUR_COMPLETED = booleanPreferencesKey("spotlight_tour_completed")
@@ -136,6 +138,7 @@ class UserPreferencesRepository(private val context: Context) {
                 runCatching { VideoCallQuality.valueOf(it) }.getOrNull()
             } ?: VideoCallQuality.BALANCED,
             keepScreenOnInCalls = prefs[Keys.KEEP_SCREEN_ON_CALLS] ?: true,
+            callRingtoneEnabled = prefs[Keys.CALL_RINGTONE_ENABLED] ?: true,
             soundEffectsEnabled = prefs[Keys.SOUND_EFFECTS_ENABLED] ?: true,
             allowMeshRelay = prefs[Keys.ALLOW_MESH_RELAY] ?: true,
             hasCompletedSpotlightTour = legacyCompleted || "home_chats" in effectiveSections,
@@ -307,6 +310,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setKeepScreenOnInCalls(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.KEEP_SCREEN_ON_CALLS] = enabled
+        }
+    }
+
+    suspend fun setCallRingtoneEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.CALL_RINGTONE_ENABLED] = enabled
         }
     }
 

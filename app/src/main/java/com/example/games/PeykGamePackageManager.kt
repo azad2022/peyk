@@ -336,8 +336,8 @@ class PeykGamePackageManager(
             return "شناسه gameId باید ۳ تا ۶۴ کاراکتر انگلیسی (a-z، عدد، نقطه، _ یا -) باشد."
         }
         if (manifest.gameId == BUILT_IN_TICTACTOE_ID ||
-            manifest.gameId == BUILT_IN_BACKGAMMON_ID ||
-            manifest.gameId == BUILT_IN_CHESS_ID
+            manifest.gameId == BUILT_IN_CHESS_ID ||
+            manifest.gameId == BUILT_IN_CHUZAN_ID
         ) {
             return "شناسه ${manifest.gameId} رزرو شده است."
         }

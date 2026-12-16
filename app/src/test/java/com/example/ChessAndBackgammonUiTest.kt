@@ -22,16 +22,13 @@ import com.example.data.local.PeykDatabase
 import com.example.data.prefs.UserPreferencesRepository
 import com.example.data.repository.ChatRepository
 import com.example.games.ActiveGameSession
-import com.example.games.BUILT_IN_BACKGAMMON_ID
 import com.example.games.BUILT_IN_CHESS_ID
-import com.example.games.BackgammonEngine
 import com.example.games.ChessEngine
 import com.example.games.GamePlayerInfo
 import com.example.games.GameSessionManager
 import com.example.games.PeykGamePackageManager
 import com.example.p2p.P2pTransportEngine
 import com.example.p2p.WifiDirectManager
-import com.example.ui.components.Backgammon3DGameView
 import com.example.ui.components.Chess3DGameView
 import com.example.ui.theme.PeykTheme
 import org.junit.After
@@ -184,152 +181,5 @@ class ChessAndBackgammonUiTest {
 
         composeRule.onNodeWithTag("chess_status_banner").assertTextContains("نوبت مهره مشکی", substring = true)
         composeRule.onNodeWithTag("chess_status_banner").assertTextContains("d4", substring = true)
-    }
-
-    private fun projectBackgammonUV(width: Float, height: Float, pitchDeg: Float, u: Float, v: Float, h: Float = 0f): Offset {
-        val cx = width * 0.5f
-        val cy = height * 0.50f
-        val pitchRad = pitchDeg * (PI.toFloat() / 180f)
-        val sinA = sin(pitchRad)
-        val cosA = cos(pitchRad)
-        val camDist = 4.6f
-        val focal = camDist
-        val nearSpan = camDist - 1.15f * sinA
-        val pNear = focal / max(nearSpan, 1.2f)
-        val isPortrait = height > width * 1.12f
-        val maxScaleX = (width * 0.485f) / (1.08f * pNear)
-        val maxScaleY = (height * 0.445f) / (1.06f * max(cosA, 0.55f) * pNear)
-        val scaleX = if (isPortrait) maxScaleX else min(maxScaleX, maxScaleY)
-        val scaleY = if (isPortrait) min(maxScaleX * 1.22f, maxScaleY) else scaleX
-        val wx = u * scaleX
-        val wy = v * scaleY
-        val wz = h * min(scaleX, scaleY)
-        val ry = wy * cosA - wz * sinA
-        val rz = (camDist - v * sinA - h * sinA).coerceAtLeast(1.2f)
-        val p = focal / rz
-        return Offset(cx + wx * p, cy + ry * p)
-    }
-
-    @Test
-    fun `backgammon board rolls dice, moves checkers via touch, supports undo and turn confirm`() {
-        val session = ActiveGameSession(
-            sessionId = "local_bg_test",
-            gameId = BUILT_IN_BACKGAMMON_ID,
-            gameTitle = "تخته نرد سه‌بعدی",
-            isBuiltIn = true,
-            isLocalOnly = true,
-            isBotMode = false,
-            myPeerId = "p1",
-            myName = "سفید",
-            hostPeerId = "p1",
-            isHost = true,
-            syncMode = "turn_based",
-            minPlayers = 2,
-            maxPlayers = 2,
-            players = listOf(
-                GamePlayerInfo("p1", "سفید", 0, isHost = true),
-                GamePlayerInfo("p2", "مشکی", 1, isHost = false)
-            ),
-            turnPeerId = "p1",
-            stateJson = BackgammonEngine.encodeState(BackgammonEngine.createInitialState())
-        )
-
-        composeRule.setContent {
-            PeykTheme {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Box(modifier = Modifier.size(width = 412.dp, height = 800.dp)) {
-                        Backgammon3DGameView(
-                            session = session,
-                            sessionManager = sessionManager
-                        )
-                    }
-                }
-            }
-        }
-
-        composeRule.onNodeWithTag("backgammon_board").assertIsDisplayed()
-        composeRule.onNodeWithTag("backgammon_roll_button").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("backgammon_theme_button").performClick()
-        composeRule.onNodeWithTag("backgammon_tilt_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("backgammon_board").assertIsDisplayed()
-    }
-
-    @Test
-    fun `backgammon moving phase handles tap-to-select, tap-to-move, undo, and confirm turn`() {
-        val initial = BackgammonEngine.createInitialState().copy(
-            currentTurnColor = BackgammonEngine.WHITE,
-            phase = com.example.games.BackgammonPhase.MOVING,
-            dice = listOf(3, 1),
-            remainingDice = listOf(3, 1),
-            turnRollNonce = 1
-        )
-        val session = ActiveGameSession(
-            sessionId = "local_bg_move_test",
-            gameId = BUILT_IN_BACKGAMMON_ID,
-            gameTitle = "تخته نرد سه‌بعدی",
-            isBuiltIn = true,
-            isLocalOnly = true,
-            isBotMode = false,
-            myPeerId = "p1",
-            myName = "سفید",
-            hostPeerId = "p1",
-            isHost = true,
-            syncMode = "turn_based",
-            minPlayers = 2,
-            maxPlayers = 2,
-            players = listOf(
-                GamePlayerInfo("p1", "سفید", 0, isHost = true),
-                GamePlayerInfo("p2", "مشکی", 1, isHost = false)
-            ),
-            turnPeerId = "p1",
-            stateJson = BackgammonEngine.encodeState(initial)
-        )
-
-        composeRule.setContent {
-            PeykTheme {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Box(modifier = Modifier.size(width = 412.dp, height = 800.dp)) {
-                        Backgammon3DGameView(
-                            session = session,
-                            sessionManager = sessionManager
-                        )
-                    }
-                }
-            }
-        }
-
-        val bounds = composeRule.onNodeWithTag("backgammon_board").fetchSemanticsNode().boundsInRoot
-        val w = bounds.width
-        val h = bounds.height
-        val colWidth = 0.775f / 6f
-
-        // White has 5 checkers on point 6 (bottom right outer-to-inner: dispPoint 6 => idxFromLeft=0 => u = 0.098 + 0.5*colWidth, v = +0.55)
-        // Destination point 3 (die = 3) => dispPoint 3 => idxFromLeft=3 => u = 0.098 + 3.5*colWidth, v = +0.55
-        // Destination point 5 (die = 1) => dispPoint 5 => idxFromLeft=1 => u = 0.098 + 1.5*colWidth, v = +0.55
-        val p6 = projectBackgammonUV(w, h, 26f, u = 0.098f + 0.5f * colWidth, v = 0.60f)
-        val p3 = projectBackgammonUV(w, h, 26f, u = 0.098f + 3.5f * colWidth, v = 0.60f)
-        val p8 = projectBackgammonUV(w, h, 26f, u = -0.098f - 1.5f * colWidth, v = 0.60f)
-        val p7 = projectBackgammonUV(w, h, 26f, u = -0.098f - 0.5f * colWidth, v = 0.60f)
-
-        // Tap point 6 -> point 3 (uses die 3)
-        composeRule.onNodeWithTag("backgammon_board").performTouchInput { click(p6) }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("backgammon_board").performTouchInput { click(p3) }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("backgammon_undo_button").assertIsDisplayed()
-
-        // Tap point 8 -> point 7 (uses die 1 -> enters CONFIRMING_TURN)
-        composeRule.onNodeWithTag("backgammon_board").performTouchInput { click(p8) }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("backgammon_board").performTouchInput { click(p7) }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("backgammon_confirm_button").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-
-        // Turn passes to Black awaiting roll
-        composeRule.onNodeWithTag("backgammon_roll_button").assertIsDisplayed()
     }
 }

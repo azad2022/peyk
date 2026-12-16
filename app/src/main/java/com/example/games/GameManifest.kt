@@ -3,8 +3,8 @@ package com.example.games
 import kotlinx.serialization.Serializable
 
 const val BUILT_IN_TICTACTOE_ID = "peyk.builtin.tictactoe"
-const val BUILT_IN_BACKGAMMON_ID = "peyk.builtin.backgammon3d"
 const val BUILT_IN_CHESS_ID = "peyk.builtin.chess3d"
+const val BUILT_IN_CHUZAN_ID = "peyk.builtin.chuzan"
 const val GAME_PACKAGE_EXTENSION = "peykgame"
 const val GAME_PACKAGE_MIME = "application/vnd.peyk.game+zip"
 const val TYPE_GAME_PACKAGE = "GAME_PACKAGE"

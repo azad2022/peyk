@@ -54,10 +54,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.games.BUILT_IN_BACKGAMMON_ID
 import com.example.games.BUILT_IN_CHESS_ID
+import com.example.games.BUILT_IN_CHUZAN_ID
 import com.example.games.GameSessionManager
-import com.example.ui.components.Backgammon3DGameView
 import com.example.ui.components.Chess3DGameView
 import com.example.ui.components.SandboxedGameWebView
 import com.example.ui.components.TicTacToeGameView
@@ -273,15 +272,15 @@ fun GamePlayScreen(
                 when {
                     currentSession.isBuiltIn -> {
                         when (currentSession.gameId) {
-                            BUILT_IN_BACKGAMMON_ID -> {
-                                Backgammon3DGameView(
+                            BUILT_IN_CHESS_ID -> {
+                                Chess3DGameView(
                                     session = currentSession,
                                     sessionManager = sessionManager,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
-                            BUILT_IN_CHESS_ID -> {
-                                Chess3DGameView(
+                            BUILT_IN_CHUZAN_ID -> {
+                                ChuzanGameView(
                                     session = currentSession,
                                     sessionManager = sessionManager,
                                     modifier = Modifier.fillMaxSize()

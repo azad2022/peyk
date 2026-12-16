@@ -265,6 +265,12 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun setCallRingtoneEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            container.prefsRepository.setCallRingtoneEnabled(enabled)
+        }
+    }
+
     fun setSoundEffectsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             container.prefsRepository.setSoundEffectsEnabled(enabled)

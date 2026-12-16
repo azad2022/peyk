@@ -67,6 +67,9 @@ val LocalChatPalette = staticCompositionLocalOf {
     )
 }
 
+val LocalSoundEffectsEnabled = staticCompositionLocalOf { true }
+val LocalPeykSoundEngine = staticCompositionLocalOf<com.example.media.PeykSoundEngine?> { null }
+
 @Composable
 fun PeykTheme(
     visualStyle: ChatVisualStyle = ChatVisualStyle.TELEGRAM,
