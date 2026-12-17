@@ -744,6 +744,10 @@ class ChatViewModel(
         container.voiceRecorderPlayer.seekTo(message.id, path, fraction)
     }
 
+    fun cycleVoicePlaybackSpeed() {
+        container.voiceRecorderPlayer.cyclePlaybackSpeed()
+    }
+
     private suspend fun dispatchFileMessage(
         filePath: String,
         fileName: String,
@@ -938,6 +942,10 @@ class ChatViewModel(
     }
 
     fun initiateCall(isVideo: Boolean): String {
+        val existing = container.callSessionManager.activeCall.value
+        if (existing != null && existing.stage != CallStage.ENDED && existing.peerId == chatId) {
+            return existing.callId
+        }
         val callId = UUID.randomUUID().toString()
         viewModelScope.launch {
             val settings = container.prefsRepository.settingsFlow.first()

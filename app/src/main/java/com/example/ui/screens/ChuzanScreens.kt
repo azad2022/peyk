@@ -1,7 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -40,6 +45,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -64,6 +70,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -107,20 +114,37 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private val BoardFrameDark = Color(0xFF3E2414)
-private val BoardFrameMid = Color(0xFF5D3A24)
-private val BoardCreamTop = Color(0xFFEBD7B9)
-private val BoardCreamBottom = Color(0xFFD9BC95)
-private val BoardLineWhite = Color(0xFFFFFBF4)
+private val BoardFrameDark = Color(0xFF351D10)
+private val BoardFrameMid = Color(0xFF5D3821)
+private val BoardBrassPin = Color(0xFFD9A648)
+private val BoardCreamTop = Color(0xFFF0DEC2)
+private val BoardCreamBottom = Color(0xFFD8BA8F)
+private val BoardLineWhite = Color(0xFFFFFCF7)
 private val BoardNodeBorder = Color(0xFF5A3720)
 private val RedPieceCore = Color(0xFFD62828)
 private val RedPieceDark = Color(0xFF7D1111)
-private val RedPieceLight = Color(0xFFFF7A7A)
+private val RedPieceLight = Color(0xFFFF8888)
 private val BluePieceCore = Color(0xFF1E64DC)
 private val BluePieceDark = Color(0xFF0E357D)
-private val BluePieceLight = Color(0xFF7CB2FF)
+private val BluePieceLight = Color(0xFF84B8FF)
 private val ChuzGold = Color(0xFFF59E0B)
 private val DoberFlame = Color(0xFFFFC83D)
+private val LegalMoveGreen = Color(0xFF10B981)
+private val CaptureTargetRed = Color(0xFFEF4444)
+
+private fun Int.toPersianDigits(): String {
+    val persian = charArrayOf('۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹')
+    return toString().map { ch ->
+        if (ch in '0'..'9') persian[ch - '0'] else ch
+    }.joinToString("")
+}
+
+private fun String.toPersianDigitsString(): String {
+    val persian = charArrayOf('۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹')
+    return map { ch ->
+        if (ch in '0'..'9') persian[ch - '0'] else ch
+    }.joinToString("")
+}
 
 /**
  * Crisp Chuzan board emblem used on GamesHubScreen.
@@ -562,12 +586,36 @@ fun ChuzanGameView(
                 val boardSide = if (maxWidth < maxHeight) maxWidth else maxHeight
                 val clampedSide = boardSide.coerceAtMost(520.dp)
 
+                val legalDestinations = remember(gameState, isInteractiveTurn) {
+                    val sel = gameState.selectedNode
+                    if (isInteractiveTurn &&
+                        gameState.phase == ChuzanPhase.MOVEMENT &&
+                        sel != null
+                    ) {
+                        ChuzanEngine.legalTargetsForNode(gameState, sel).toSet()
+                    } else {
+                        emptySet()
+                    }
+                }
+                val captureTargets = remember(gameState, isInteractiveTurn) {
+                    if (isInteractiveTurn && gameState.phase == ChuzanPhase.CAPTURE) {
+                        val opp = gameState.currentTurn.other()
+                        (0 until ChuzanBoardGraph.NODE_COUNT)
+                            .filter { gameState.board[it] == opp }
+                            .toSet()
+                    } else {
+                        emptySet()
+                    }
+                }
+
                 Box(
                     modifier = Modifier.size(clampedSide),
                     contentAlignment = Alignment.Center
                 ) {
                     ChuzanInteractiveBoard(
                         gameState = gameState,
+                        legalDestinations = legalDestinations,
+                        captureTargets = captureTargets,
                         activeMoveVisual = activeMoveVisual,
                         moveProgress = moveProgress.value,
                         activeMillBanner = activeMillBanner,
@@ -638,7 +686,7 @@ private fun TurnCountdownBadge(
     val bgColor = when {
         isTimedOut -> Color(0xFFB91C1C)
         isLow -> Color(0xFFD97706)
-        else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+        else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
     }
     val fgColor = if (isTimedOut || isLow) Color.White else MaterialTheme.colorScheme.onSurface
     Surface(
@@ -662,7 +710,7 @@ private fun TurnCountdownBadge(
                 modifier = Modifier.size(14.dp)
             )
             Text(
-                text = if (isTimedOut) "پایان زمان (۰۰:۰۰)" else formatChuzanTime(secondsRemaining),
+                text = if (isTimedOut) "پایان زمان" else formatChuzanTime(secondsRemaining),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = fgColor,
@@ -676,7 +724,7 @@ private fun formatChuzanTime(seconds: Int): String {
     val s = seconds.coerceAtLeast(0)
     val mins = s / 60
     val secs = s % 60
-    return "%02d:%02d".format(mins, secs)
+    return "%02d:%02d".format(mins, secs).toPersianDigitsString()
 }
 
 @Composable
@@ -688,12 +736,20 @@ private fun ChuzanPlayerHudCard(
     trailingBadge: (@Composable () -> Unit)? = null
 ) {
     val pieceColor = if (stats.color == ChuzanColor.RED) RedPieceCore else BluePieceCore
-    val borderColor = if (isActiveTurn) pieceColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-    val bgColor = if (isActiveTurn) {
-        pieceColor.copy(alpha = 0.13f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f)
-    }
+    val borderColor by animateColorAsState(
+        targetValue = if (isActiveTurn) pieceColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+        animationSpec = tween(220),
+        label = "chuzan_card_border"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (isActiveTurn) {
+            pieceColor.copy(alpha = 0.14f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f)
+        },
+        animationSpec = tween(220),
+        label = "chuzan_card_bg"
+    )
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -714,7 +770,7 @@ private fun ChuzanPlayerHudCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Canvas(modifier = Modifier.size(18.dp)) {
@@ -734,6 +790,8 @@ private fun ChuzanPlayerHudCard(
                     )
                 }
 
+                Spacer(modifier = Modifier.width(6.dp))
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -741,12 +799,13 @@ private fun ChuzanPlayerHudCard(
                     if (stats.inHand > 0) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
                         ) {
                             Text(
-                                text = "در دست: ${stats.inHand}",
+                                text = "در دست: ${stats.inHand.toPersianDigits()}",
                                 style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
                     }
@@ -756,10 +815,11 @@ private fun ChuzanPlayerHudCard(
                             color = pieceColor
                         ) {
                             Text(
-                                text = if (isAiThinking) "در حال فکر..." else "نوبت",
+                                text = if (isAiThinking) "فکر ربات" else "نوبت",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
@@ -768,49 +828,63 @@ private fun ChuzanPlayerHudCard(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                HudStatCell("باقی‌مانده", stats.remainingPieces, Modifier.weight(1f))
-                HudStatCell("حذف حریف", stats.capturedCount, Modifier.weight(1f))
-                HudStatCell("ازدست‌رفته", stats.lostCount, Modifier.weight(1f))
-                HudStatCell("حرکت", stats.movesCount, Modifier.weight(1f))
-                HudStatCell("چوز", stats.chuzCount, Modifier.weight(1f))
-                HudStatCell("دوبرچوزان", stats.doberChuzanCount, Modifier.weight(1f))
+            // Crisp 2x3 compact stat grid — wide enough that Persian labels NEVER clip or truncate!
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    HudStatChip("باقی‌مانده", stats.remainingPieces, pieceColor, Modifier.weight(1f))
+                    HudStatChip("حذف حریف", stats.capturedCount, pieceColor, Modifier.weight(1f))
+                    HudStatChip("ازدست‌رفته", stats.lostCount, pieceColor, Modifier.weight(1f))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    HudStatChip("حرکت", stats.movesCount, pieceColor, Modifier.weight(1f))
+                    HudStatChip("چوز", stats.chuzCount, ChuzGold, Modifier.weight(1f))
+                    HudStatChip("دوبرچوزان", stats.doberChuzanCount, DoberFlame, Modifier.weight(1f))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun HudStatCell(
+private fun HudStatChip(
     label: String,
     value: Int,
+    accent: Color,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+        shape = RoundedCornerShape(9.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.66f),
         modifier = modifier
     ) {
-        Column(
-            modifier = Modifier.padding(vertical = 3.dp, horizontal = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "$value",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1
-            )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                fontSize = 9.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+                text = value.toPersianDigits(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (value > 0 && (accent == ChuzGold || accent == DoberFlame)) accent else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
             )
         }
     }
@@ -825,6 +899,7 @@ private fun ChuzanStatusStrip(
     modifier: Modifier = Modifier
 ) {
     val activeStats = gameState.statsOf(gameState.currentTurn)
+    val turnDotColor = if (gameState.currentTurn == ChuzanColor.RED) RedPieceCore else BluePieceCore
     val statusText = when {
         hostHasLeft -> "میزبان بازی را ترک کرد"
         waitingForWifiPeer -> "در انتظار پیوستن حریف از طریق Wi-Fi Direct..."
@@ -841,60 +916,101 @@ private fun ChuzanStatusStrip(
             "چیدن مهره • نوبت ${activeStats.name}: یک نقطه خالی انتخاب کنید"
         gameState.isCurrentPlayerFlying() ->
             "حرکت آزاد (۳ مهره) • نوبت ${activeStats.name}: پرش به هر نقطه خالی"
+        gameState.selectedNode != null ->
+            "انتخاب مقصد • نوبت ${activeStats.name}: یکی از خانه‌های سبزرنگ را بزنید"
         else ->
-            "حرکت مهره • نوبت ${activeStats.name}: حرکت به نقطه مجاور"
+            "حرکت مهره • نوبت ${activeStats.name}: یک مهره برای نمایش مسیرها انتخاب کنید"
     }
 
     val isTimeoutAlert = !waitingForWifiPeer && secondsRemaining == 0 && gameState.phase != ChuzanPhase.GAME_OVER
+    val stripColor by animateColorAsState(
+        targetValue = when {
+            isTimeoutAlert -> Color(0xFF7F1D1D).copy(alpha = 0.88f)
+            gameState.phase == ChuzanPhase.CAPTURE -> ChuzGold.copy(alpha = 0.18f)
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f)
+        },
+        animationSpec = tween(200),
+        label = "chuzan_strip_bg"
+    )
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (isTimeoutAlert) {
-            Color(0xFF7F1D1D).copy(alpha = 0.85f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-        },
+        color = stripColor,
+        border = BorderStroke(
+            width = 1.dp,
+            color = when {
+                isTimeoutAlert -> Color(0xFFFCA5A5).copy(alpha = 0.5f)
+                gameState.phase == ChuzanPhase.CAPTURE -> ChuzGold.copy(alpha = 0.55f)
+                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            }
+        ),
         modifier = modifier
     ) {
-        Text(
-            text = if (isTimeoutAlert) {
-                "پایان زمان ۶۰ ثانیه‌ای نوبت • $statusText"
-            } else {
-                statusText
-            },
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = if (isTimeoutAlert) Color.White else MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-        )
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            if (!waitingForWifiPeer && !hostHasLeft && gameState.phase != ChuzanPhase.GAME_OVER) {
+                Box(
+                    modifier = Modifier
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(turnDotColor)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = if (isTimeoutAlert) {
+                    "پایان زمان ۶۰ ثانیه‌ای نوبت • $statusText"
+                } else {
+                    statusText
+                },
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isTimeoutAlert) Color.White else MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
 @Composable
 private fun ChuzanInteractiveBoard(
     gameState: ChuzanGameState,
+    legalDestinations: Set<Int>,
+    captureTargets: Set<Int>,
     activeMoveVisual: ChuzanMoveVisual?,
     moveProgress: Float,
     activeMillBanner: ChuzanMillEvent?,
     onNodeTap: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val pulseAnim = remember { Animatable(0.75f) }
+    val infiniteTransition = rememberInfiniteTransition(label = "chuzan_board_pulse")
+    val guidePulse by infiniteTransition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(750, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "chuzan_guide_pulse"
+    )
+    val millGlowPulse = remember { Animatable(0.75f) }
     LaunchedEffect(activeMillBanner?.id) {
         if (activeMillBanner != null) {
             while (true) {
-                pulseAnim.animateTo(1f, tween(360))
-                pulseAnim.animateTo(0.55f, tween(360))
+                millGlowPulse.animateTo(1f, tween(340))
+                millGlowPulse.animateTo(0.55f, tween(340))
             }
         } else {
-            pulseAnim.snapTo(0.75f)
+            millGlowPulse.snapTo(0.75f)
         }
     }
-    val pulse = pulseAnim.value
+    val millPulse = millGlowPulse.value
     val density = LocalDensity.current
 
     // CRITICAL: Force LayoutDirection.Ltr inside board coordinates so Canvas LTR coordinates
@@ -917,11 +1033,11 @@ private fun ChuzanInteractiveBoard(
 
             val latestOnNodeTap by rememberUpdatedState(onNodeTap)
 
-            // 1. Strictly Top-Down 2D Square Board & Pieces Canvas + Voronoi nearest-node tap fallback
+            // 1. Strictly Top-Down 2D Square Board, Legal-Move Previews & Pieces Canvas
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .shadow(12.dp, RoundedCornerShape(20.dp))
+                    .shadow(14.dp, RoundedCornerShape(22.dp))
                     .pointerInput(boardPx) {
                         detectTapGestures { tapOffset ->
                             var bestId = -1
@@ -946,7 +1062,7 @@ private fun ChuzanInteractiveBoard(
                 val pad = side * 0.055f
                 val playSide = side - pad * 2f
 
-                // Outer walnut frame
+                // Rich walnut wooden frame with subtle inner brass bezel & corner pins
                 drawRoundRect(
                     brush = Brush.linearGradient(
                         colors = listOf(BoardFrameMid, BoardFrameDark),
@@ -958,14 +1074,25 @@ private fun ChuzanInteractiveBoard(
                     cornerRadius = CornerRadius(side * 0.055f, side * 0.055f)
                 )
                 drawRoundRect(
-                    color = Color(0xFF9C6B43).copy(alpha = 0.45f),
-                    topLeft = Offset(side * 0.015f, side * 0.015f),
-                    size = Size(side * 0.97f, side * 0.97f),
+                    color = BoardBrassPin.copy(alpha = 0.42f),
+                    topLeft = Offset(side * 0.014f, side * 0.014f),
+                    size = Size(side * 0.972f, side * 0.972f),
                     cornerRadius = CornerRadius(side * 0.045f, side * 0.045f),
-                    style = Stroke(width = 2.dp.toPx())
+                    style = Stroke(width = 1.8.dp.toPx())
                 )
+                // Four subtle corner brass rivets
+                val pinInset = side * 0.03f
+                val pinR = (side * 0.009f).coerceAtLeast(2.2f)
+                listOf(
+                    Offset(pinInset, pinInset),
+                    Offset(side - pinInset, pinInset),
+                    Offset(pinInset, side - pinInset),
+                    Offset(side - pinInset, side - pinInset)
+                ).forEach { pinPos ->
+                    drawCircle(color = BoardBrassPin.copy(alpha = 0.72f), radius = pinR, center = pinPos)
+                }
 
-                // Cream flat wooden board face
+                // Cream flat wooden board face with subtle recessed edge
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(BoardCreamTop, BoardCreamBottom),
@@ -975,6 +1102,13 @@ private fun ChuzanInteractiveBoard(
                     topLeft = Offset(pad, pad),
                     size = Size(playSide, playSide),
                     cornerRadius = CornerRadius(side * 0.03f, side * 0.03f)
+                )
+                drawRoundRect(
+                    color = Color(0xFF4A2B18).copy(alpha = 0.35f),
+                    topLeft = Offset(pad, pad),
+                    size = Size(playSide, playSide),
+                    cornerRadius = CornerRadius(side * 0.03f, side * 0.03f),
+                    style = Stroke(width = 1.6.dp.toPx())
                 )
 
                 fun pt(id: Int): Offset {
@@ -986,10 +1120,10 @@ private fun ChuzanInteractiveBoard(
                 val lineStroke = 3.2.dp.toPx()
                 for ((a, b) in ChuzanBoardGraph.edges) {
                     drawLine(
-                        color = Color.Black.copy(alpha = 0.14f),
-                        start = pt(a) + Offset(0f, 1.5f),
-                        end = pt(b) + Offset(0f, 1.5f),
-                        strokeWidth = lineStroke + 1.5f,
+                        color = Color(0xFF3E2414).copy(alpha = 0.16f),
+                        start = pt(a) + Offset(0f, 1.8f),
+                        end = pt(b) + Offset(0f, 1.8f),
+                        strokeWidth = lineStroke + 1.8f,
                         cap = StrokeCap.Round
                     )
                     drawLine(
@@ -1001,30 +1135,98 @@ private fun ChuzanInteractiveBoard(
                     )
                 }
 
+                // Legal move path lines when moving adjacent (clear visual guide from selected piece)
+                val selectedNode = gameState.selectedNode
+                if (selectedNode != null &&
+                    legalDestinations.isNotEmpty() &&
+                    !gameState.isCurrentPlayerFlying()
+                ) {
+                    val srcPt = pt(selectedNode)
+                    val dashPath = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                    for (dest in legalDestinations) {
+                        drawLine(
+                            color = LegalMoveGreen.copy(alpha = 0.55f * guidePulse),
+                            start = srcPt,
+                            end = pt(dest),
+                            strokeWidth = 4.2.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            pathEffect = dashPath
+                        )
+                    }
+                }
+
                 // Highlight newly formed mill line(s) ONLY during active celebration
                 if (activeMillBanner != null) {
                     val glowColor = if (activeMillBanner.type == ChuzanMillType.DOBER_CHUZAN) {
-                        DoberFlame.copy(alpha = 0.9f * pulse)
+                        DoberFlame.copy(alpha = 0.92f * millPulse)
                     } else {
-                        ChuzGold.copy(alpha = 0.85f * pulse)
+                        ChuzGold.copy(alpha = 0.88f * millPulse)
                     }
                     for (line in activeMillBanner.formedLines) {
                         drawLine(
                             color = glowColor,
                             start = pt(line[0]),
                             end = pt(line[2]),
-                            strokeWidth = 8.dp.toPx(),
+                            strokeWidth = 8.5.dp.toPx(),
                             cap = StrokeCap.Round
                         )
                     }
                 }
 
-                // 24 exact node points — ZERO destination/legal-move hint dots!
-                val nodeRadius = 5.5.dp.toPx()
+                // Subtle last-move footprint & destination aura
+                val lastVisual = gameState.lastMoveVisual
+                if (lastVisual != null && activeMoveVisual == null) {
+                    lastVisual.fromNode?.let { fromIdx ->
+                        if (gameState.board[fromIdx] == null) {
+                            drawCircle(
+                                color = ChuzGold.copy(alpha = 0.36f),
+                                radius = 8.dp.toPx(),
+                                center = pt(fromIdx),
+                                style = Stroke(width = 2.dp.toPx())
+                            )
+                        }
+                    }
+                    if (gameState.board[lastVisual.toNode] != null && gameState.selectedNode != lastVisual.toNode) {
+                        val lastR = (playSide * 0.056f).coerceIn(14.dp.toPx(), 23.dp.toPx()) * 1.24f
+                        drawCircle(
+                            color = ChuzGold.copy(alpha = 0.50f),
+                            radius = lastR,
+                            center = pt(lastVisual.toNode),
+                            style = Stroke(width = 2.2.dp.toPx())
+                        )
+                    }
+                }
+
+                // 24 exact carved node sockets
+                val nodeRadius = 5.8.dp.toPx()
                 for (i in 0 until ChuzanBoardGraph.NODE_COUNT) {
                     val c = pt(i)
-                    drawCircle(color = BoardNodeBorder, radius = nodeRadius + 1.5f, center = c)
+                    drawCircle(color = BoardNodeBorder, radius = nodeRadius + 1.6f, center = c)
                     drawCircle(color = BoardCreamTop, radius = nodeRadius * 0.72f, center = c)
+                }
+
+                // Legal move destination preview rings on tapped piece!
+                if (legalDestinations.isNotEmpty()) {
+                    val destOuterR = (playSide * 0.048f).coerceIn(12.dp.toPx(), 19.dp.toPx())
+                    for (dest in legalDestinations) {
+                        val c = pt(dest)
+                        drawCircle(
+                            color = LegalMoveGreen.copy(alpha = 0.18f + 0.14f * guidePulse),
+                            radius = destOuterR * (0.95f + 0.12f * guidePulse),
+                            center = c
+                        )
+                        drawCircle(
+                            color = LegalMoveGreen.copy(alpha = 0.75f + 0.25f * guidePulse),
+                            radius = destOuterR,
+                            center = c,
+                            style = Stroke(width = 2.6.dp.toPx())
+                        )
+                        drawCircle(
+                            color = LegalMoveGreen,
+                            radius = destOuterR * 0.34f,
+                            center = c
+                        )
+                    }
                 }
 
                 // Pieces
@@ -1034,15 +1236,29 @@ private fun ChuzanInteractiveBoard(
                     if (hideMovingTarget && activeMoveVisual.toNode == i) continue
                     val color = gameState.board[i] ?: continue
                     val isSelected = gameState.selectedNode == i
+                    val isCaptureTarget = i in captureTargets
+                    if (isCaptureTarget) {
+                        drawCircle(
+                            color = CaptureTargetRed.copy(alpha = 0.22f * guidePulse),
+                            radius = pieceRadius * 1.44f,
+                            center = pt(i)
+                        )
+                        drawCircle(
+                            color = CaptureTargetRed.copy(alpha = 0.85f * guidePulse),
+                            radius = pieceRadius * 1.28f,
+                            center = pt(i),
+                            style = Stroke(width = 2.6.dp.toPx())
+                        )
+                    }
                     drawWoodenPiece(
                         center = pt(i),
-                        radius = pieceRadius,
+                        radius = if (isSelected) pieceRadius * 1.10f else pieceRadius,
                         color = color,
                         isSelected = isSelected
                     )
                 }
 
-                // Smooth moving token interpolation overlay
+                // Smooth moving token interpolation overlay with subtle mid-flight lift
                 if (activeMoveVisual != null && activeMoveVisual.fromNode != null && moveProgress < 1f) {
                     val p0 = pt(activeMoveVisual.fromNode)
                     val p1 = pt(activeMoveVisual.toNode)
@@ -1050,9 +1266,10 @@ private fun ChuzanInteractiveBoard(
                         x = p0.x + (p1.x - p0.x) * moveProgress,
                         y = p0.y + (p1.y - p0.y) * moveProgress
                     )
+                    val lift = kotlin.math.sin(moveProgress * kotlin.math.PI.toFloat()) * 0.14f
                     drawWoodenPiece(
                         center = cur,
-                        radius = pieceRadius * 1.07f,
+                        radius = pieceRadius * (1.06f + lift),
                         color = activeMoveVisual.color,
                         isSelected = false
                     )
@@ -1065,10 +1282,12 @@ private fun ChuzanInteractiveBoard(
             for (nodeId in 0 until ChuzanBoardGraph.NODE_COUNT) {
                 val center = nodeCenterPx(nodeId)
                 val occupant = gameState.board[nodeId]
-                val desc = when (occupant) {
-                    ChuzanColor.RED -> "خانه $nodeId مهره قرمز"
-                    ChuzanColor.BLUE -> "خانه $nodeId مهره آبی"
-                    null -> "خانه $nodeId خالی"
+                val desc = when {
+                    nodeId in legalDestinations -> "خانه $nodeId مقصد مجاز"
+                    nodeId in captureTargets -> "خانه $nodeId مهره قابل حذف"
+                    occupant == ChuzanColor.RED -> "خانه $nodeId مهره قرمز"
+                    occupant == ChuzanColor.BLUE -> "خانه $nodeId مهره آبی"
+                    else -> "خانه $nodeId خالی"
                 }
                 Box(
                     modifier = Modifier
@@ -1085,7 +1304,7 @@ private fun ChuzanInteractiveBoard(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             role = Role.Button,
-                            onClick = { onNodeTap(nodeId) }
+                            onClick = { latestOnNodeTap(nodeId) }
                         )
                         .testTag("chuzan_node_$nodeId")
                 )
@@ -1107,21 +1326,21 @@ private fun DrawScope.drawWoodenPiece(
     if (isSelected) {
         drawCircle(
             color = Color(0xFFFACC15),
-            radius = radius * 1.28f,
+            radius = radius * 1.24f,
             center = center,
             style = Stroke(width = (radius * 0.22f).coerceAtLeast(3f))
         )
         drawCircle(
-            color = core.copy(alpha = 0.28f),
-            radius = radius * 1.42f,
+            color = Color(0xFFFACC15).copy(alpha = 0.22f),
+            radius = radius * 1.40f,
             center = center
         )
     }
 
     drawCircle(
-        color = Color.Black.copy(alpha = 0.34f),
-        radius = radius * 1.03f,
-        center = center + Offset(0f, radius * 0.14f)
+        color = Color.Black.copy(alpha = 0.36f),
+        radius = radius * 1.04f,
+        center = center + Offset(0f, radius * 0.16f)
     )
 
     drawCircle(
@@ -1135,15 +1354,22 @@ private fun DrawScope.drawWoodenPiece(
     )
 
     drawCircle(
-        color = lerp(core, light, 0.42f).copy(alpha = 0.55f),
+        color = lerp(core, light, 0.48f).copy(alpha = 0.58f),
         radius = radius * 0.72f,
         center = center,
         style = Stroke(width = (radius * 0.09f).coerceAtLeast(1.3f))
     )
 
     drawCircle(
+        color = dark.copy(alpha = 0.38f),
+        radius = radius * 0.40f,
+        center = center,
+        style = Stroke(width = (radius * 0.07f).coerceAtLeast(1.1f))
+    )
+
+    drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(light.copy(alpha = 0.55f), Color.Transparent),
+            colors = listOf(light.copy(alpha = 0.58f), Color.Transparent),
             center = center - Offset(radius * 0.28f, radius * 0.28f),
             radius = radius * 0.58f
         ),
@@ -1371,12 +1597,17 @@ private fun ChuzanGameOverOverlay(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            SummaryStatRow("مهره‌های باقیمانده", "${state.redStats.remainingPieces}", "${state.blueStats.remainingPieces}")
-                            SummaryStatRow("مهره‌های حذف‌شده حریف", "${state.redStats.capturedCount}", "${state.blueStats.capturedCount}")
-                            SummaryStatRow("مهره‌های ازدست‌رفته", "${state.redStats.lostCount}", "${state.blueStats.lostCount}")
-                            SummaryStatRow("تعداد حرکات", "${state.redStats.movesCount}", "${state.blueStats.movesCount}")
-                            SummaryStatRow("تعداد چوز", "${state.redStats.chuzCount}", "${state.blueStats.chuzCount}")
-                            SummaryStatRow("تعداد دوبرچوزان", "${state.redStats.doberChuzanCount}", "${state.blueStats.doberChuzanCount}")
+                            SummaryStatRow("مهره‌های باقیمانده", state.redStats.remainingPieces.toPersianDigits(), state.blueStats.remainingPieces.toPersianDigits())
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                            SummaryStatRow("حذف‌شده حریف", state.redStats.capturedCount.toPersianDigits(), state.blueStats.capturedCount.toPersianDigits())
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                            SummaryStatRow("ازدست‌رفته", state.redStats.lostCount.toPersianDigits(), state.blueStats.lostCount.toPersianDigits())
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                            SummaryStatRow("تعداد حرکات", state.redStats.movesCount.toPersianDigits(), state.blueStats.movesCount.toPersianDigits())
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                            SummaryStatRow("تعداد چوز", state.redStats.chuzCount.toPersianDigits(), state.blueStats.chuzCount.toPersianDigits())
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                            SummaryStatRow("تعداد دوبرچوزان", state.redStats.doberChuzanCount.toPersianDigits(), state.blueStats.doberChuzanCount.toPersianDigits())
                         }
                     }
                 }
@@ -1423,13 +1654,16 @@ private fun SummaryStatRow(
             text = label,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1.2f)
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1.25f)
         )
         Text(
             text = redValue,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
+            maxLines = 1,
             modifier = Modifier.weight(1f)
         )
         Text(
@@ -1437,6 +1671,7 @@ private fun SummaryStatRow(
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
+            maxLines = 1,
             modifier = Modifier.weight(1f)
         )
     }

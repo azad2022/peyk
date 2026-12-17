@@ -261,6 +261,85 @@ class PeykUiRobolectricTest {
     }
 
     @Test
+    fun `TelegramMessageBubble renders redesigned voice player with speed control and flat-waveform protection`() {
+        val voiceMsg = MessageEntity(
+            id = "m_voice",
+            chatId = "ch_voice",
+            senderId = "me",
+            senderName = "من",
+            type = MessageType.VOICE,
+            content = "",
+            filePath = "/tmp/fake_voice.m4a",
+            fileName = "voice_1.m4a",
+            fileSizeBytes = 14_200L,
+            durationSec = 8,
+            waveformCsv = List(28) { 100 }.joinToString(","),
+            status = MessageStatus.READ
+        )
+
+        var playbackState by androidx.compose.runtime.mutableStateOf(VoicePlaybackState())
+        var playToggleClicks = 0
+
+        composeRule.setContent {
+            PeykTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    TelegramMessageBubble(
+                        message = voiceMsg,
+                        isOutgoing = true,
+                        isGroup = false,
+                        isChannel = false,
+                        transferProgress = null,
+                        playbackState = playbackState,
+                        decodePoll = { null },
+                        getVideoThumbnail = { null },
+                        onSwipeReply = {},
+                        onReplyQuoteClick = {},
+                        onOpenImage = {},
+                        onOpenVideo = {},
+                        onOpenFile = {},
+                        onToggleVoicePlay = {
+                            playToggleClicks++
+                            playbackState = playbackState.copy(
+                                playingMessageId = voiceMsg.id,
+                                isPlaying = !playbackState.isPlaying,
+                                progress = 0.45f,
+                                currentSeconds = 4
+                            )
+                        },
+                        onSeekVoice = { _, _ -> },
+                        onCycleVoiceSpeed = {
+                            val next = when {
+                                playbackState.speedMultiplier < 1.25f -> 1.5f
+                                playbackState.speedMultiplier < 1.75f -> 2f
+                                else -> 1f
+                            }
+                            playbackState = playbackState.copy(speedMultiplier = next)
+                        },
+                        onToggleReaction = { _, _ -> },
+                        onShowActions = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("voice_bubble_m_voice", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("voice_waveform_m_voice", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("00:08 • پیام صوتی").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("voice_play_button_m_voice").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, playToggleClicks)
+        composeRule.onNodeWithText("00:04 / 00:08").assertIsDisplayed()
+        composeRule.onNodeWithTag("voice_speed_button_m_voice").assertIsDisplayed()
+        composeRule.onNodeWithText("1x").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("voice_speed_button_m_voice").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("1.5x").assertIsDisplayed()
+    }
+
+    @Test
     fun `ForwardTargetSheet excludes read-only channels and admin-only groups`() {
         val targets = listOf(
             PeerChatEntity(

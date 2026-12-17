@@ -356,6 +356,7 @@ private fun evaluateFlightOrientation(
 @Composable
 fun PeykRocketSplashScreen(
     onFinished: () -> Unit,
+    onWarmUpMainContent: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val buffer = remember { SplashStageScratchBuffer() }
@@ -367,6 +368,7 @@ fun PeykRocketSplashScreen(
         repeat(4) { withFrameNanos { } }
         var lastNanos = 0L
         var elapsedMs = 0f
+        var warmUpSignaled = false
         while (elapsedMs < SPLASH_DURATION_MS) {
             withFrameNanos { frameNanos ->
                 if (lastNanos != 0L) {
@@ -374,10 +376,18 @@ fun PeykRocketSplashScreen(
                     // teleports the 3D rocket across the sky.
                     val dtMs = ((frameNanos - lastNanos) / 1_000_000f).coerceIn(0f, 36f)
                     elapsedMs += dtMs
-                    timeline.floatValue = (elapsedMs / SPLASH_DURATION_MS).coerceIn(0f, 1f)
+                    val pNow = (elapsedMs / SPLASH_DURATION_MS).coerceIn(0f, 1f)
+                    timeline.floatValue = pNow
+                    if (!warmUpSignaled && pNow >= 0.45f) {
+                        warmUpSignaled = true
+                        onWarmUpMainContent()
+                    }
                 }
                 lastNanos = frameNanos
             }
+        }
+        if (!warmUpSignaled) {
+            onWarmUpMainContent()
         }
         timeline.floatValue = 1f
         onFinished()
@@ -418,8 +428,7 @@ fun PeykRocketSplashScreen(
                 for (ringIdx in 0 until 3) {
                     val ringP = (waveU + ringIdx * 0.33f) % 1f
                     val ringR = minDim * (0.14f + ringP * 0.32f)
-                    val ringFade = (1f - ringP).pow(1.45f) *
-                        (if (p > 0.85f) (1f - (p - 0.85f) / 0.13f).coerceIn(0f, 1f) * 0.34f else 0.34f)
+                    val ringFade = (1f - ringP).pow(1.45f) * 0.34f
                     if (ringFade > 0.006f) {
                         drawCircle(
                             color = (if (ringIdx % 2 == 0) SplashBrandTeal else SplashEmerald)
@@ -598,8 +607,7 @@ fun PeykRocketSplashScreen(
                     alpha = when {
                         p < 0.34f -> 0f
                         p < 0.48f -> ((p - 0.34f) / 0.14f).coerceIn(0f, 1f)
-                        p < 0.88f -> 1f
-                        else -> (1f - ((p - 0.88f) / 0.10f)).coerceIn(0f, 1f)
+                        else -> 1f
                     }
                     val enterU = ((p - 0.34f) / 0.14f).coerceIn(0f, 1f)
                     val easeOut = 1f - (1f - enterU).pow(2)
@@ -619,8 +627,7 @@ fun PeykRocketSplashScreen(
                     alpha = when {
                         p < 0.43f -> 0f
                         p < 0.57f -> ((p - 0.43f) / 0.14f).coerceIn(0f, 1f)
-                        p < 0.88f -> 1f
-                        else -> (1f - ((p - 0.88f) / 0.10f)).coerceIn(0f, 1f)
+                        else -> 1f
                     }
                     val subU = ((p - 0.43f) / 0.14f).coerceIn(0f, 1f)
                     translationY = if (p < 0.57f) (1f - subU).pow(2) * 18f else 0f
@@ -656,14 +663,11 @@ fun PeykRocketSplashScreen(
                     .height(4.dp)
             ) {
                 val p = timeline.floatValue
-                val fadeOut = if (p > 0.88f) (1f - ((p - 0.88f) / 0.10f)).coerceIn(0f, 1f) else 1f
-                if (fadeOut <= 0.01f) return@Canvas
-                val barProgress = ((p - 0.05f) / 0.83f).coerceIn(0f, 1f)
+                val barProgress = ((p - 0.04f) / 0.95f).coerceIn(0f, 1f)
                 val radius = CornerRadius(size.height * 0.5f, size.height * 0.5f)
                 drawRoundRect(
                     color = ProgressTrackColor,
-                    cornerRadius = radius,
-                    alpha = fadeOut
+                    cornerRadius = radius
                 )
                 if (barProgress > 0f) {
                     val fillW = size.width * barProgress
@@ -672,8 +676,7 @@ fun PeykRocketSplashScreen(
                         brush = SplashProgressBrush,
                         topLeft = Offset(startX, 0f),
                         size = Size(fillW, size.height),
-                        cornerRadius = radius,
-                        alpha = fadeOut
+                        cornerRadius = radius
                     )
                 }
             }

@@ -7,18 +7,23 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,7 +33,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,7 +54,10 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Poll
 import androidx.compose.material.icons.filled.Schedule
@@ -55,6 +65,7 @@ import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -85,9 +96,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -102,6 +115,7 @@ import com.example.data.local.ChatType
 import com.example.data.local.MessageStatus
 import com.example.data.local.PeerChatEntity
 import com.example.data.local.PeykDatabase
+import com.example.data.repository.ChatRepository
 import com.example.p2p.CallSignalingEvent
 import com.example.p2p.P2pPacket
 import com.example.ui.theme.AvatarPalette
@@ -110,6 +124,8 @@ import com.example.ui.theme.CallRejectRed
 import com.example.ui.theme.LocalChatPalette
 import com.example.ui.theme.OnlineGreen
 import com.example.ui.theme.TickReadBlue
+import com.example.ui.viewmodel.CallStage
+import com.example.ui.viewmodel.CallUiState
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -263,45 +279,123 @@ fun VoiceWaveformView(
     activeColor: Color,
     inactiveColor: Color,
     onSeek: ((Float) -> Unit)? = null,
+    showPlayheadThumb: Boolean = false,
+    isPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val bars = if (amplitudes.isEmpty()) {
-        listOf(24, 48, 35, 72, 60, 42, 85, 50, 32, 68, 90, 55, 40, 75, 62, 30, 58, 80, 44, 28)
-    } else {
-        amplitudes
-    }
-    val tapModifier = if (onSeek != null) {
-        Modifier.pointerInput(onSeek) {
-            detectTapGestures { offset ->
-                if (size.width > 0) {
-                    onSeek((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    val bars = remember(amplitudes) { sculptVoiceBars(amplitudes, targetCount = 30) }
+
+    val seekModifier = if (onSeek != null) {
+        Modifier
+            .pointerInput(onSeek, isRtl) {
+                detectTapGestures { offset ->
+                    if (size.width > 0) {
+                        val raw = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        onSeek(if (isRtl) 1f - raw else raw)
+                    }
                 }
             }
-        }
+            .pointerInput(onSeek, isRtl) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    if (size.width > 0) {
+                        val raw = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        onSeek(if (isRtl) 1f - raw else raw)
+                    }
+                }
+            }
     } else {
         Modifier
     }
-    Canvas(modifier = modifier.then(tapModifier)) {
+
+    Canvas(modifier = modifier.then(seekModifier)) {
         val count = bars.size.coerceAtLeast(1)
         val totalWidth = size.width
-        val slotWidth = totalWidth / count
-        val barWidth = (slotWidth * 0.58f).coerceAtLeast(2.5f)
         val maxHeight = size.height
+        val sidePad = if (showPlayheadThumb) 5.dp.toPx() else 2.dp.toPx()
+        val usableWidth = (totalWidth - sidePad * 2f).coerceAtLeast(1f)
+        val slotWidth = usableWidth / count
+        val barWidth = (slotWidth * 0.46f).coerceIn(2.2.dp.toPx(), 3.2.dp.toPx())
+        val corner = CornerRadius(barWidth / 2f, barWidth / 2f)
 
-        bars.forEachIndexed { index, amp ->
-            val ratio = (amp.coerceIn(10, 100) / 100f)
-            val barH = (maxHeight * ratio).coerceAtLeast(4f)
-            val x = index * slotWidth + (slotWidth - barWidth) / 2f
+        for (index in 0 until count) {
+            val amp = bars[index]
+            val ratio = (amp.coerceIn(14, 100) / 100f)
+            val barH = (maxHeight * ratio).coerceIn(4.dp.toPx(), maxHeight)
+            val logicalFraction = (index + 0.5f) / count.toFloat()
+            val xCenter = if (isRtl) {
+                totalWidth - sidePad - (index + 0.5f) * slotWidth
+            } else {
+                sidePad + (index + 0.5f) * slotWidth
+            }
+            val x = xCenter - barWidth / 2f
             val y = (maxHeight - barH) / 2f
-            val barProgress = (index + 1).toFloat() / count.toFloat()
-            val color = if (barProgress <= progress) activeColor else inactiveColor
+
+            val isPlayed = clampedProgress > 0f && logicalFraction <= clampedProgress
+            val color = if (isPlayed) activeColor else inactiveColor
             drawRoundRect(
                 color = color,
                 topLeft = Offset(x, y),
                 size = Size(barWidth, barH),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                cornerRadius = corner
             )
         }
+
+        if (showPlayheadThumb && (isPlaying || clampedProgress > 0f)) {
+            val thumbX = if (isRtl) {
+                totalWidth - sidePad - clampedProgress * usableWidth
+            } else {
+                sidePad + clampedProgress * usableWidth
+            }
+            val centerY = maxHeight / 2f
+            drawCircle(
+                color = activeColor.copy(alpha = 0.24f),
+                radius = 7.dp.toPx(),
+                center = Offset(thumbX, centerY)
+            )
+            drawCircle(
+                color = activeColor,
+                radius = 4.dp.toPx(),
+                center = Offset(thumbX, centerY)
+            )
+        }
+    }
+}
+
+private fun sculptVoiceBars(raw: List<Int>, targetCount: Int): List<Int> {
+    val defaultContour = listOf(
+        26, 44, 62, 38, 76, 88, 54, 42, 70, 92,
+        64, 48, 82, 58, 36, 68, 94, 72, 46, 80,
+        60, 34, 66, 86, 52, 40, 74, 56, 38, 28
+    )
+    if (raw.isEmpty()) return defaultContour.take(targetCount)
+
+    // Resample cleanly into targetCount bars
+    val resampled = (0 until targetCount).map { i ->
+        val srcIdx = ((i.toFloat() / (targetCount - 1).coerceAtLeast(1)) * (raw.size - 1))
+            .toInt()
+            .coerceIn(0, raw.lastIndex)
+        raw[srcIdx].coerceIn(10, 100)
+    }
+
+    val minVal = resampled.minOrNull() ?: 0
+    val maxVal = resampled.maxOrNull() ?: 0
+    // Prevent ugly flat brick walls when recordings are clipped at constant max/min amplitude
+    if (maxVal - minVal < 12) {
+        val avgScale = ((minVal + maxVal) / 200f).coerceIn(0.65f, 1.0f)
+        return (0 until targetCount).map { idx ->
+            val contour = defaultContour[idx % defaultContour.size]
+            (contour * avgScale).toInt().coerceIn(20, 96)
+        }
+    }
+
+    // Stretch dynamic contrast slightly so speech peaks and quiet gaps read clearly
+    val span = (maxVal - minVal).coerceAtLeast(1)
+    return resampled.map { v ->
+        val normalized = (v - minVal).toFloat() / span.toFloat()
+        (18f + normalized * 78f).toInt().coerceIn(18, 96)
     }
 }
 
@@ -708,76 +802,167 @@ fun IncomingCallBanner(
 ) {
     AnimatedVisibility(
         visible = event != null,
-        enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-        modifier = modifier
+        enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.90f, animationSpec = tween(220)),
+        exit = fadeOut(tween(170)) + scaleOut(targetScale = 0.92f, animationSpec = tween(170)),
+        modifier = modifier.fillMaxSize()
     ) {
         if (event != null) {
             val infinite = rememberInfiniteTransition(label = "ringPulse")
-            val alpha by infinite.animateFloat(
-                initialValue = 0.75f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
-                label = "ringAlpha"
+            val pulseScale by infinite.animateFloat(
+                initialValue = 1.0f,
+                targetValue = 1.24f,
+                animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse),
+                label = "ringScale"
             )
-            Surface(
-                color = Color(0xFF1A2530),
-                contentColor = Color.White,
-                shape = RoundedCornerShape(20.dp),
-                shadowElevation = 10.dp,
+            val badgeAccent = if (event.isVideo) Color(0xFF38BDF8) else CallAcceptGreen
+
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .pointerInput(event.callId) {
+                        detectTapGestures { /* Consume background taps while call modal is shown */ }
+                    }
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Row(
+                Surface(
+                    color = Color(0xFF131D29),
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(28.dp),
+                    shadowElevation = 20.dp,
+                    border = BorderStroke(1.5.dp, badgeAccent.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .widthIn(max = 356.dp)
+                        .testTag("incoming_call_dialog")
                 ) {
-                    PeerAvatar(name = event.peerName, colorIndex = 3, isOnline = true, size = 46.dp)
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = event.peerName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (event.isVideo) "تماس تصویری ورودی..." else "تماس صوتی ورودی...",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFB8C7D4).copy(alpha = alpha)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onReject(event) },
+                    Column(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(CallRejectRed)
-                            .testTag("incoming_call_reject")
+                            .fillMaxWidth()
+                            .padding(horizontal = 22.dp, vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.CallEnd,
-                            contentDescription = "رد تماس",
-                            tint = Color.White
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    IconButton(
-                        onClick = { onAccept(event) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(CallAcceptGreen)
-                            .testTag("incoming_call_accept")
-                    ) {
-                        Icon(
-                            imageVector = if (event.isVideo) Icons.Filled.Videocam else Icons.Filled.Call,
-                            contentDescription = "پاسخ به تماس",
-                            tint = Color.White
-                        )
+                        Surface(
+                            color = badgeAccent.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, badgeAccent.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (event.isVideo) Icons.Filled.Videocam else Icons.Filled.Call,
+                                    contentDescription = null,
+                                    tint = badgeAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (event.isVideo) "تماس تصویری ورودی" else "تماس صوتی ورودی",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = badgeAccent,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(98.dp)
+                                    .graphicsLayer {
+                                        scaleX = pulseScale
+                                        scaleY = pulseScale
+                                    }
+                                    .clip(CircleShape)
+                                    .background(badgeAccent.copy(alpha = 0.16f))
+                            )
+                            PeerAvatar(
+                                name = event.peerName,
+                                colorIndex = event.peerId.hashCode(),
+                                isOnline = true,
+                                size = 82.dp
+                            )
+                        }
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = event.peerName,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "در حال زنگ خوردن از طریق Wi-Fi Direct",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFB8C7D4),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Button(
+                                onClick = { onReject(event) },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CallRejectRed,
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                                    .testTag("incoming_call_reject")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CallEnd,
+                                    contentDescription = "رد تماس",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("رد تماس", fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+
+                            Button(
+                                onClick = { onAccept(event) },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CallAcceptGreen,
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                                    .testTag("incoming_call_accept")
+                            ) {
+                                Icon(
+                                    imageVector = if (event.isVideo) Icons.Filled.Videocam else Icons.Filled.Call,
+                                    contentDescription = "پاسخ به تماس",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("پاسخ", fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
                     }
                 }
             }
@@ -794,84 +979,296 @@ fun IncomingGameBanner(
 ) {
     AnimatedVisibility(
         visible = invite != null,
-        enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-        modifier = modifier
+        enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.90f, animationSpec = tween(220)),
+        exit = fadeOut(tween(170)) + scaleOut(targetScale = 0.92f, animationSpec = tween(170)),
+        modifier = modifier.fillMaxSize()
     ) {
         if (invite != null) {
+            val infinite = rememberInfiniteTransition(label = "gameInvitePulse")
+            val haloScale by infinite.animateFloat(
+                initialValue = 1.0f,
+                targetValue = 1.18f,
+                animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+                label = "gameHaloScale"
+            )
+            val accent = Color(0xFF38BDF8)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .pointerInput(invite.sessionId) {
+                        detectTapGestures { /* Consume background taps while invite modal is shown */ }
+                    }
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    color = Color(0xFF132032),
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(28.dp),
+                    shadowElevation = 20.dp,
+                    border = BorderStroke(1.5.dp, accent.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 356.dp)
+                        .testTag("incoming_game_dialog")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 22.dp, vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Surface(
+                            color = accent.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.SportsEsports,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "دعوت به بازی آنلاین محلی",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(92.dp)
+                                    .graphicsLayer {
+                                        scaleX = haloScale
+                                        scaleY = haloScale
+                                    }
+                                    .clip(CircleShape)
+                                    .background(accent.copy(alpha = 0.16f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFF0284C7), Color(0xFF0EA5E9))
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.SportsEsports,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                            }
+                        }
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = invite.gameTitle,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "دعوت از طرف ${invite.hostName} • اتصال مستقیم Wi-Fi Direct",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFB8C7D4),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Button(
+                                onClick = { onReject(invite) },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CallRejectRed,
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                                    .testTag("incoming_game_reject")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "رد دعوت بازی",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("رد دعوت", fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+
+                            Button(
+                                onClick = { onAccept(invite) },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CallAcceptGreen,
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                                    .testTag("incoming_game_accept")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = "شروع بازی",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("شروع بازی", fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ActiveCallMiniBar(
+    callState: CallUiState?,
+    onRestore: () -> Unit,
+    onToggleMute: () -> Unit,
+    onEndCall: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = callState != null && callState.stage != CallStage.ENDED,
+        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(180)),
+        exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.94f, animationSpec = tween(160)),
+        modifier = modifier
+    ) {
+        if (callState != null && callState.stage != CallStage.ENDED) {
+            val accent = if (callState.stage == CallStage.CONNECTED) {
+                Color(0xFF10B981)
+            } else {
+                Color(0xFF0EA5E9)
+            }
             Surface(
-                color = Color(0xFF172536),
+                color = Color(0xFF0F2924),
                 contentColor = Color.White,
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(18.dp),
                 shadowElevation = 10.dp,
+                border = BorderStroke(1.2.dp, accent.copy(alpha = 0.65f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(onClick = onRestore)
+                    .testTag("active_call_mini_bar")
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF0284C7)),
+                            .background(accent.copy(alpha = 0.22f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.SportsEsports,
+                            imageVector = if (callState.isVideo) Icons.Filled.Videocam else Icons.Filled.Call,
                             contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
+                            tint = accent,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "دعوت به بازی: ${invite.gameTitle}",
+                            text = callState.peerName,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val subtitle = when (callState.stage) {
+                            CallStage.CONNECTED -> {
+                                val kind = if (callState.isVideo) "تماس تصویری" else "تماس صوتی"
+                                "$kind • ${ChatRepository.formatDuration(callState.elapsedSeconds)} • لمس برای بازگشت"
+                            }
+                            else -> "در حال برقراری تماس • لمس برای بازگشت"
+                        }
                         Text(
-                            text = "از طرف ${invite.hostName} • آماده اجرا با Wi-Fi Direct",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFB8C7D4),
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFA7F3D0),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     IconButton(
-                        onClick = { onReject(invite) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(CallRejectRed)
-                            .testTag("incoming_game_reject")
+                        onClick = onToggleMute,
+                        modifier = Modifier.testTag("mini_call_mute_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "رد دعوت بازی",
-                            tint = Color.White
+                            imageVector = if (callState.isMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                            contentDescription = if (callState.isMuted) "فعال کردن میکروفون" else "بی‌صدا کردن میکروفون",
+                            tint = if (callState.isMuted) Color(0xFFFBBF24) else Color.White,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
                     IconButton(
-                        onClick = { onAccept(invite) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(CallAcceptGreen)
-                            .testTag("incoming_game_accept")
+                        onClick = onEndCall,
+                        modifier = Modifier.testTag("mini_call_end_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = "شروع بازی",
-                            tint = Color.White
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(CallRejectRed),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CallEnd,
+                                contentDescription = "قطع تماس",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.ScreenShare
@@ -167,7 +169,7 @@ fun CallScreen(
         val needed = buildList {
             if (!hasAudioPerm) add(Manifest.permission.RECORD_AUDIO)
             if (uiState.isVideo && !hasCameraPerm) add(Manifest.permission.CAMERA)
-            if (uiState.isVideo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPerm) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPerm) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
@@ -184,12 +186,12 @@ fun CallScreen(
     }
 
     BackHandler {
-        if (uiState.stage == CallStage.RINGING_INCOMING) {
-            viewModel.rejectIncomingCall()
+        if (uiState.stage == CallStage.ENDED) {
+            onNavigateBack()
         } else {
-            viewModel.endCall()
+            viewModel.minimizeCall()
+            onNavigateBack()
         }
-        onNavigateBack()
     }
 
     val backgroundBrush = if (uiState.isRemoteScreenSharing) {
@@ -346,7 +348,7 @@ fun CallScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(top = 18.dp, start = 20.dp, end = pipEndPadding),
+                    .padding(top = 18.dp, start = 122.dp, end = pipEndPadding),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -448,6 +450,45 @@ fun CallScreen(
                     .clip(RoundedCornerShape(16.dp))
                     .border(2.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
             )
+        }
+
+        if (uiState.stage != CallStage.ENDED) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.36f),
+                contentColor = Color.White,
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(top = 14.dp, start = 14.dp)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .clickable {
+                        viewModel.minimizeCall()
+                        onNavigateBack()
+                    }
+                    .testTag("call_minimize_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        contentDescription = "کوچک کردن صفحه تماس",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "کوچک کردن",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
         }
 
         Column(

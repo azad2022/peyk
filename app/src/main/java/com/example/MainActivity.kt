@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -9,12 +10,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,8 +26,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import androidx.activity.compose.BackHandler
@@ -67,9 +70,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.media.OngoingCallForegroundService
 import com.example.p2p.AuthSignalingEvent
 import com.example.p2p.CallSignalingEvent
 import com.example.p2p.P2pPacket
+import com.example.ui.components.ActiveCallMiniBar
 import com.example.ui.components.IncomingCallBanner
 import com.example.ui.components.IncomingGameBanner
 import com.example.ui.components.PeykRocketSplashScreen
@@ -97,6 +102,7 @@ import com.example.ui.theme.LocalChatPalette
 import com.example.ui.theme.LocalPeykSoundEngine
 import com.example.ui.theme.LocalSoundEffectsEnabled
 import com.example.ui.theme.PeykTheme
+import com.example.ui.viewmodel.CallStage
 import com.example.ui.viewmodel.CallViewModel
 import com.example.ui.viewmodel.ChatInfoViewModel
 import com.example.ui.viewmodel.ChatViewModel
@@ -108,24 +114,26 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
+
+    private var openActiveCallSignal by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleNotificationIntent(intent)
         val container = (application as PeykApplication).container
 
         setContent {
             var showSplash by rememberSaveable { mutableStateOf(true) }
-            var splashFinished by remember { mutableStateOf(false) }
             var mountMainContent by rememberSaveable { mutableStateOf(!showSplash) }
-            val onSplashFinished = remember { { splashFinished = true } }
-
-            LaunchedEffect(splashFinished) {
-                if (splashFinished && showSplash) {
+            val onWarmUpMainContent = remember {
+                {
                     mountMainContent = true
-                    // Warm 2 frames behind the opaque light sky so NavHost + HomeScreen
-                    // finish initial composition/layout before crossfading out.
-                    androidx.compose.runtime.withFrameNanos { }
-                    androidx.compose.runtime.withFrameNanos { }
+                }
+            }
+            val onSplashFinished = remember {
+                {
+                    mountMainContent = true
                     showSplash = false
                 }
             }
@@ -135,20 +143,37 @@ class MainActivity : ComponentActivity() {
                     if (mountMainContent || !showSplash) {
                         PeykMainShell(
                             container = container,
-                            showSplash = showSplash
+                            showSplash = showSplash,
+                            openActiveCallSignal = openActiveCallSignal
                         )
                     }
 
                     AnimatedVisibility(
                         visible = showSplash,
-                        exit = fadeOut(animationSpec = tween(durationMillis = 260))
+                        exit = fadeOut(animationSpec = tween(durationMillis = 180))
                     ) {
                         PeykRocketSplashScreen(
-                            onFinished = onSplashFinished
+                            onFinished = onSplashFinished,
+                            onWarmUpMainContent = onWarmUpMainContent
                         )
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        if (intent == null) return
+        val wantsCall = intent.action == OngoingCallForegroundService.ACTION_OPEN_ACTIVE_CALL ||
+            intent.getBooleanExtra(OngoingCallForegroundService.EXTRA_OPEN_ACTIVE_CALL, false)
+        if (wantsCall) {
+            openActiveCallSignal++
         }
     }
 }
@@ -156,7 +181,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PeykMainShell(
     container: AppContainer,
-    showSplash: Boolean
+    showSplash: Boolean,
+    openActiveCallSignal: Int
 ) {
     val settings by container.prefsRepository.settingsFlow.collectAsStateWithLifecycle(
         initialValue = com.example.data.prefs.UserSettings()
@@ -169,7 +195,8 @@ private fun PeykMainShell(
         PeykNavApp(
             container = container,
             settings = settings,
-            showSplash = showSplash
+            showSplash = showSplash,
+            openActiveCallSignal = openActiveCallSignal
         )
     }
 }
@@ -178,7 +205,8 @@ private fun PeykMainShell(
 private fun PeykNavApp(
     container: AppContainer,
     settings: com.example.data.prefs.UserSettings,
-    showSplash: Boolean
+    showSplash: Boolean,
+    openActiveCallSignal: Int
 ) {
     val visualStyle = settings.chatVisualStyle
     val completedSpotlightSections = settings.completedSpotlightSections
@@ -192,6 +220,10 @@ private fun PeykNavApp(
             }
         }
     }
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val isOnCallRoute = navBackStackEntry?.destination?.hasRoute<CallRoute>() == true
+    val activeCall by container.callSessionManager.activeCall.collectAsStateWithLifecycle()
+
     var incomingInvite by remember { mutableStateOf<CallSignalingEvent.IncomingInvite?>(null) }
     val incomingGameInvite by container.gameSessionManager.incomingInvite.collectAsStateWithLifecycle()
     var isAppUnlocked by rememberSaveable { mutableStateOf(false) }
@@ -201,9 +233,50 @@ private fun PeykNavApp(
 
     val requiresAppLock = isPreferencesHydrated && settings.appLockEnabled && !isAppUnlocked
 
+    val openOrRestoreCallRoute: (
+        callId: String,
+        peerId: String,
+        peerName: String,
+        isVideo: Boolean,
+        isIncoming: Boolean,
+        autoAccept: Boolean
+    ) -> Unit = remember(navController, container) {
+        { callId, peerId, peerName, isVideo, isIncoming, autoAccept ->
+            container.callSessionManager.restoreCall()
+            navController.navigate(
+                CallRoute(
+                    callId = callId,
+                    peerId = peerId,
+                    peerName = peerName,
+                    isVideo = isVideo,
+                    isIncoming = isIncoming,
+                    autoAccept = autoAccept
+                )
+            ) {
+                launchSingleTop = true
+            }
+        }
+    }
+
     LaunchedEffect(isPreferencesHydrated) {
         if (isPreferencesHydrated && !settings.appLockEnabled) {
             isAppUnlocked = true
+        }
+    }
+
+    LaunchedEffect(openActiveCallSignal) {
+        if (openActiveCallSignal > 0) {
+            val ongoing = container.callSessionManager.activeCall.value
+            if (ongoing != null && ongoing.stage != CallStage.ENDED && !isOnCallRoute) {
+                openOrRestoreCallRoute(
+                    ongoing.callId,
+                    ongoing.peerId,
+                    ongoing.peerName,
+                    ongoing.isVideo,
+                    ongoing.isIncoming,
+                    false
+                )
+            }
         }
     }
 
@@ -227,23 +300,23 @@ private fun PeykNavApp(
         if (invite != null && settings.callRingtoneEnabled) {
             container.soundEngine.startIncomingRingtone(invite.isVideo)
         } else {
-            container.soundEngine.stopCallTone()
+            container.soundEngine.stopIncomingRingtone()
+        }
+    }
+
+    LaunchedEffect(incomingGameInvite?.sessionId, incomingInvite?.callId, settings.soundEffectsEnabled) {
+        val gameInv = incomingGameInvite
+        if (incomingInvite == null && gameInv != null && settings.soundEffectsEnabled) {
+            container.soundEngine.startIncomingGameRingtone()
+        } else {
+            container.soundEngine.stopGameInviteTone()
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            container.soundEngine.stopCallTone()
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        var wasConnected = container.transportEngine.connection.value.isSocketConnected
-        container.transportEngine.connection.collect { conn ->
-            if (!wasConnected && conn.isSocketConnected) {
-                container.soundEngine.playPeerConnected()
-            }
-            wasConnected = conn.isSocketConnected
+            container.soundEngine.stopIncomingRingtone()
+            container.soundEngine.stopGameInviteTone()
         }
     }
 
@@ -310,30 +383,34 @@ private fun PeykNavApp(
                     onSetVisualStyle = vm::setVisualStyle,
                     onSetDarkMode = vm::setDarkMode,
                     onStartCallFromLog = { log ->
-                        val peerConnected = state.activeConnection.isSocketConnected &&
-                            (state.activeConnection.peerId == log.peerId ||
-                                container.transportEngine.getPeerIp(log.peerId) != null)
-                        if (!peerConnected) {
-                            vm.showFeedback("برای تماس با ${log.peerName} ابتدا از تب «دستگاه‌های نزدیک» متصل شوید.")
+                        val existing = activeCall
+                        if (existing != null && existing.stage != CallStage.ENDED && existing.peerId == log.peerId) {
+                            openOrRestoreCallRoute(
+                                existing.callId,
+                                existing.peerId,
+                                existing.peerName,
+                                existing.isVideo,
+                                existing.isIncoming,
+                                false
+                            )
                         } else {
-                            val callId = UUID.randomUUID().toString()
-                            container.transportEngine.sendPacketToPeer(
-                                log.peerId,
-                                P2pPacket.CallInvite(
-                                    callId = callId,
-                                    callerName = state.settings.displayName,
-                                    isVideo = log.isVideo
+                            val peerConnected = state.activeConnection.isSocketConnected &&
+                                (state.activeConnection.peerId == log.peerId ||
+                                    container.transportEngine.getPeerIp(log.peerId) != null)
+                            if (!peerConnected) {
+                                vm.showFeedback("برای تماس با ${log.peerName} ابتدا از تب «دستگاه‌های نزدیک» متصل شوید.")
+                            } else {
+                                val callId = UUID.randomUUID().toString()
+                                container.transportEngine.sendPacketToPeer(
+                                    log.peerId,
+                                    P2pPacket.CallInvite(
+                                        callId = callId,
+                                        callerName = state.settings.displayName,
+                                        isVideo = log.isVideo
+                                    )
                                 )
-                            )
-                            navController.navigate(
-                                CallRoute(
-                                    callId = callId,
-                                    peerId = log.peerId,
-                                    peerName = log.peerName,
-                                    isVideo = log.isVideo,
-                                    isIncoming = false
-                                )
-                            )
+                                openOrRestoreCallRoute(callId, log.peerId, log.peerName, log.isVideo, false, false)
+                            }
                         }
                     },
                     onClearCallLogs = vm::clearCallLogs,
@@ -369,15 +446,19 @@ private fun PeykNavApp(
                         navController.navigate(ChatInfoRoute(route.chatId))
                     },
                     onStartCall = { callId, peerId, peerName, isVideo ->
-                        navController.navigate(
-                            CallRoute(
-                                callId = callId,
-                                peerId = peerId,
-                                peerName = peerName,
-                                isVideo = isVideo,
-                                isIncoming = false
+                        val existing = activeCall
+                        if (existing != null && existing.stage != CallStage.ENDED && existing.peerId == peerId) {
+                            openOrRestoreCallRoute(
+                                existing.callId,
+                                existing.peerId,
+                                existing.peerName,
+                                existing.isVideo,
+                                existing.isIncoming,
+                                false
                             )
-                        )
+                        } else {
+                            openOrRestoreCallRoute(callId, peerId, peerName, isVideo, false, false)
+                        }
                     },
                     onOpenMediaViewer = { filePath, title, isVideo ->
                         navController.navigate(MediaViewerRoute(filePath, title, isVideo))
@@ -563,48 +644,66 @@ private fun PeykNavApp(
             }
         }
 
+        if (!isOnCallRoute) {
+            ActiveCallMiniBar(
+                callState = activeCall,
+                onRestore = {
+                    val call = activeCall
+                    if (call != null && call.stage != CallStage.ENDED) {
+                        openOrRestoreCallRoute(
+                            call.callId,
+                            call.peerId,
+                            call.peerName,
+                            call.isVideo,
+                            call.isIncoming,
+                            false
+                        )
+                    }
+                },
+                onToggleMute = { container.callSessionManager.toggleMute() },
+                onEndCall = { container.callSessionManager.endCall() },
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        }
+
         IncomingCallBanner(
             event = incomingInvite,
             onAccept = { invite ->
                 incomingInvite = null
-                container.soundEngine.stopCallTone()
+                container.soundEngine.stopIncomingRingtone()
                 container.transportEngine.sendPacket(P2pPacket.CallAccept(invite.callId))
-                navController.navigate(
-                    CallRoute(
-                        callId = invite.callId,
-                        peerId = invite.peerId,
-                        peerName = invite.peerName,
-                        isVideo = invite.isVideo,
-                        isIncoming = true,
-                        autoAccept = true
-                    )
+                openOrRestoreCallRoute(
+                    invite.callId,
+                    invite.peerId,
+                    invite.peerName,
+                    invite.isVideo,
+                    true,
+                    true
                 )
             },
             onReject = { invite ->
                 incomingInvite = null
-                container.soundEngine.stopCallTone()
+                container.soundEngine.stopIncomingRingtone()
                 container.soundEngine.playCallEnded()
                 container.transportEngine.sendPacket(P2pPacket.CallReject(invite.callId))
             },
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
+            modifier = Modifier.fillMaxSize()
         )
 
         IncomingGameBanner(
             invite = if (incomingInvite == null) incomingGameInvite else null,
             onAccept = { invite ->
+                container.soundEngine.stopGameInviteTone()
                 scope.launch {
                     val session = container.gameSessionManager.acceptIncomingInvite(invite)
                     navController.navigate(GamePlayRoute(session.sessionId))
                 }
             },
             onReject = { invite ->
+                container.soundEngine.stopGameInviteTone()
                 container.gameSessionManager.dismissOrRejectInvite(invite)
             },
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
+            modifier = Modifier.fillMaxSize()
         )
 
         if (!showSplash && requiresAppLock) {

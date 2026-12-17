@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
@@ -445,5 +446,73 @@ class ChuzanGameTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chuzan_gameover_overlay").assertDoesNotExist()
         assertNotNull(composeRule.onNodeWithTag("chuzan_turn_timer"))
+    }
+
+    @Test
+    fun `tapping a piece in movement phase previews legal destination points only`() {
+        val session = ActiveGameSession(
+            sessionId = "local_chuzan_preview_test",
+            gameId = BUILT_IN_CHUZAN_ID,
+            gameTitle = "چوزان",
+            isBuiltIn = true,
+            isLocalOnly = true,
+            isBotMode = false,
+            myPeerId = "local_p1",
+            myName = "شیرکو",
+            hostPeerId = "local_p1",
+            isHost = true,
+            syncMode = "turn_based",
+            minPlayers = 2,
+            maxPlayers = 2,
+            players = listOf(
+                GamePlayerInfo("local_p1", "شیرکو", 0, isHost = true),
+                GamePlayerInfo("local_p2", "دارا", 1, isHost = false)
+            ),
+            turnPeerId = "local_p1"
+        )
+
+        val board = MutableList<ChuzanColor?>(24) { null }
+        board[0] = ChuzanColor.RED
+        board[3] = ChuzanColor.RED
+        board[5] = ChuzanColor.RED
+        board[12] = ChuzanColor.RED
+        board[1] = ChuzanColor.BLUE // blocks node 1 adjacent to node 0
+        board[18] = ChuzanColor.BLUE
+        board[20] = ChuzanColor.BLUE
+        board[22] = ChuzanColor.BLUE
+
+        val moveState = ChuzanGameState(
+            mode = ChuzanMode.LOCAL_TWO_PLAYER,
+            board = board,
+            phase = ChuzanPhase.MOVEMENT,
+            currentTurn = ChuzanColor.RED,
+            redStats = ChuzanPlayerStats(ChuzanColor.RED, "شیرکو", inHand = 0, onBoard = 4),
+            blueStats = ChuzanPlayerStats(ChuzanColor.BLUE, "دارا", inHand = 0, onBoard = 4)
+        )
+
+        composeRule.setContent {
+            PeykTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    ChuzanGameView(
+                        session = session,
+                        sessionManager = sessionManager,
+                        initialForcedState = moveState
+                    )
+                }
+            }
+        }
+
+        // Before selecting a piece, node 7 and node 8 are plain empty points
+        composeRule.onNodeWithTag("chuzan_node_7").assertContentDescriptionEquals("خانه 7 خالی")
+        composeRule.onNodeWithTag("chuzan_node_8").assertContentDescriptionEquals("خانه 8 خالی")
+
+        // Tap RED piece at node 0 (neighbors are 1[occupied by BLUE], 7[empty], 8[empty])
+        composeRule.onNodeWithTag("chuzan_node_0").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("chuzan_node_7").assertContentDescriptionEquals("خانه 7 مقصد مجاز")
+        composeRule.onNodeWithTag("chuzan_node_8").assertContentDescriptionEquals("خانه 8 مقصد مجاز")
+        composeRule.onNodeWithTag("chuzan_node_1").assertContentDescriptionEquals("خانه 1 مهره آبی")
+        composeRule.onNodeWithTag("chuzan_node_2").assertContentDescriptionEquals("خانه 2 خالی")
     }
 }

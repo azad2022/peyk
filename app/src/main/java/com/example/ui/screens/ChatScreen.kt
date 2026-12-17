@@ -833,6 +833,7 @@ fun ChatScreen(
                             },
                             onToggleVoicePlay = { viewModel.toggleVoicePlayback(it) },
                             onSeekVoice = { m, frac -> viewModel.seekVoicePlayback(m, frac) },
+                            onCycleVoiceSpeed = { viewModel.cycleVoicePlaybackSpeed() },
                             onVotePoll = { m, idx -> viewModel.votePoll(m, idx) },
                             onToggleReaction = { m, emoji -> viewModel.toggleReaction(m, emoji) },
                             onShowActions = { actionTargetMessage = it },
@@ -1005,8 +1006,8 @@ fun ChatScreen(
                     } else if (uiState.voiceRecorderState.isRecording) {
                         val infinite = rememberInfiniteTransition(label = "recDot")
                         val dotScale by infinite.animateFloat(
-                            initialValue = 0.75f,
-                            targetValue = 1.25f,
+                            initialValue = 0.78f,
+                            targetValue = 1.24f,
                             animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse),
                             label = "dotScale"
                         )
@@ -1014,7 +1015,8 @@ fun ChatScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             IconButton(
                                 onClick = { viewModel.cancelVoiceRecording() },
@@ -1028,30 +1030,45 @@ fun ChatScreen(
                                     tint = CallRejectRed
                                 )
                             }
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .scale(dotScale)
-                                    .clip(CircleShape)
-                                    .background(CallRejectRed)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = ChatRepository.formatDuration(uiState.voiceRecorderState.elapsedSeconds),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            VoiceWaveformView(
-                                amplitudes = uiState.voiceRecorderState.liveAmplitudes,
-                                progress = 1f,
-                                activeColor = palette.accent,
-                                inactiveColor = palette.accent.copy(alpha = 0.3f),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(28.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(
+                                    alpha = if (palette.isDark) 0.56f else 0.50f
+                                ),
+                                border = BorderStroke(1.dp, CallRejectRed.copy(alpha = 0.42f)),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .scale(dotScale)
+                                            .clip(CircleShape)
+                                            .background(CallRejectRed)
+                                    )
+                                    Text(
+                                        text = ChatRepository.formatDuration(uiState.voiceRecorderState.elapsedSeconds),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    VoiceWaveformView(
+                                        amplitudes = uiState.voiceRecorderState.liveAmplitudes,
+                                        progress = 1f,
+                                        activeColor = palette.accent,
+                                        inactiveColor = palette.accent.copy(alpha = 0.3f),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(28.dp)
+                                    )
+                                }
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)

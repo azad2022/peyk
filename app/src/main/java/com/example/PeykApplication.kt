@@ -7,8 +7,10 @@ import com.example.data.repository.ChatRepository
 import com.example.games.GameSessionManager
 import com.example.games.PeykGamePackageManager
 import com.example.media.CallMediaEngine
+import com.example.media.CallSessionManager
 import com.example.media.PeykSoundEngine
 import com.example.media.VoiceRecorderPlayer
+import com.example.p2p.AuthSignalingEvent
 import com.example.p2p.P2pTransportEngine
 import com.example.p2p.WifiDirectManager
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +40,14 @@ class AppContainer(application: Application) {
     val voiceRecorderPlayer = VoiceRecorderPlayer(application)
     val callMediaEngine = CallMediaEngine(application)
     val soundEngine = PeykSoundEngine(application, prefsRepository)
+    val callSessionManager = CallSessionManager(
+        context = application,
+        transportEngine = transportEngine,
+        chatRepository = chatRepository,
+        prefsRepository = prefsRepository,
+        callMediaEngine = callMediaEngine,
+        soundEngine = soundEngine
+    )
     val gamePackageManager = PeykGamePackageManager(
         context = application,
         installedGameDao = database.installedGameDao()
@@ -68,9 +78,29 @@ class PeykApplication : Application() {
         container.transportEngine.onDiagnosticLog = { msg ->
             container.wifiDirectManager.logExternalEvent(msg)
         }
+        container.wifiDirectManager.onConnectionRequested = {
+            container.soundEngine.playConnectionRequest()
+        }
         container.wifiDirectManager.initialize()
+
         appScope.launch {
             container.chatRepository.ensureSavedMessagesExists()
+        }
+        appScope.launch {
+            var wasConnected = container.transportEngine.connection.value.isSocketConnected
+            container.transportEngine.connection.collect { conn ->
+                if (!wasConnected && conn.isSocketConnected) {
+                    container.soundEngine.playPeerConnected()
+                }
+                wasConnected = conn.isSocketConnected
+            }
+        }
+        appScope.launch {
+            container.transportEngine.authEvents.collect { event ->
+                if (event is AuthSignalingEvent.ChallengeReceived) {
+                    container.soundEngine.playConnectionRequest()
+                }
+            }
         }
     }
 }

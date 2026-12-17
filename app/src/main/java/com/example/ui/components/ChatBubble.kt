@@ -1,6 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -39,6 +44,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsOff
@@ -68,6 +74,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -79,7 +86,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -151,6 +161,7 @@ fun TelegramMessageBubble(
     onOpenFile: (MessageEntity) -> Unit,
     onToggleVoicePlay: (MessageEntity) -> Unit,
     onSeekVoice: (MessageEntity, Float) -> Unit,
+    onCycleVoiceSpeed: () -> Unit = {},
     onVotePoll: (MessageEntity, Int) -> Unit = { _, _ -> },
     onToggleReaction: (MessageEntity, String) -> Unit,
     onShowActions: (MessageEntity) -> Unit,
@@ -502,54 +513,178 @@ fun TelegramMessageBubble(
                         }
 
                         MessageType.VOICE -> {
-                            val isPlayingThis = playbackState.playingMessageId == message.id && playbackState.isPlaying
-                            val progress = if (playbackState.playingMessageId == message.id) playbackState.progress else 0f
+                            val isActiveMessage = playbackState.playingMessageId == message.id
+                            val isPlayingThis = isActiveMessage && playbackState.isPlaying
+                            val progress = if (isActiveMessage) playbackState.progress else 0f
                             val amps = remember(message.waveformCsv) {
                                 if (message.waveformCsv.isBlank()) emptyList()
                                 else message.waveformCsv.split(",").mapNotNull { it.toIntOrNull() }
                             }
+                            val haloScale = if (isPlayingThis) {
+                                val pulseTransition = rememberInfiniteTransition(label = "voicePlayPulse")
+                                val anim by pulseTransition.animateFloat(
+                                    initialValue = 1.0f,
+                                    targetValue = 1.18f,
+                                    animationSpec = infiniteRepeatable(tween(720), RepeatMode.Reverse),
+                                    label = "voiceHalo"
+                                )
+                                anim
+                            } else {
+                                1.0f
+                            }
+                            val speedLabel = when {
+                                playbackState.speedMultiplier >= 1.9f -> "2x"
+                                playbackState.speedMultiplier >= 1.4f -> "1.5x"
+                                else -> "1x"
+                            }
+                            val trackContainerColor = if (isOutgoing) {
+                                palette.accent.copy(alpha = if (palette.isDark) 0.14f else 0.11f)
+                            } else {
+                                metaColor.copy(alpha = if (palette.isDark) 0.12f else 0.08f)
+                            }
+                            val trackBorderColor = if (isPlayingThis) {
+                                palette.accent.copy(alpha = 0.55f)
+                            } else {
+                                palette.accent.copy(alpha = if (palette.isDark) 0.22f else 0.18f)
+                            }
+
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.widthIn(min = 210.dp)
+                                modifier = Modifier
+                                    .widthIn(min = 244.dp, max = 286.dp)
+                                    .padding(vertical = 2.dp)
+                                    .testTag("voice_bubble_${message.id}")
                             ) {
                                 Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(palette.accent)
-                                        .clickable { onToggleVoicePlay(message) },
-                                    contentAlignment = Alignment.Center
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.size(52.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = if (isPlayingThis) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                        contentDescription = if (isPlayingThis) "توقف" else "پخش پیام صوتی",
-                                        tint = palette.onAccent,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    VoiceWaveformView(
-                                        amplitudes = amps,
-                                        progress = progress,
-                                        activeColor = palette.accent,
-                                        inactiveColor = metaColor.copy(alpha = 0.35f),
-                                        onSeek = { frac -> onSeekVoice(message, frac) },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(26.dp)
-                                    )
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    val sec = if (playbackState.playingMessageId == message.id && playbackState.isPlaying) {
-                                        playbackState.currentSeconds
-                                    } else {
-                                        message.durationSec
+                                    if (isPlayingThis) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(46.dp)
+                                                .graphicsLayer {
+                                                    scaleX = haloScale
+                                                    scaleY = haloScale
+                                                }
+                                                .clip(CircleShape)
+                                                .background(palette.accent.copy(alpha = 0.24f))
+                                        )
                                     }
-                                    Text(
-                                        text = ChatRepository.formatDuration(sec),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = metaColor
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .shadow(if (isPlayingThis) 6.dp else 2.dp, CircleShape)
+                                            .clip(CircleShape)
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(
+                                                        palette.accent,
+                                                        palette.accent.copy(alpha = 0.82f)
+                                                    )
+                                                )
+                                            )
+                                            .clickable { onToggleVoicePlay(message) }
+                                            .testTag("voice_play_button_${message.id}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPlayingThis) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                            contentDescription = if (isPlayingThis) "توقف" else "پخش پیام صوتی",
+                                            tint = palette.onAccent,
+                                            modifier = Modifier.size(25.dp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Surface(
+                                        color = trackContainerColor,
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(0.8.dp, trackBorderColor),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        VoiceWaveformView(
+                                            amplitudes = amps,
+                                            progress = progress,
+                                            activeColor = palette.accent,
+                                            inactiveColor = metaColor.copy(alpha = 0.42f),
+                                            onSeek = { frac -> onSeekVoice(message, frac) },
+                                            showPlayheadThumb = isActiveMessage,
+                                            isPlaying = isPlayingThis,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(34.dp)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                .testTag("voice_waveform_${message.id}")
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            if (isPlayingThis) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(7.dp)
+                                                        .clip(CircleShape)
+                                                        .background(palette.accent)
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Filled.GraphicEq,
+                                                    contentDescription = null,
+                                                    tint = palette.accent,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                            val durationLabel = if (isActiveMessage && (isPlayingThis || progress > 0f)) {
+                                                "${ChatRepository.formatDuration(playbackState.currentSeconds)} / ${ChatRepository.formatDuration(message.durationSec)}"
+                                            } else {
+                                                "${ChatRepository.formatDuration(message.durationSec)} • پیام صوتی"
+                                            }
+                                            Text(
+                                                text = durationLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (isPlayingThis) textColor else metaColor,
+                                                maxLines = 1
+                                            )
+                                        }
+
+                                        if (isActiveMessage || playbackState.speedMultiplier != 1f) {
+                                            Surface(
+                                                color = palette.accent.copy(alpha = 0.18f),
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(0.7.dp, palette.accent.copy(alpha = 0.45f)),
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable(onClick = onCycleVoiceSpeed)
+                                                    .testTag("voice_speed_button_${message.id}")
+                                            ) {
+                                                Text(
+                                                    text = speedLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = palette.accent,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

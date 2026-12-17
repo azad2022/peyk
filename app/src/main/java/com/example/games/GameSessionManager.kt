@@ -247,7 +247,7 @@ class GameSessionManager(
         _activeSession.value = session
 
         if (transportEngine.connection.value.isSocketConnected) {
-            soundEngine?.playGameConnected()
+            soundEngine?.playGameInviteSent()
             transportEngine.sendPacket(
                 P2pPacket.GameInvite(
                     sessionId = sessionId,
@@ -269,6 +269,7 @@ class GameSessionManager(
     suspend fun acceptIncomingInvite(invite: P2pPacket.GameInvite): ActiveGameSession {
         leavePreviousNonLocalSession(invite.sessionId)
         _incomingInvite.value = null
+        soundEngine?.stopGameInviteTone()
         val settings = prefsRepository.settingsFlow.first()
         val myId = transportEngine.localDeviceId
         outgoingActionSeq.set(0)
@@ -345,6 +346,7 @@ class GameSessionManager(
     fun dismissOrRejectInvite(invite: P2pPacket.GameInvite) {
         if (_incomingInvite.value?.sessionId == invite.sessionId) {
             _incomingInvite.value = null
+            soundEngine?.stopGameInviteTone()
         }
         transportEngine.sendPacketToPeer(
             invite.hostPeerId,
@@ -482,7 +484,7 @@ class GameSessionManager(
                 if (event.invite.hostPeerId == transportEngine.localDeviceId) return
                 if (_activeSession.value?.sessionId == event.invite.sessionId) return
                 _incomingInvite.value = event.invite
-                soundEngine?.playGameInvite()
+                soundEngine?.startIncomingGameRingtone()
             }
 
             is GameSignalingEvent.JoinReceived -> {
@@ -675,6 +677,7 @@ class GameSessionManager(
                 if (p.peerId == transportEngine.localDeviceId) return
                 if (_incomingInvite.value?.sessionId == p.sessionId) {
                     _incomingInvite.value = null
+                    soundEngine?.stopGameInviteTone()
                     return
                 }
                 val current = _activeSession.value ?: return

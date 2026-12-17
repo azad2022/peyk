@@ -218,6 +218,7 @@ class WifiDirectManager(private val context: Context) {
 
     var onConnectionEstablished: ((info: WifiP2pInfo) -> Unit)? = null
     var onConnectionLost: (() -> Unit)? = null
+    var onConnectionRequested: ((peerName: String) -> Unit)? = null
     var onOperationFeedback: ((String) -> Unit)? = null
     var onDiscoveryActivityChanged: ((Boolean) -> Unit)? = null
 
@@ -304,6 +305,14 @@ class WifiDirectManager(private val context: Context) {
         }
         if (devices.size != prev.peers.size || targetPeer?.status != prev.peers.firstOrNull { it.deviceAddress == targetAddr }?.status) {
             appendDiag("PeerList (${devices.size}): $summary")
+        }
+        val newlyInvited = devices.firstOrNull { dev ->
+            dev.status == WifiP2pDevice.INVITED &&
+                dev.deviceAddress != targetAddr &&
+                prev.peers.firstOrNull { it.deviceAddress == dev.deviceAddress }?.status != WifiP2pDevice.INVITED
+        }
+        if (newlyInvited != null) {
+            onConnectionRequested?.invoke(newlyInvited.deviceName.ifBlank { "دستگاه مقابل" })
         }
 
         _state.update { current ->
@@ -774,6 +783,7 @@ class WifiDirectManager(private val context: Context) {
                 statusMessage = "در حال ارسال درخواست اتصال به $label..."
             )
         }
+        onConnectionRequested?.invoke(label)
         onOperationFeedback?.invoke("در حال ارسال درخواست اتصال به $label...")
 
         prepareClientBeforeConnect(
