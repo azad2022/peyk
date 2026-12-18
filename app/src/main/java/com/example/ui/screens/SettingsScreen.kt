@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneLocked
 import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.Security
@@ -102,6 +103,8 @@ import com.example.ui.components.AvatarCropDialog
 import com.example.ui.components.AvatarCropInput
 import com.example.ui.components.PeerAvatar
 import com.example.ui.components.PeykCenterNoticeHost
+import com.example.ui.components.PeykQrCardModel
+import com.example.ui.components.PeykQrCodeDialog
 import com.example.ui.theme.AppDarkMode
 import com.example.ui.theme.ChatVisualStyle
 import com.example.ui.theme.LocalChatPalette
@@ -129,7 +132,9 @@ fun SettingsScreen(
     uiState: SettingsUiState,
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
-    onOpenUserGuide: () -> Unit
+    onOpenUserGuide: () -> Unit,
+    onOpenQrScanner: (() -> Unit)? = null,
+    onBuildMyQrCardModel: (() -> PeykQrCardModel)? = null
 ) {
     val palette = LocalChatPalette.current
     val context = LocalContext.current
@@ -137,6 +142,7 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showEditProfileDialog by remember { mutableStateOf(false) }
+    var showMyQrDialog by remember { mutableStateOf(false) }
     var showConnectionPassDialog by remember { mutableStateOf(false) }
     var showAppLockDialog by remember { mutableStateOf(false) }
     var showClearMediaConfirm by remember { mutableStateOf(false) }
@@ -346,7 +352,17 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.width(10.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                IconButton(
+                                    onClick = { showMyQrDialog = true },
+                                    modifier = Modifier.testTag("settings_my_qr_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.QrCode2,
+                                        contentDescription = "QR کد اکانت من",
+                                        tint = palette.accent
+                                    )
+                                }
                                 OutlinedButton(
                                     onClick = { showEditProfileDialog = true },
                                     shape = RoundedCornerShape(12.dp),
@@ -1002,6 +1018,29 @@ fun SettingsScreen(
     if (showPrivacyPolicyDialog) {
         PrivacyPolicyDialog(
             onDismiss = { showPrivacyPolicyDialog = false }
+        )
+    }
+
+    if (showMyQrDialog) {
+        val qrModel = remember(settings.displayName, settings.avatarPath, uiState.localDeviceId, uiState.localWifiDeviceName) {
+            onBuildMyQrCardModel?.invoke() ?: PeykQrCardModel(
+                title = settings.displayName,
+                badgeLabel = "اکانت شخصی پیک",
+                subtitle = "شناسه: ${uiState.localDeviceId.take(8)}",
+                copyValue = uiState.localDeviceId,
+                copyLabel = "شناسه اکانت پیک",
+                qrPayload = com.example.p2p.PeykQrCodec.encodeAccount(
+                    peerId = uiState.localDeviceId,
+                    displayName = settings.displayName
+                ),
+                avatarPath = settings.avatarPath,
+                isAccount = true
+            )
+        }
+        PeykQrCodeDialog(
+            model = qrModel,
+            onDismiss = { showMyQrDialog = false },
+            onOpenScanner = onOpenQrScanner
         )
     }
 }

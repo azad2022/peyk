@@ -207,6 +207,34 @@ class WifiDirectManager(private val context: Context) {
     private var connectOperationSeq = 0L
     private var connectWatchdogRunnable: Runnable? = null
     private var goIpRetryCount = 0
+    private var pendingQrTargetName: String? = null
+    private var pendingQrTargetMac: String? = null
+    private var pendingQrExpiresAtMs: Long = 0L
+
+    fun findMatchingPeer(deviceName: String, deviceAddress: String): WifiP2pDevice? {
+        val cleanMac = deviceAddress.trim()
+        val hasUsableMac = cleanMac.isNotBlank() &&
+            !cleanMac.equals("02:00:00:00:00:00", ignoreCase = true) &&
+            !cleanMac.equals("00:00:00:00:00:00", ignoreCase = true)
+        val cleanName = deviceName.trim()
+        val peers = _state.value.peers
+        if (hasUsableMac) {
+            peers.firstOrNull { it.deviceAddress.equals(cleanMac, ignoreCase = true) }?.let { return it }
+        }
+        if (cleanName.isNotBlank()) {
+            peers.firstOrNull { it.deviceName.trim().equals(cleanName, ignoreCase = true) }?.let { return it }
+        }
+        return null
+    }
+
+    fun setPendingQrTarget(deviceName: String, deviceAddress: String) {
+        val cleanName = deviceName.trim()
+        val cleanMac = deviceAddress.trim()
+        if (cleanName.isBlank() && cleanMac.isBlank()) return
+        pendingQrTargetName = cleanName
+        pendingQrTargetMac = cleanMac
+        pendingQrExpiresAtMs = System.currentTimeMillis() + 45_000L
+    }
 
     private val _state = MutableStateFlow(
         WifiDirectState(isSupported = detectP2pHardwareSupported())
@@ -354,6 +382,22 @@ class WifiDirectManager(private val context: Context) {
         }
         failedPeerLabel?.let { label ->
             onOperationFeedback?.invoke("اتصال به $label ناموفق بود؛ در گوشی مقابل پنجره تایید را بررسی کنید")
+        }
+        val qrName = pendingQrTargetName
+        val qrMac = pendingQrTargetMac
+        if ((!qrName.isNullOrBlank() || !qrMac.isNullOrBlank()) &&
+            System.currentTimeMillis() < pendingQrExpiresAtMs &&
+            !_state.value.isConnected &&
+            _state.value.connectingPeerAddress == null
+        ) {
+            val matched = findMatchingPeer(qrName.orEmpty(), qrMac.orEmpty())
+            if (matched != null) {
+                pendingQrTargetName = null
+                pendingQrTargetMac = null
+                pendingQrExpiresAtMs = 0L
+                appendDiag("QR Peer پیدا شد: ${matched.deviceName}; اتصال خودکار...")
+                mainHandler.post { connectToPeer(matched) }
+            }
         }
     }
 

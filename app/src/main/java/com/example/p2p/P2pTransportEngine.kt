@@ -178,6 +178,16 @@ class P2pTransportEngine(
 
     private val approvedDownloadIds = ConcurrentHashMap.newKeySet<String>()
     private val inFlightLanPeers = ConcurrentHashMap.newKeySet<String>()
+    private val pendingRoomJoinRequests = ConcurrentHashMap<String, MutableSet<String>>()
+
+    enum class QrConnectOutcome {
+        ALREADY_CONNECTED,
+        CONNECTING_DIRECT_IP,
+        CONNECTING_WIFI_DIRECT,
+        SCANNING_NEARBY,
+        PERMISSION_REQUIRED,
+        CHAT_READY_OFFLINE
+    }
 
     @Volatile
     var onReceiveGamePackage: (suspend (sessionId: String, gameId: String, file: File) -> Result<Unit>)? = null
@@ -851,6 +861,52 @@ class P2pTransportEngine(
                 relayToOtherSessions(session.sessionId, packet)
             }
 
+            is P2pPacket.RoomJoinRequest -> {
+                val room = chatRepository.getChat(packet.chatId) ?: return
+                if (room.chatType != ChatType.GROUP && room.chatType != ChatType.CHANNEL) return
+                val joinerId = packet.requesterPeerId.ifBlank { session.peerId ?: return }
+                val joinerName = packet.requesterName.ifBlank { session.peerName.ifBlank { joinerId.take(8) } }
+                val existingMembers = chatRepository.getMembers(room.peerId)
+                if (existingMembers.none { it.memberId == joinerId }) {
+                    chatRepository.addMemberToRoom(
+                        room.peerId,
+                        GroupMemberEntity(
+                            chatId = room.peerId,
+                            memberId = joinerId,
+                            displayName = joinerName,
+                            role = MemberRole.MEMBER
+                        )
+                    )
+                }
+                val updatedMembers = chatRepository.getMembers(room.peerId)
+                val avatarB64 = chatRepository.encodeAvatarThumbnailBase64(room.avatarPath)
+                val dtos = updatedMembers.map { m ->
+                    RemoteMemberDto(
+                        memberId = if (m.memberId == "me") localDeviceId else m.memberId,
+                        displayName = m.displayName,
+                        roleName = m.role.name,
+                        isMuted = m.isMuted
+                    )
+                }
+                sendPacketToSession(
+                    session,
+                    P2pPacket.GroupSync(
+                        chatId = room.peerId,
+                        chatTypeName = room.chatType.name,
+                        title = room.displayName,
+                        description = room.description,
+                        inviteLink = room.inviteLink,
+                        ownerId = if (room.ownerId == "me") localDeviceId else room.ownerId,
+                        isPublic = room.isPublic,
+                        slowModeSec = room.slowModeSec,
+                        onlyAdminsCanPost = room.onlyAdminsCanPost,
+                        signMessages = room.signMessages,
+                        avatarBase64 = avatarB64,
+                        members = dtos
+                    )
+                )
+            }
+
             is P2pPacket.TypingState -> {
                 val resolvedChatId = if (packet.chatId.startsWith("grp_") || packet.chatId.startsWith("ch_")) {
                     packet.chatId
@@ -1405,6 +1461,18 @@ class P2pTransportEngine(
             )
         }
         runCatching { syncEligibleRoomsToSession(session, peerId) }
+        val queuedRoomIds = pendingRoomJoinRequests.remove(peerId).orEmpty() +
+            (pendingRoomJoinRequests.remove("*").orEmpty())
+        queuedRoomIds.forEach { roomChatId ->
+            sendPacketToSession(
+                session,
+                P2pPacket.RoomJoinRequest(
+                    chatId = roomChatId,
+                    requesterPeerId = localDeviceId,
+                    requesterName = settings.displayName
+                )
+            )
+        }
         runCatching { broadcastMeshPeerAnnouncements() }
 
         val directIds = activeDirectPeerIds()
@@ -1833,6 +1901,192 @@ class P2pTransportEngine(
         } else {
             sendPacket(packet)
         }
+    }
+
+    fun getLocalQrShareHint(): QrShareHint {
+        val wifi = wifiDirectManager.state.value
+        val pk = runCatching { meshIdentityStore.getOrCreateKeyPair().publicKeyBase64 }.getOrDefault("")
+        return QrShareHint(
+            localPeerId = localDeviceId,
+            wifiDeviceName = wifi.localDeviceName,
+            wifiMac = wifi.localDeviceAddress,
+            lanIp = findLocalShareableLanIp().orEmpty(),
+            publicKeyBase64 = pk
+        )
+    }
+
+    private fun findLocalShareableLanIp(): String? {
+        return runCatching {
+            val ifaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
+            var fallbackSiteLocal: String? = null
+            while (ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
+                        val ip = addr.hostAddress ?: continue
+                        val name = iface.name.lowercase()
+                        if (name.startsWith("wlan") || name.startsWith("ap") || name.startsWith("swlan")) {
+                            return@runCatching ip
+                        }
+                        if (fallbackSiteLocal == null) {
+                            fallbackSiteLocal = ip
+                        }
+                    }
+                }
+            }
+            fallbackSiteLocal
+        }.getOrNull()
+    }
+
+    suspend fun connectFromAccountQr(account: PeykQrTarget.AccountQr): QrConnectOutcome {
+        if (account.peerId == localDeviceId) return QrConnectOutcome.ALREADY_CONNECTED
+        if (account.publicKeyBase64.isNotBlank()) {
+            runCatching {
+                meshRouter.registerDirectPeer(account.peerId, account.displayName, account.publicKeyBase64)
+            }
+        }
+        chatRepository.ensurePeerChat(
+            peerId = account.peerId,
+            displayName = account.displayName,
+            deviceAddress = account.lanIp.ifBlank { account.wifiMac.ifBlank { "qr" } }
+        )
+        return initiateQrTransportConnection(
+            targetPeerId = account.peerId,
+            wifiDeviceName = account.wifiDeviceName,
+            wifiMac = account.wifiMac,
+            lanIp = account.lanIp
+        )
+    }
+
+    suspend fun joinAndConnectFromRoomQr(room: PeykQrTarget.RoomQr): QrConnectOutcome {
+        val settings = prefsRepository.settingsFlow.first()
+        val existing = chatRepository.getChat(room.chatId)
+        if (existing == null) {
+            val initialMembers = buildList {
+                add(
+                    GroupMemberEntity(
+                        chatId = room.chatId,
+                        memberId = "me",
+                        displayName = settings.displayName,
+                        avatarPath = settings.avatarPath,
+                        role = MemberRole.MEMBER
+                    )
+                )
+                val ownerOrHostId = room.ownerPeerId.ifBlank { room.hostPeerId }
+                if (ownerOrHostId.isNotBlank() && ownerOrHostId != localDeviceId) {
+                    add(
+                        GroupMemberEntity(
+                            chatId = room.chatId,
+                            memberId = ownerOrHostId,
+                            displayName = room.hostName.ifBlank { "مدیر" },
+                            role = MemberRole.OWNER
+                        )
+                    )
+                }
+            }
+            chatRepository.upsertRemoteGroupOrChannel(
+                chatId = room.chatId,
+                chatType = room.chatType,
+                title = room.title,
+                description = room.description,
+                inviteLink = room.inviteLink,
+                ownerId = room.ownerPeerId.ifBlank { room.hostPeerId },
+                isPublic = room.isPublic,
+                slowModeSec = room.slowModeSec,
+                onlyAdminsCanPost = room.onlyAdminsCanPost,
+                signMessages = room.signMessages,
+                myRole = MemberRole.MEMBER,
+                avatarBase64 = null,
+                members = initialMembers
+            )
+        }
+
+        val joinPacket = P2pPacket.RoomJoinRequest(
+            chatId = room.chatId,
+            requesterPeerId = localDeviceId,
+            requesterName = settings.displayName
+        )
+        val targetPeerId = room.hostPeerId.ifBlank { room.ownerPeerId }
+        val connectedHost = if (targetPeerId.isNotBlank()) {
+            activeAuthenticatedSessions().firstOrNull { it.peerId == targetPeerId }
+        } else null
+        if (connectedHost != null) {
+            sendPacketToSession(connectedHost, joinPacket)
+            return QrConnectOutcome.ALREADY_CONNECTED
+        }
+
+        val anySessions = activeAuthenticatedSessions()
+        if (anySessions.isNotEmpty()) {
+            anySessions.forEach { sendPacketToSession(it, joinPacket) }
+        }
+        val key = targetPeerId.ifBlank { "*" }
+        pendingRoomJoinRequests.getOrPut(key) { ConcurrentHashMap.newKeySet() }.add(room.chatId)
+
+        return initiateQrTransportConnection(
+            targetPeerId = targetPeerId,
+            wifiDeviceName = room.wifiDeviceName,
+            wifiMac = room.wifiMac,
+            lanIp = room.lanIp
+        )
+    }
+
+    private fun initiateQrTransportConnection(
+        targetPeerId: String,
+        wifiDeviceName: String,
+        wifiMac: String,
+        lanIp: String
+    ): QrConnectOutcome {
+        manualDisconnectUntilMs = 0L
+        if (targetPeerId.isNotBlank() && isPeerDirectlyConnected(targetPeerId)) {
+            return QrConnectOutcome.ALREADY_CONNECTED
+        }
+        val cleanIp = lanIp.trim()
+        var startedDirectIp = false
+        if (cleanIp.isNotBlank() && cleanIp != findLocalShareableLanIp()) {
+            val alreadyOnIp = sessions.values.any { !it.socket.isClosed && it.remoteIp == cleanIp }
+            if (!alreadyOnIp) {
+                startedDirectIp = true
+                scope.launch(Dispatchers.IO) {
+                    val socket = Socket()
+                    runCatching {
+                        socket.connect(InetSocketAddress(cleanIp, PORT_CONTROL), 3500)
+                        handleControlSocket(
+                            socket = socket,
+                            remoteIp = cleanIp,
+                            transportType = if (cleanIp.startsWith("192.168.49.")) TransportLinkType.WIFI_DIRECT else TransportLinkType.LAN_BRIDGE,
+                            isOutgoing = true
+                        )
+                    }.onFailure {
+                        runCatching { socket.close() }
+                    }
+                }
+            }
+        }
+
+        val matchedPeer = wifiDirectManager.findMatchingPeer(wifiDeviceName, wifiMac)
+        if (matchedPeer != null) {
+            wifiDirectManager.connectToPeer(matchedPeer)
+            return QrConnectOutcome.CONNECTING_WIFI_DIRECT
+        }
+
+        if (startedDirectIp) {
+            return QrConnectOutcome.CONNECTING_DIRECT_IP
+        }
+
+        if (wifiDeviceName.isNotBlank() || PeykQrCodec.isUsableMac(wifiMac)) {
+            wifiDirectManager.setPendingQrTarget(wifiDeviceName, wifiMac)
+            val readiness = wifiDirectManager.refreshScanReadiness()
+            if (readiness.isReadyToScan) {
+                val hasLiveSocket = _connection.value.isSocketConnected
+                wifiDirectManager.discoverPeers(allowExitEmptyHostGroup = !hasLiveSocket)
+                return QrConnectOutcome.SCANNING_NEARBY
+            }
+            return QrConnectOutcome.PERMISSION_REQUIRED
+        }
+        return QrConnectOutcome.CHAT_READY_OFFLINE
     }
 
     fun broadcastRoomSync(chat: PeerChatEntity, members: List<GroupMemberEntity>) {

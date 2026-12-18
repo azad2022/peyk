@@ -42,3 +42,7 @@ data class GamePlayRoute(val sessionId: String)
 
 @Serializable
 object SettingsRoute
+
+@Serializable
+object QrScannerRoute
+

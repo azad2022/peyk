@@ -63,6 +63,8 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings as SettingsIcon
@@ -156,6 +158,8 @@ import com.example.ui.components.MessageStatusTicks
 import com.example.ui.components.NearbyPeersRadarSection
 import com.example.ui.components.PeerAvatar
 import com.example.ui.components.PeykCenterNoticeHost
+import com.example.ui.components.PeykQrCardModel
+import com.example.ui.components.PeykQrCodeDialog
 import com.example.ui.components.ScanPrerequisitesDialog
 import com.example.ui.components.formatTimeShort
 import com.example.R
@@ -213,7 +217,9 @@ fun HomeScreen(
     onCompleteSpotlightTour: () -> Unit = {},
     onCompleteSpotlightSection: (String) -> Unit = { onCompleteSpotlightTour() },
     onRestartSpotlightTour: () -> Unit = {},
-    suspendAutoSpotlightTour: Boolean = false
+    suspendAutoSpotlightTour: Boolean = false,
+    onOpenQrScanner: () -> Unit = {},
+    onBuildMyQrCardModel: (() -> PeykQrCardModel)? = null
 ) {
     val palette = LocalChatPalette.current
     val context = LocalContext.current
@@ -223,6 +229,7 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     var isSearchVisible by remember { mutableStateOf(false) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
+    var showMyQrDialog by remember { mutableStateOf(false) }
     var showStyleDialog by remember { mutableStateOf(false) }
     var showFabMenu by remember { mutableStateOf(false) }
     var showScanPrerequisitesDialog by remember { mutableStateOf(false) }
@@ -470,26 +477,46 @@ fun HomeScreen(
                                     }
                                 }
 
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.14f),
-                                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.24f))
-                                ) {
-                                    IconButton(
-                                        onClick = {
-                                            val nextDark = when (uiState.settings.darkMode) {
-                                                AppDarkMode.DARK -> AppDarkMode.LIGHT
-                                                else -> AppDarkMode.DARK
-                                            }
-                                            onSetDarkMode(nextDark)
-                                        },
-                                        modifier = Modifier.size(48.dp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.White.copy(alpha = 0.14f),
+                                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.24f))
                                     ) {
-                                        Icon(
-                                            imageVector = if (palette.isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                                            contentDescription = "تغییر حالت شب و روز",
-                                            tint = Color.White
-                                        )
+                                        IconButton(
+                                            onClick = { showMyQrDialog = true },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("drawer_my_qr_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.QrCode2,
+                                                contentDescription = "QR کد اکانت من",
+                                                tint = Color.White
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.White.copy(alpha = 0.14f),
+                                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.24f))
+                                    ) {
+                                        IconButton(
+                                            onClick = {
+                                                val nextDark = when (uiState.settings.darkMode) {
+                                                    AppDarkMode.DARK -> AppDarkMode.LIGHT
+                                                    else -> AppDarkMode.DARK
+                                                }
+                                                onSetDarkMode(nextDark)
+                                            },
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (palette.isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                                contentDescription = "تغییر حالت شب و روز",
+                                                tint = Color.White
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -951,6 +978,15 @@ fun HomeScreen(
                                 triggerPrincipledScan()
                             }
                         )
+                        DropdownMenuItem(
+                            text = { Text("اسکن QR کد") },
+                            leadingIcon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
+                            onClick = {
+                                showFabMenu = false
+                                onOpenQrScanner()
+                            },
+                            modifier = Modifier.testTag("fab_menu_qr_scanner")
+                        )
                     }
                 }
             }
@@ -1147,6 +1183,20 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .testTag("profile_name_input")
                     )
+                    OutlinedButton(
+                        onClick = {
+                            showEditProfileDialog = false
+                            showMyQrDialog = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("profile_dialog_qr_button")
+                    ) {
+                        Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("نمایش QR کد اکانت من", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             },
             confirmButton = {
@@ -1169,6 +1219,29 @@ fun HomeScreen(
                     Text("بستن")
                 }
             }
+        )
+    }
+
+    if (showMyQrDialog) {
+        val qrModel = remember(uiState.settings.displayName, uiState.settings.avatarPath, uiState.wifiState.localDeviceName) {
+            onBuildMyQrCardModel?.invoke() ?: PeykQrCardModel(
+                title = uiState.settings.displayName,
+                badgeLabel = "اکانت شخصی پیک",
+                subtitle = "دستگاه: ${uiState.wifiState.localDeviceName}",
+                copyValue = uiState.wifiState.localDeviceName,
+                copyLabel = "نام دستگاه Wi-Fi Direct",
+                qrPayload = com.example.p2p.PeykQrCodec.encodeAccount(
+                    peerId = uiState.wifiState.localDeviceAddress.ifBlank { uiState.wifiState.localDeviceName },
+                    displayName = uiState.settings.displayName
+                ),
+                avatarPath = uiState.settings.avatarPath,
+                isAccount = true
+            )
+        }
+        PeykQrCodeDialog(
+            model = qrModel,
+            onDismiss = { showMyQrDialog = false },
+            onOpenScanner = onOpenQrScanner
         )
     }
 

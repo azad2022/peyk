@@ -1,21 +1,72 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# ==============================================================================
+# Peyk Release Hardening & Anti-Reverse-Engineering Rules (R8 Full Mode)
+# ==============================================================================
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# 1. Flatten package hierarchy and mask original Kotlin source file names.
+#    Play Console can still deobfuscate stack traces using mapping.txt.
+-repackageclasses 'o'
+-allowaccessmodification
+-renamesourcefileattribute P
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Preserve only metadata required for reflection-based serializers, annotations,
+# Kotlin metadata checks, and WebView JavaScript bridges.
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,JavascriptInterface
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# 2. Strip verbose, debug, and info logging calls in release builds.
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+
+# 3. Explicitly kept entry points (@androidx.annotation.Keep).
+-keep @androidx.annotation.Keep class * { *; }
+-keepclassmembers class * {
+    @androidx.annotation.Keep <fields>;
+    @androidx.annotation.Keep <methods>;
+}
+
+# 4. WebView @JavascriptInterface bridge contract (SandboxedGameWebView).
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# 5. Room Database generated implementation lookup (Class.forName("*_Impl")).
+-keep class * extends androidx.room.RoomDatabase {
+    <init>();
+}
+-keep class * extends com.example.data.local.PeykDatabase { *; }
+
+# 6. kotlinx.serialization (P2pPacket wire format, Navigation routes, Games, Mesh).
+#    Keeps serializer factories and descriptors while still obfuscating app logic.
+-if @kotlinx.serialization.Serializable class com.example.**
+-keepclassmembers class <1> {
+    static <1>$Companion Companion;
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-if @kotlinx.serialization.Serializable class com.example.**
+-keepclassmembers class <1>$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-if @kotlinx.serialization.Serializable class com.example.**
+-keep,includedescriptorclasses class <1>$$serializer { *; }
+
+# Keep @Serializable Navigation routes intact for NavController.toRoute<T>() / hasRoute<T>()
+-keep,includedescriptorclasses class com.example.ui.navigation.** { *; }
+
+# 7. Enums persisted by .name / Enum.valueOf() in Room, DataStore, and P2P packets.
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+-keep enum com.example.data.local.* { *; }
+-keep enum com.example.data.prefs.VideoCallQuality { *; }
+-keep enum com.example.ui.theme.ChatVisualStyle { *; }
+-keep enum com.example.ui.theme.AppDarkMode { *; }
+-keep enum com.example.p2p.mesh.PeerLinkKind { *; }
+
+# 8. Android Parcelable CREATOR contract.
+-keepclassmembers class * implements android.os.Parcelable {
+    public static final ** CREATOR;
+}

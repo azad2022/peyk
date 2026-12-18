@@ -15,6 +15,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.Keep
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -299,28 +300,11 @@ fun SandboxedGameWebView(
                                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             }
 
-                            val jsBridge = object {
-                                @JavascriptInterface
-                                fun getContextJson(): String = buildContextJson(currentSessionSnapshot())
-
-                                @JavascriptInterface
-                                fun sendAction(payloadJson: String) {
-                                    sessionManager.sendAction(payloadJson)
-                                }
-
-                                @JavascriptInterface
-                                fun broadcastState(stateJson: String, turnPeerId: String) {
-                                    sessionManager.broadcastState(turnPeerId, stateJson)
-                                }
-
-                                @JavascriptInterface
-                                fun finishGame(winnerPeerId: String, summaryText: String, scoresJson: String) {
-                                    val winnerName = currentSessionSnapshot().players
-                                        .firstOrNull { it.peerId == winnerPeerId }?.name
-                                        ?: winnerPeerId
-                                    sessionManager.finishGame(winnerPeerId, winnerName, summaryText, scoresJson)
-                                }
-                            }
+                            val jsBridge = PeykGameJsBridge(
+                                snapshotProvider = ::currentSessionSnapshot,
+                                contextJsonProvider = { buildContextJson(currentSessionSnapshot()) },
+                                sessionManager = sessionManager
+                            )
                             addJavascriptInterface(jsBridge, "AndroidPeykBridge")
 
                             webChromeClient = object : WebChromeClient() {
@@ -508,3 +492,36 @@ private fun serveLocalGameFile(extractRoot: File, relativePath: String): WebReso
     }
     return WebResourceResponse(mime, "utf-8", 200, "OK", headers, FileInputStream(target))
 }
+
+@Keep
+private class PeykGameJsBridge(
+    private val snapshotProvider: () -> ActiveGameSession,
+    private val contextJsonProvider: () -> String,
+    private val sessionManager: GameSessionManager
+) {
+    @Keep
+    @JavascriptInterface
+    fun getContextJson(): String = contextJsonProvider()
+
+    @Keep
+    @JavascriptInterface
+    fun sendAction(payloadJson: String) {
+        sessionManager.sendAction(payloadJson)
+    }
+
+    @Keep
+    @JavascriptInterface
+    fun broadcastState(stateJson: String, turnPeerId: String) {
+        sessionManager.broadcastState(turnPeerId, stateJson)
+    }
+
+    @Keep
+    @JavascriptInterface
+    fun finishGame(winnerPeerId: String, summaryText: String, scoresJson: String) {
+        val winnerName = snapshotProvider().players
+            .firstOrNull { it.peerId == winnerPeerId }?.name
+            ?: winnerPeerId
+        sessionManager.finishGame(winnerPeerId, winnerName, summaryText, scoresJson)
+    }
+}
+

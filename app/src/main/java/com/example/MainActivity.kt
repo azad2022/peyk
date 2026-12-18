@@ -70,13 +70,18 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.data.local.ChatType
+import com.example.data.local.PeerChatEntity
 import com.example.media.OngoingCallForegroundService
 import com.example.p2p.AuthSignalingEvent
 import com.example.p2p.CallSignalingEvent
 import com.example.p2p.P2pPacket
+import com.example.p2p.P2pTransportEngine
+import com.example.p2p.PeykQrCodec
 import com.example.ui.components.ActiveCallMiniBar
 import com.example.ui.components.IncomingCallBanner
 import com.example.ui.components.IncomingGameBanner
+import com.example.ui.components.PeykQrCardModel
 import com.example.ui.components.PeykRocketSplashScreen
 import com.example.ui.navigation.CallRoute
 import com.example.ui.navigation.ChatInfoRoute
@@ -86,8 +91,10 @@ import com.example.ui.navigation.GamePlayRoute
 import com.example.ui.navigation.GamesHubRoute
 import com.example.ui.navigation.HomeRoute
 import com.example.ui.navigation.MediaViewerRoute
+import com.example.ui.navigation.QrScannerRoute
 import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.UserGuideRoute
+import com.example.ui.screens.QrScannerScreen
 import com.example.ui.screens.CallScreen
 import com.example.ui.screens.ChatInfoScreen
 import com.example.ui.screens.ChatScreen
@@ -426,7 +433,27 @@ private fun PeykNavApp(
                     },
                     onCompleteSpotlightSection = vm::completeSpotlightSection,
                     onRestartSpotlightTour = vm::restartSpotlightTour,
-                    suspendAutoSpotlightTour = showSplash || requiresAppLock
+                    suspendAutoSpotlightTour = showSplash || requiresAppLock,
+                    onOpenQrScanner = {
+                        navController.navigate(QrScannerRoute)
+                    },
+                    onBuildMyQrCardModel = {
+                        val hint = container.transportEngine.getLocalQrShareHint()
+                        PeykQrCardModel(
+                            title = state.settings.displayName,
+                            badgeLabel = "اکانت شخصی پیک",
+                            subtitle = "شناسه: ${hint.localPeerId.take(8)} • ${hint.wifiDeviceName}",
+                            copyValue = hint.localPeerId,
+                            copyLabel = "شناسه اکانت پیک",
+                            qrPayload = PeykQrCodec.encodeAccount(
+                                peerId = hint.localPeerId,
+                                displayName = state.settings.displayName,
+                                hint = hint
+                            ),
+                            avatarPath = state.settings.avatarPath,
+                            isAccount = true
+                        )
+                    }
                 )
             }
 
@@ -524,7 +551,54 @@ private fun PeykNavApp(
                     },
                     completedSpotlightSections = completedSpotlightSections,
                     isPreferencesHydrated = isPreferencesHydrated,
-                    onCompleteSpotlightSection = completeSection
+                    onCompleteSpotlightSection = completeSection,
+                    onBuildChatQrCardModel = { targetChat: PeerChatEntity ->
+                        val hint = container.transportEngine.getLocalQrShareHint()
+                        if (targetChat.chatType == ChatType.DIRECT) {
+                            PeykQrCardModel(
+                                title = targetChat.displayName,
+                                badgeLabel = "اکانت مخاطب پیک",
+                                subtitle = "شناسه: ${targetChat.peerId.take(8)}",
+                                copyValue = targetChat.peerId,
+                                copyLabel = "شناسه کاربر پیک",
+                                qrPayload = PeykQrCodec.encodeAccount(
+                                    peerId = targetChat.peerId,
+                                    displayName = targetChat.displayName
+                                ),
+                                avatarPath = targetChat.avatarPath,
+                                avatarColorIndex = targetChat.avatarColorIndex,
+                                chatType = ChatType.DIRECT,
+                                isAccount = true
+                            )
+                        } else {
+                            val badge = when {
+                                targetChat.chatType == ChatType.CHANNEL && targetChat.isPublic -> "کانال عمومی پیک"
+                                targetChat.chatType == ChatType.CHANNEL -> "کانال خصوصی پیک"
+                                targetChat.isPublic -> "گروه عمومی پیک"
+                                else -> "گروه خصوصی پیک"
+                            }
+                            PeykQrCardModel(
+                                title = targetChat.displayName,
+                                badgeLabel = badge,
+                                subtitle = if (targetChat.chatType == ChatType.CHANNEL) {
+                                    "${state.members.size.coerceAtLeast(targetChat.memberCount)} مشترک"
+                                } else {
+                                    "${state.members.size.coerceAtLeast(targetChat.memberCount)} عضو"
+                                },
+                                copyValue = targetChat.inviteLink,
+                                copyLabel = "لینک دعوت آفلاین",
+                                qrPayload = PeykQrCodec.encodeRoom(
+                                    chat = targetChat,
+                                    localDisplayName = settings.displayName,
+                                    hint = hint
+                                ),
+                                avatarPath = targetChat.avatarPath,
+                                avatarColorIndex = targetChat.avatarColorIndex,
+                                chatType = targetChat.chatType,
+                                isAccount = false
+                            )
+                        }
+                    }
                 )
             }
 
@@ -639,7 +713,70 @@ private fun PeykNavApp(
                     uiState = state,
                     viewModel = vm,
                     onBack = { navController.popBackStack() },
-                    onOpenUserGuide = { navController.navigate(UserGuideRoute) }
+                    onOpenUserGuide = { navController.navigate(UserGuideRoute) },
+                    onOpenQrScanner = { navController.navigate(QrScannerRoute) },
+                    onBuildMyQrCardModel = {
+                        val hint = container.transportEngine.getLocalQrShareHint()
+                        PeykQrCardModel(
+                            title = state.settings.displayName,
+                            badgeLabel = "اکانت شخصی پیک",
+                            subtitle = "شناسه: ${hint.localPeerId.take(8)} • ${hint.wifiDeviceName}",
+                            copyValue = hint.localPeerId,
+                            copyLabel = "شناسه اکانت پیک",
+                            qrPayload = PeykQrCodec.encodeAccount(
+                                peerId = hint.localPeerId,
+                                displayName = state.settings.displayName,
+                                hint = hint
+                            ),
+                            avatarPath = state.settings.avatarPath,
+                            isAccount = true
+                        )
+                    }
+                )
+            }
+
+            composable<QrScannerRoute> {
+                val hint = remember(settings.displayName) { container.transportEngine.getLocalQrShareHint() }
+                val myQrModel = remember(settings.displayName, settings.avatarPath, hint) {
+                    PeykQrCardModel(
+                        title = settings.displayName,
+                        badgeLabel = "اکانت شخصی پیک",
+                        subtitle = "شناسه: ${hint.localPeerId.take(8)} • ${hint.wifiDeviceName}",
+                        copyValue = hint.localPeerId,
+                        copyLabel = "شناسه اکانت پیک",
+                        qrPayload = PeykQrCodec.encodeAccount(
+                            peerId = hint.localPeerId,
+                            displayName = settings.displayName,
+                            hint = hint
+                        ),
+                        avatarPath = settings.avatarPath,
+                        isAccount = true
+                    )
+                }
+                QrScannerScreen(
+                    localPeerId = container.transportEngine.localDeviceId,
+                    myQrCardModel = myQrModel,
+                    onBack = { navController.popBackStack() },
+                    onConnectAccountQr = { accountQr ->
+                        val outcome = container.transportEngine.connectFromAccountQr(accountQr)
+                        if (outcome == P2pTransportEngine.QrConnectOutcome.SCANNING_NEARBY) {
+                            container.wifiDirectManager.logExternalEvent("QR: جستجوی دستگاه نزدیک ${accountQr.displayName}")
+                        }
+                        accountQr.peerId
+                    },
+                    onJoinRoomQr = { roomQr ->
+                        container.transportEngine.joinAndConnectFromRoomQr(roomQr)
+                        roomQr.chatId
+                    },
+                    onOpenChat = { targetChatId ->
+                        navController.popBackStack()
+                        navController.navigate(ChatRoute(targetChatId))
+                    },
+                    onFindInviteSlug = { slug ->
+                        container.chatRepository.getRooms()
+                            .firstOrNull { it.inviteLink.equals(slug, ignoreCase = true) }
+                            ?.peerId
+                    }
                 )
             }
         }

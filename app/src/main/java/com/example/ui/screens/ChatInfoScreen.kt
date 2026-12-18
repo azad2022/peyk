@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material3.AlertDialog
@@ -96,9 +97,14 @@ import com.example.data.local.MemberRole
 import com.example.data.local.MessageEntity
 import com.example.data.local.MessageType
 import com.example.data.local.PeykDatabase
+import com.example.data.local.PeerChatEntity
 import com.example.data.repository.ChatRepository
+import com.example.p2p.PeykQrCodec
+import com.example.p2p.QrShareHint
 import com.example.ui.components.PeerAvatar
 import com.example.ui.components.PeykCenterNoticeHost
+import com.example.ui.components.PeykQrCardModel
+import com.example.ui.components.PeykQrCodeDialog
 import com.example.ui.spotlight.PeykSpotlightSections
 import com.example.ui.spotlight.SectionSpotlightAutoLauncher
 import com.example.ui.spotlight.SpotlightTourOverlay
@@ -123,7 +129,8 @@ fun ChatInfoScreen(
     onRoomDeleted: () -> Unit,
     completedSpotlightSections: Set<String> = emptySet(),
     isPreferencesHydrated: Boolean = false,
-    onCompleteSpotlightSection: (String) -> Unit = {}
+    onCompleteSpotlightSection: (String) -> Unit = {},
+    onBuildChatQrCardModel: ((PeerChatEntity) -> PeykQrCardModel)? = null
 ) {
     val palette = LocalChatPalette.current
     val clipboard = LocalClipboardManager.current
@@ -186,6 +193,7 @@ fun ChatInfoScreen(
     var showAddMemberDialog by remember { mutableStateOf(false) }
     var selectedMemberForAction by remember { mutableStateOf<GroupMemberEntity?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showQrDialog by remember { mutableStateOf(false) }
 
     val mediaMessages = remember(uiState.messages) {
         uiState.messages.filter { it.type == MessageType.IMAGE || it.type == MessageType.VIDEO }
@@ -240,6 +248,14 @@ fun ChatInfoScreen(
                                 imageVector = Icons.Filled.TipsAndUpdates,
                                 contentDescription = stringResource(R.string.spotlight_button_cd)
                             )
+                        }
+                    }
+                    if (chat.chatType != ChatType.SAVED_MESSAGES) {
+                        IconButton(
+                            onClick = { showQrDialog = true },
+                            modifier = Modifier.testTag("chat_info_qr_button")
+                        ) {
+                            Icon(Icons.Filled.QrCode2, contentDescription = "نمایش QR کد")
                         }
                     }
                     if (isRoom && isAdmin) {
@@ -418,6 +434,16 @@ fun ChatInfoScreen(
                                             style = MaterialTheme.typography.bodyMedium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { showQrDialog = true },
+                                        modifier = Modifier.testTag("chat_info_invite_qr_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.QrCode2,
+                                            contentDescription = "QR کد دعوت",
+                                            tint = palette.accent
                                         )
                                     }
                                     Icon(
@@ -600,6 +626,53 @@ fun ChatInfoScreen(
     )
 
     SpotlightTourOverlay(state = spotlightState)
+    }
+
+    if (showQrDialog && chat.chatType != ChatType.SAVED_MESSAGES) {
+        val qrModel = remember(chat.peerId, chat.displayName, chat.description, chat.inviteLink, uiState.members.size) {
+            onBuildChatQrCardModel?.invoke(chat) ?: run {
+                val badge = when (chat.chatType) {
+                    ChatType.CHANNEL -> if (chat.isPublic) "کانال عمومی پیک" else "کانال خصوصی پیک"
+                    ChatType.GROUP -> if (chat.isPublic) "گروه عمومی پیک" else "گروه خصوصی پیک"
+                    else -> "اکانت مخاطب پیک"
+                }
+                val payload = if (chat.chatType == ChatType.DIRECT) {
+                    PeykQrCodec.encodeAccount(peerId = chat.peerId, displayName = chat.displayName)
+                } else {
+                    PeykQrCodec.encodeRoom(
+                        chat = chat,
+                        localDisplayName = chat.displayName,
+                        hint = QrShareHint(
+                            localPeerId = chat.ownerId.ifBlank { "me" },
+                            wifiDeviceName = "",
+                            wifiMac = "",
+                            lanIp = "",
+                            publicKeyBase64 = ""
+                        )
+                    )
+                }
+                PeykQrCardModel(
+                    title = chat.displayName,
+                    badgeLabel = badge,
+                    subtitle = when (chat.chatType) {
+                        ChatType.CHANNEL -> "${uiState.members.size.coerceAtLeast(chat.memberCount)} مشترک"
+                        ChatType.GROUP -> "${uiState.members.size.coerceAtLeast(chat.memberCount)} عضو"
+                        else -> "شناسه: ${chat.peerId.take(8)}"
+                    },
+                    copyValue = if (isRoom) chat.inviteLink else chat.peerId,
+                    copyLabel = if (isRoom) "لینک دعوت آفلاین" else "شناسه کاربر پیک",
+                    qrPayload = payload,
+                    avatarPath = chat.avatarPath,
+                    avatarColorIndex = chat.avatarColorIndex,
+                    chatType = chat.chatType,
+                    isAccount = chat.chatType == ChatType.DIRECT
+                )
+            }
+        }
+        PeykQrCodeDialog(
+            model = qrModel,
+            onDismiss = { showQrDialog = false }
+        )
     }
 
     if (showEditDialog) {
