@@ -107,7 +107,7 @@ jobs:
             exit 1
           fi
 
-          actual_package="$("$AAPT" dump badging "$MARKET_APK" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
+          actual_package="$("$AAPT" dump badging "$MARKET_APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
           if [[ "$actual_package" != "peyk.azerakhsh.ir" ]]; then
             echo "Unexpected APK application ID: $actual_package"
             exit 1
