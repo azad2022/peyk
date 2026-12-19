@@ -105,43 +105,61 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Upload signed release candidates for independent verification
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: peyk-release-candidate-${{ github.run_number }}
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/playRelease/app-play-release.aab
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Verify package name and signing certificates
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p diagnostics
+          exec > >(tee -a diagnostics/release-verification.log) 2>&1
+
           MARKET_APK="app/build/outputs/apk/release/app-release.apk"
           PLAY_AAB="app/build/outputs/bundle/playRelease/app-play-release.aab"
-          test -s "$MARKET_APK"
-          test -s "$PLAY_AAB"
+          test -s "$MARKET_APK" || { echo "FAIL: market APK is missing: $MARKET_APK"; exit 1; }
+          test -s "$PLAY_AAB" || { echo "FAIL: Play AAB is missing: $PLAY_AAB"; exit 1; }
+          echo "APK bytes: $(stat -c '%s' "$MARKET_APK")"
+          echo "AAB bytes: $(stat -c '%s' "$PLAY_AAB")"
 
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1)"
-          test -n "$APKSIGNER"
-          test -n "$AAPT"
+          echo "SDK_ROOT=$SDK_ROOT"
+          echo "APKSIGNER=$APKSIGNER"
+          echo "AAPT=$AAPT"
+          test -x "$APKSIGNER" || { echo "FAIL: apksigner executable not found"; exit 1; }
+          test -x "$AAPT" || { echo "FAIL: aapt executable not found"; exit 1; }
 
+          "$APKSIGNER" verify --verbose --print-certs "$MARKET_APK" | tee diagnostics/market-apksigner.txt
           app_cert_sha256="$("$APKSIGNER" verify --verbose --print-certs "$MARKET_APK" | awk -F': ' '/certificate SHA-256 digest/ { gsub(":", "", $2); print toupper($2); exit }')"
           expected_app_cert_sha256="BCEDA4DB6212DBFB88B08B0B8BE7E5003768D46C2FD691899BE7F2969C862FD0"
-          if [[ "$app_cert_sha256" != "$expected_app_cert_sha256" ]]; then
-            echo "APK signing certificate does not match the retained PEYK app-signing key."
-            exit 1
-          fi
+          echo "Actual app signing SHA-256: $app_cert_sha256"
+          echo "Expected app signing SHA-256: $expected_app_cert_sha256"
+          [[ "$app_cert_sha256" == "$expected_app_cert_sha256" ]] || { echo "FAIL: APK certificate fingerprint mismatch"; exit 1; }
 
-          actual_package="$("$AAPT" dump badging "$MARKET_APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
-          if [[ "$actual_package" != "peyk.azerakhsh.ir" ]]; then
-            echo "Unexpected APK application ID: $actual_package"
-            exit 1
-          fi
+          "$AAPT" dump badging "$MARKET_APK" | tee diagnostics/market-apk-badging.txt
+          actual_package="$("$AAPT" dump badging "$MARKET_APK" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
+          echo "Actual applicationId: $actual_package"
+          [[ "$actual_package" == "peyk.azerakhsh.ir" ]] || { echo "FAIL: APK applicationId mismatch"; exit 1; }
 
-          jarsigner -verify "$PLAY_AAB" >/dev/null
+          jarsigner -verify -verbose "$PLAY_AAB" > diagnostics/play-aab-jarsigner.txt
+          keytool -printcert -jarfile "$PLAY_AAB" | tee diagnostics/play-aab-certificate.txt
           upload_cert_sha256="$(keytool -printcert -jarfile "$PLAY_AAB" | awk -F': ' '/SHA256:/ { gsub(":", "", $2); print toupper($2); exit }')"
           expected_upload_cert_sha256="7380435FBCCD2ED6B026AA7186FBC55F963DE20BAB2D68DFF23F585DCC1FB8FB"
-          if [[ "$upload_cert_sha256" != "$expected_upload_cert_sha256" ]]; then
-            echo "AAB upload certificate does not match the PEYK upload key."
-            exit 1
-          fi
-          echo "Verified applicationId=$actual_package and both expected SHA-256 signing certificates."
+          echo "Actual Play upload SHA-256: $upload_cert_sha256"
+          echo "Expected Play upload SHA-256: $expected_upload_cert_sha256"
+          [[ "$upload_cert_sha256" == "$expected_upload_cert_sha256" ]] || { echo "FAIL: AAB upload certificate fingerprint mismatch"; exit 1; }
 
+          echo "PASS: applicationId and both signing certificates verified."
       - name: Prepare release artifacts and mapping files
         shell: bash
         run: |
