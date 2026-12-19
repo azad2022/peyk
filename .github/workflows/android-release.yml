@@ -112,7 +112,7 @@ jobs:
           name: peyk-release-candidate-${{ github.run_number }}
           path: |
             app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/bundle/playRelease/app-play-release.aab
+            app/build/outputs/bundle/**/*.aab
           if-no-files-found: error
           retention-days: 7
 
@@ -124,16 +124,26 @@ jobs:
           exec > >(tee -a diagnostics/release-verification.log) 2>&1
 
           MARKET_APK="app/build/outputs/apk/release/app-release.apk"
-          PLAY_AAB="app/build/outputs/bundle/playRelease/app-play-release.aab"
           test -s "$MARKET_APK" || { echo "FAIL: market APK is missing: $MARKET_APK"; exit 1; }
+
+          mapfile -t PLAY_AABS < <(find app/build/outputs/bundle -type f -name '*.aab' -print | sort)
+          printf 'Discovered AAB files:\n'
+          printf ' - %s\n' "${PLAY_AABS[@]}"
+          if [[ "${#PLAY_AABS[@]}" -ne 1 ]]; then
+            echo "FAIL: expected exactly one Play AAB, found ${#PLAY_AABS[@]}."
+            exit 1
+          fi
+          PLAY_AAB="${PLAY_AABS[0]}"
           test -s "$PLAY_AAB" || { echo "FAIL: Play AAB is missing: $PLAY_AAB"; exit 1; }
+
+          echo "APK path: $MARKET_APK"
           echo "APK bytes: $(stat -c '%s' "$MARKET_APK")"
+          echo "AAB path: $PLAY_AAB"
           echo "AAB bytes: $(stat -c '%s' "$PLAY_AAB")"
 
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1)"
-          echo "SDK_ROOT=$SDK_ROOT"
           echo "APKSIGNER=$APKSIGNER"
           echo "AAPT=$AAPT"
           test -x "$APKSIGNER" || { echo "FAIL: apksigner executable not found"; exit 1; }
@@ -160,13 +170,16 @@ jobs:
           [[ "$upload_cert_sha256" == "$expected_upload_cert_sha256" ]] || { echo "FAIL: AAB upload certificate fingerprint mismatch"; exit 1; }
 
           echo "PASS: applicationId and both signing certificates verified."
+
       - name: Prepare release artifacts and mapping files
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p artifacts
           cp app/build/outputs/apk/release/app-release.apk "artifacts/peyk-${GITHUB_REF_NAME}-market.apk"
-          cp app/build/outputs/bundle/playRelease/app-play-release.aab "artifacts/peyk-${GITHUB_REF_NAME}-google-play.aab"
+          PLAY_AAB="$(find app/build/outputs/bundle -type f -name '*.aab' -print | sort | head -n 1)"
+          test -n "$PLAY_AAB"
+          cp "$PLAY_AAB" "artifacts/peyk-${GITHUB_REF_NAME}-google-play.aab"
           mkdir -p artifacts/mapping
           cp app/build/outputs/mapping/release/mapping.txt artifacts/mapping/market-mapping.txt
           cp app/build/outputs/mapping/playRelease/mapping.txt artifacts/mapping/google-play-mapping.txt
