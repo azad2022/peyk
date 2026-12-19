@@ -10,6 +10,8 @@ import android.provider.OpenableColumns
 import android.util.Base64
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import com.example.media.ApkInstallerHelper
+import com.example.media.FileOpenResult
 import com.example.media.InstalledAppItem
 import com.example.media.InstalledAppsHelper
 import com.example.media.copyUriContentToFile
@@ -691,7 +693,7 @@ class ChatRepository(
                 .ifBlank { fallbackSeg?.substringAfterLast('.', "")?.lowercase().orEmpty() }
             val resolvedMime = resolveMimeType(extFromName, rawMime)
 
-            val finalDisplayName = if (displayName.contains('.')) {
+            val rawDisplayName = if (displayName.contains('.')) {
                 displayName
             } else {
                 val guessedExt = runCatching {
@@ -699,9 +701,16 @@ class ChatRepository(
                 }.getOrNull()
                 if (!guessedExt.isNullOrBlank()) "$displayName.$guessedExt" else displayName
             }
+            val finalDisplayName = if (
+                resolvedMime == ApkInstallerHelper.APK_MIME_TYPE &&
+                !rawDisplayName.endsWith(".apk", ignoreCase = true)
+            ) {
+                "$rawDisplayName.apk"
+            } else {
+                rawDisplayName
+            }
 
-            val sanitized = finalDisplayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                .trim('_')
+            val sanitized = ApkInstallerHelper.normalizeApkDiskFileName(finalDisplayName, resolvedMime)
                 .ifBlank { "media_${System.currentTimeMillis()}" }
             val safeName = "${System.currentTimeMillis()}_$sanitized"
             val outFile = File(getMediaDir(), safeName)
@@ -815,32 +824,51 @@ class ChatRepository(
         }
     }
 
-    fun openFileWithSystem(filePath: String, mimeType: String?): Boolean {
+    fun openFileWithResult(
+        filePath: String,
+        mimeType: String?,
+        displayFileName: String? = null,
+        launchContext: Context = context
+    ): FileOpenResult {
         val file = File(filePath)
-        if (!file.exists()) return false
-        val ext = file.name.substringAfterLast('.', "").lowercase()
+        if (!file.exists()) return FileOpenResult.FileMissingOrInvalid
+        if (ApkInstallerHelper.isApkFile(displayFileName, filePath, mimeType)) {
+            return ApkInstallerHelper.installApk(launchContext, file)
+        }
+        val effectiveName = displayFileName?.takeIf { it.isNotBlank() } ?: file.name
+        val ext = effectiveName.substringAfterLast('.', "")
+            .ifBlank { file.name.substringAfterLast('.', "") }
+            .lowercase()
         val finalMime = resolveMimeType(ext, mimeType)
+        val effectiveContext = ApkInstallerHelper.findActivity(launchContext) ?: launchContext
         val uri = runCatching {
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        }.getOrNull() ?: return false
+        }.getOrNull() ?: return FileOpenResult.FileMissingOrInvalid
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, finalMime)
-            clipData = ClipData.newUri(context.contentResolver, file.name, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            clipData = ClipData.newUri(effectiveContext.contentResolver, file.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (effectiveContext !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         }
-        val canHandle = runCatching {
-            intent.resolveActivity(context.packageManager) != null
-        }.getOrDefault(false)
-        if (!canHandle) return false
         return runCatching {
             val chooser = Intent.createChooser(intent, "باز کردن فایل").apply {
-                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                clipData = ClipData.newUri(effectiveContext.contentResolver, file.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (effectiveContext !is android.app.Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
             }
-            context.startActivity(chooser)
-            true
-        }.getOrDefault(false)
+            effectiveContext.startActivity(chooser)
+            FileOpenResult.Opened
+        }.getOrElse {
+            FileOpenResult.InstallerUnavailable(isApk = false)
+        }
     }
+
+    fun openFileWithSystem(filePath: String, mimeType: String?): Boolean =
+        openFileWithResult(filePath, mimeType) is FileOpenResult.Opened
 
     fun shareFileWithSystem(filePath: String, mimeType: String?): Boolean {
         val file = File(filePath)
@@ -878,11 +906,14 @@ class ChatRepository(
         }
 
         fun resolveMimeType(ext: String, providedMime: String?): String {
+            if (ext.equals("apk", ignoreCase = true) || ApkInstallerHelper.isApkMimeAlias(providedMime)) {
+                return ApkInstallerHelper.APK_MIME_TYPE
+            }
             if (!providedMime.isNullOrBlank() && providedMime != "application/octet-stream") {
                 return providedMime
             }
             return when (ext.lowercase()) {
-                "apk" -> "application/vnd.android.package-archive"
+                "apk" -> ApkInstallerHelper.APK_MIME_TYPE
                 "zip" -> "application/zip"
                 "rar" -> "application/x-rar-compressed"
                 "7z" -> "application/x-7z-compressed"

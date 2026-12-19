@@ -4,24 +4,24 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.media.ExifInterface
 import android.net.Uri
 import com.example.data.local.ChatType
 import com.example.data.local.PeerChatEntity
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.EncodeHintType
-import com.google.zxing.MultiFormatReader
+import com.google.zxing.LuminanceSource
 import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.ReaderException
+import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.Dispatchers
@@ -295,7 +295,45 @@ object PeykQrCodec {
 
             val qrLeft = (cardWidth - 680f) / 2f
             val qrTop = 264f
-            canvas.drawBitmap(qrBitmap, null, RectF(qrLeft, qrTop, qrLeft + 680f, qrTop + 680f), null)
+            val qrSize = 680f
+            canvas.drawBitmap(qrBitmap, null, RectF(qrLeft, qrTop, qrLeft + qrSize, qrTop + qrSize), null)
+
+            // Draw the exact main app icon at the center of the exported QR card (safe under EC level H)
+            val iconDrawable = runCatching {
+                BitmapFactory.decodeResource(context.resources, com.example.R.drawable.peyk_icon_foreground)
+            }.getOrNull()
+            if (iconDrawable != null) {
+                val centerX = qrLeft + qrSize / 2f
+                val centerY = qrTop + qrSize / 2f
+                val outerRadius = 60f
+                val iconRadius = 52f
+                val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFFFFFFF.toInt()
+                    style = Paint.Style.FILL
+                }
+                val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFF0F172A.toInt()
+                    style = Paint.Style.STROKE
+                    strokeWidth = 4f
+                }
+                canvas.drawCircle(centerX, centerY, outerRadius, haloPaint)
+                canvas.drawCircle(centerX, centerY, outerRadius - 2f, ringPaint)
+
+                val clipPath = android.graphics.Path().apply {
+                    addCircle(centerX, centerY, iconRadius, android.graphics.Path.Direction.CW)
+                }
+                canvas.save()
+                canvas.clipPath(clipPath)
+                val destRect = RectF(
+                    centerX - iconRadius,
+                    centerY - iconRadius,
+                    centerX + iconRadius,
+                    centerY + iconRadius
+                )
+                canvas.drawBitmap(iconDrawable, null, destRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                canvas.restore()
+                iconDrawable.recycle()
+            }
 
             if (subtitle.isNotBlank()) {
                 canvas.drawText(subtitle.take(40), cardWidth / 2f, 1004f, subPaint)
@@ -311,42 +349,55 @@ object PeykQrCodec {
     }
 
     suspend fun decodeQrFromImageUri(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
-        val mlKitResult = runCatching {
-            val image = InputImage.fromFilePath(context, uri)
-            val scanner = BarcodeScanning.getClient(
-                BarcodeScannerOptions.Builder()
-                    .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                    .build()
-            )
-            try {
-                val barcodes = Tasks.await(scanner.process(image))
-                barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
-            } finally {
-                runCatching { scanner.close() }
-            }
-        }.getOrNull()
-        if (!mlKitResult.isNullOrBlank()) return@withContext mlKitResult
-
-        // Pure-Java ZXing fallback for images when GMS/ML Kit native binary isn't loaded
         runCatching {
-            val bmp = context.contentResolver.openInputStream(uri)?.use { stream ->
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, bounds)
-                val maxSide = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
-                val sample = (maxSide / 1200).coerceAtLeast(1)
-                context.contentResolver.openInputStream(uri)?.use { stream2 ->
-                    BitmapFactory.decodeStream(
-                        stream2,
-                        null,
-                        BitmapFactory.Options().apply { inSampleSize = sample }
-                    )
-                }
+            }
+            val maxSide = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+            var sample = 1
+            while (maxSide / (sample * 2) >= 1200) {
+                sample *= 2
+            }
+
+            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(
+                    stream,
+                    null,
+                    BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                )
             } ?: return@runCatching null
 
+            val rotationDeg = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { exifStream ->
+                    when (ExifInterface(exifStream).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                    )) {
+                        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                        else -> 0f
+                    }
+                } ?: 0f
+            }.getOrDefault(0f)
+
+            val workingBitmap = if (rotationDeg != 0f) {
+                val matrix = Matrix().apply { postRotate(rotationDeg) }
+                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true).also {
+                    if (it !== decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+
             try {
-                decodeQrFromBitmap(bmp)
+                decodeQrFromBitmap(workingBitmap)
             } finally {
-                bmp.recycle()
+                workingBitmap.recycle()
             }
         }.getOrNull()
     }
@@ -355,16 +406,35 @@ object PeykQrCodec {
         return runCatching {
             val width = bitmap.width
             val height = bitmap.height
+            if (width <= 0 || height <= 0) return@runCatching null
             val pixels = IntArray(width * height)
             bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
             val source = RGBLuminanceSource(width, height, pixels)
-            val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
             val hints = mapOf(
                 DecodeHintType.TRY_HARDER to true,
                 DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
                 DecodeHintType.CHARACTER_SET to "UTF-8"
             )
-            MultiFormatReader().decode(binaryBitmap, hints).text
+            val reader = QRCodeReader()
+            fun attempt(src: LuminanceSource): String? {
+                return tryDecode(reader, BinaryBitmap(HybridBinarizer(src)), hints)
+                    ?: tryDecode(reader, BinaryBitmap(GlobalHistogramBinarizer(src)), hints)
+            }
+            attempt(source) ?: attempt(source.invert())
         }.getOrNull()
+    }
+
+    private fun tryDecode(
+        reader: QRCodeReader,
+        bitmap: BinaryBitmap,
+        hints: Map<DecodeHintType, Any>
+    ): String? {
+        return try {
+            reader.decode(bitmap, hints)?.text?.takeIf { it.isNotBlank() }
+        } catch (_: ReaderException) {
+            null
+        } finally {
+            reader.reset()
+        }
     }
 }

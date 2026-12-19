@@ -26,17 +26,6 @@ val IranYekanXFontFamily = FontFamily(
     Font(R.font.yekanbakhfanum_extrablack, FontWeight.Black)
 )
 
-val SfProDisplayFontFamily = FontFamily(
-    Font(R.font.sfprodisplay_bold, FontWeight.Medium),
-    Font(R.font.sfprodisplay_bold, FontWeight.SemiBold),
-    Font(R.font.sfprodisplay_bold, FontWeight.Bold)
-)
-
-val RobotoNumericFontFamily = FontFamily(
-    Font(R.font.roboto_medium, FontWeight.Normal),
-    Font(R.font.roboto_medium, FontWeight.Medium)
-)
-
 val Typography = Typography(
     displayLarge = TextStyle(
         fontFamily = YekanBakhDisplayFontFamily,

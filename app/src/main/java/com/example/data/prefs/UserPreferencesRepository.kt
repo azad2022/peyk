@@ -13,6 +13,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -81,7 +83,13 @@ data class UserSettings(
     val allowMeshRelay: Boolean = true,
     val hasCompletedSpotlightTour: Boolean = false,
     val completedSpotlightSections: Set<String> = emptySet(),
-    val isPreferencesHydrated: Boolean = false
+    val isPreferencesHydrated: Boolean = false,
+    val ratingFirstLaunchAtMs: Long = 0L,
+    val ratingLaunchCount: Int = 0,
+    val ratingPromptCount: Int = 0,
+    val ratingSnoozeUntilMs: Long = 0L,
+    val ratingHasRated: Boolean = false,
+    val ratingNeverShowAgain: Boolean = false
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -106,6 +114,12 @@ class UserPreferencesRepository(private val context: Context) {
         val ALLOW_MESH_RELAY = booleanPreferencesKey("allow_mesh_relay")
         val SPOTLIGHT_TOUR_COMPLETED = booleanPreferencesKey("spotlight_tour_completed")
         val SPOTLIGHT_COMPLETED_SECTIONS = stringSetPreferencesKey("spotlight_completed_sections")
+        val RATING_FIRST_LAUNCH_AT_MS = longPreferencesKey("rating_first_launch_at_ms")
+        val RATING_LAUNCH_COUNT = intPreferencesKey("rating_launch_count")
+        val RATING_PROMPT_COUNT = intPreferencesKey("rating_prompt_count")
+        val RATING_SNOOZE_UNTIL_MS = longPreferencesKey("rating_snooze_until_ms")
+        val RATING_HAS_RATED = booleanPreferencesKey("rating_has_rated")
+        val RATING_NEVER_SHOW_AGAIN = booleanPreferencesKey("rating_never_show_again")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -143,7 +157,13 @@ class UserPreferencesRepository(private val context: Context) {
             allowMeshRelay = prefs[Keys.ALLOW_MESH_RELAY] ?: true,
             hasCompletedSpotlightTour = legacyCompleted || "home_chats" in effectiveSections,
             completedSpotlightSections = effectiveSections,
-            isPreferencesHydrated = true
+            isPreferencesHydrated = true,
+            ratingFirstLaunchAtMs = prefs[Keys.RATING_FIRST_LAUNCH_AT_MS] ?: 0L,
+            ratingLaunchCount = prefs[Keys.RATING_LAUNCH_COUNT] ?: 0,
+            ratingPromptCount = prefs[Keys.RATING_PROMPT_COUNT] ?: 0,
+            ratingSnoozeUntilMs = prefs[Keys.RATING_SNOOZE_UNTIL_MS] ?: 0L,
+            ratingHasRated = prefs[Keys.RATING_HAS_RATED] ?: false,
+            ratingNeverShowAgain = prefs[Keys.RATING_NEVER_SHOW_AGAIN] ?: false
         )
     }.flowOn(Dispatchers.IO)
 
@@ -357,6 +377,46 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SPOTLIGHT_TOUR_COMPLETED] = false
             prefs.remove(Keys.SPOTLIGHT_COMPLETED_SECTIONS)
+        }
+    }
+
+    suspend fun recordAppLaunchForRating(nowMs: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { prefs ->
+            val firstLaunch = prefs[Keys.RATING_FIRST_LAUNCH_AT_MS] ?: 0L
+            if (firstLaunch <= 0L) {
+                prefs[Keys.RATING_FIRST_LAUNCH_AT_MS] = nowMs
+            }
+            val currentLaunches = prefs[Keys.RATING_LAUNCH_COUNT] ?: 0
+            prefs[Keys.RATING_LAUNCH_COUNT] = currentLaunches + 1
+        }
+    }
+
+    suspend fun markRatingPromptShown() {
+        context.dataStore.edit { prefs ->
+            val currentCount = prefs[Keys.RATING_PROMPT_COUNT] ?: 0
+            prefs[Keys.RATING_PROMPT_COUNT] = currentCount + 1
+        }
+    }
+
+    suspend fun snoozeRatingPrompt(
+        days: Int = com.example.rating.CafeBazaarRatingHelper.SNOOZE_DAYS,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val snoozeMs = days.coerceAtLeast(1).toLong() * com.example.rating.CafeBazaarRatingHelper.DAY_MS
+        context.dataStore.edit { prefs ->
+            prefs[Keys.RATING_SNOOZE_UNTIL_MS] = nowMs + snoozeMs
+        }
+    }
+
+    suspend fun markAppRated() {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.RATING_HAS_RATED] = true
+        }
+    }
+
+    suspend fun setRatingNeverShowAgain(neverShow: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.RATING_NEVER_SHOW_AGAIN] = neverShow
         }
     }
 

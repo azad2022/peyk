@@ -36,7 +36,6 @@
 -keep class * extends androidx.room.RoomDatabase {
     <init>();
 }
--keep class * extends com.example.data.local.PeykDatabase { *; }
 
 # 6. kotlinx.serialization (P2pPacket wire format, Navigation routes, Games, Mesh).
 #    Keeps serializer factories and descriptors while still obfuscating app logic.
@@ -56,7 +55,7 @@
 -keep,includedescriptorclasses class com.example.ui.navigation.** { *; }
 
 # 7. Enums persisted by .name / Enum.valueOf() in Room, DataStore, and P2P packets.
--keepclassmembers enum * {
+-keepclassmembers enum com.example.** {
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }

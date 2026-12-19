@@ -9,7 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
-import androidx.camera.mlkit.vision.MlKitAnalyzer
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.view.CameraController
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
@@ -109,16 +109,15 @@ import com.example.data.local.ChatType
 import com.example.media.rememberPeykMediaLauncher
 import com.example.p2p.PeykQrCodec
 import com.example.p2p.PeykQrTarget
+import com.example.p2p.ZxingQrImageAnalyzer
 import com.example.ui.components.PeerAvatar
 import com.example.ui.components.PeykCenterNoticeHost
 import com.example.ui.components.PeykQrCardModel
 import com.example.ui.components.PeykQrCodeDialog
 import com.example.ui.theme.LocalChatPalette
 import com.example.ui.theme.OnlineGreen
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
 
 @Composable
 fun QrScannerScreen(
@@ -213,10 +212,13 @@ fun QrScannerScreen(
         parsedTarget = null
     }
 
+    val isScanPaused by rememberUpdatedState(scannedRawValue != null)
+
     val cameraController = remember(context) {
         LifecycleCameraController(context).apply {
             cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
             setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
+            imageAnalysisBackpressureStrategy = ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
         }
     }
 
@@ -232,31 +234,30 @@ fun QrScannerScreen(
         if (!hasCameraPermission) {
             onDispose { }
         } else {
-            val scannerOptions = BarcodeScannerOptions.Builder()
-                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                .build()
-            val barcodeScanner = BarcodeScanning.getClient(scannerOptions)
             val mainExecutor = ContextCompat.getMainExecutor(context)
-            val analyzer = MlKitAnalyzer(
-                listOf(barcodeScanner),
-                CameraController.COORDINATE_SYSTEM_VIEW_REFERENCED,
-                mainExecutor
-            ) { result ->
-                if (scannedRawValue != null) return@MlKitAnalyzer
-                val barcodes = result?.getValue(barcodeScanner) ?: return@MlKitAnalyzer
-                val match = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
-                if (!match.isNullOrBlank()) {
-                    currentHandleDecoded(match)
-                }
+            val analysisExecutor = Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "peyk-qr-zxing").apply { isDaemon = true }
             }
-            cameraController.setImageAnalysisAnalyzer(mainExecutor, analyzer)
+            val analyzer = ZxingQrImageAnalyzer(
+                minFrameIntervalMs = 140L,
+                isPaused = { isScanPaused },
+                onQrDecoded = { decoded ->
+                    mainExecutor.execute {
+                        if (!isScanPaused) {
+                            currentHandleDecoded(decoded)
+                        }
+                    }
+                }
+            )
+            cameraController.setImageAnalysisAnalyzer(analysisExecutor, analyzer)
             runCatching { cameraController.bindToLifecycle(lifecycleOwner) }
 
             onDispose {
+                analyzer.stop()
                 runCatching { cameraController.enableTorch(false) }
                 runCatching { cameraController.clearImageAnalysisAnalyzer() }
                 runCatching { cameraController.unbind() }
-                runCatching { barcodeScanner.close() }
+                runCatching { analysisExecutor.shutdownNow() }
             }
         }
     }

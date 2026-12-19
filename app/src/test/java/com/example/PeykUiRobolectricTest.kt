@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -651,7 +652,7 @@ class PeykUiRobolectricTest {
 
         composeRule.onNodeWithTag("nearby_vpn_warning_chip").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("nearby_gps_warning_chip").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("discover_peers_button").performClick()
+        composeRule.onNodeWithTag("discover_peers_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         assertFalse(discoverCalled)
@@ -827,7 +828,7 @@ class PeykUiRobolectricTest {
 
         connectPeerInvokedFor = null
         nearbyList.performScrollToNode(hasTestTag("peer_card_aa:bb:cc:dd:ee:02"))
-        composeRule.onNodeWithText("متصل").performClick()
+        composeRule.onNode(hasText("متصل") and hasClickAction()).performClick()
         composeRule.waitForIdle()
         assertEquals("peer_xyz", openedChatPeerId)
         assertEquals(null, connectPeerInvokedFor)

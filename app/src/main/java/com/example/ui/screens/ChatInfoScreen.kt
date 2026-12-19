@@ -101,10 +101,12 @@ import com.example.data.local.PeerChatEntity
 import com.example.data.repository.ChatRepository
 import com.example.p2p.PeykQrCodec
 import com.example.p2p.QrShareHint
+import androidx.compose.ui.platform.LocalContext
 import com.example.ui.components.PeerAvatar
 import com.example.ui.components.PeykCenterNoticeHost
 import com.example.ui.components.PeykQrCardModel
 import com.example.ui.components.PeykQrCodeDialog
+import com.example.ui.components.rememberApkInstallHandler
 import com.example.ui.spotlight.PeykSpotlightSections
 import com.example.ui.spotlight.SectionSpotlightAutoLauncher
 import com.example.ui.spotlight.SpotlightTourOverlay
@@ -133,9 +135,17 @@ fun ChatInfoScreen(
     onBuildChatQrCardModel: ((PeerChatEntity) -> PeykQrCardModel)? = null
 ) {
     val palette = LocalChatPalette.current
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val openFileWithInstallSupport = rememberApkInstallHandler(
+        context = context,
+        scope = scope,
+        snackbarHostState = snackbarHostState,
+        onOpenMessage = { msg, ctx -> viewModel.openFileResult(msg, ctx) },
+        onShareMessage = { msg -> viewModel.shareFile(msg) }
+    )
 
     val spotlightSteps = rememberChatInfoSpotlightSteps()
     val spotlightState = rememberSpotlightTourState(
@@ -253,7 +263,9 @@ fun ChatInfoScreen(
                     if (chat.chatType != ChatType.SAVED_MESSAGES) {
                         IconButton(
                             onClick = { showQrDialog = true },
-                            modifier = Modifier.testTag("chat_info_qr_button")
+                            modifier = Modifier
+                                .spotlightTarget(spotlightState, "chat_info_qr_button")
+                                .testTag("chat_info_qr_button")
                         ) {
                             Icon(Icons.Filled.QrCode2, contentDescription = "نمایش QR کد")
                         }
@@ -580,7 +592,7 @@ fun ChatInfoScreen(
                         item { EmptyInfoTabHint("هنوز فایلی ارسال نشده است") }
                     } else {
                         items(fileMessages, key = { it.id }) { msg ->
-                            SharedMediaRow(msg) { viewModel.openFile(msg) }
+                            SharedMediaRow(msg) { openFileWithInstallSupport(msg) }
                         }
                     }
                 }
@@ -590,7 +602,7 @@ fun ChatInfoScreen(
                         item { EmptyInfoTabHint("هنوز پیام صوتی ارسال نشده است") }
                     } else {
                         items(voiceMessages, key = { it.id }) { msg ->
-                            SharedMediaRow(msg) { viewModel.openFile(msg) }
+                            SharedMediaRow(msg) { openFileWithInstallSupport(msg) }
                         }
                     }
                 }

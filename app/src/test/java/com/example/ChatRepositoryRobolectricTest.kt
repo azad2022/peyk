@@ -262,6 +262,13 @@ class ChatRepositoryRobolectricTest {
 
     @Test
     fun `FileProvider resolves URIs for camera cache and media directory without IllegalArgumentException`() {
+        // AndroidX FileProvider caches PathStrategy statically per authority, while Robolectric
+        // allocates a fresh temp dataDir per test method. Clear sCache so test order cannot cause
+        // stale root mismatches.
+        val cacheField = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
+        val cache = cacheField.get(null) as? MutableMap<*, *>
+        synchronized(cache ?: Any()) { cache?.clear() }
+
         val camFile = File(repo.getCameraCacheDir(), "cam_test.jpg").apply { writeText("img") }
         val mediaFile = File(repo.getMediaDir(), "app_test.apk").apply { writeText("apk") }
         val authority = "${context.packageName}.fileprovider"

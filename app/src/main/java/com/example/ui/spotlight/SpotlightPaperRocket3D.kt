@@ -15,8 +15,8 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-internal const val ROCKET_IMPACT_FRACTION = 0.54f
-internal const val CARD_REVEAL_FRACTION = 0.56f
+internal const val ROCKET_IMPACT_FRACTION = 0.48f
+internal const val CARD_REVEAL_FRACTION = 0.50f
 
 internal class RocketVec3(var x: Float, var y: Float, var z: Float) {
     operator fun plus(o: RocketVec3) = RocketVec3(x + o.x, y + o.y, z + o.z)
@@ -81,6 +81,19 @@ class RocketStageScratchBuffer {
     internal val trailAlphas = FloatArray(14)
     internal val trailWidths = FloatArray(14)
     internal val reusablePath = Path()
+    internal val arcStart = MutableRocketVec3()
+    internal val arcMid = MutableRocketVec3()
+    internal val arcTarget = MutableRocketVec3()
+    internal val pPrev = MutableRocketVec3()
+    internal val pCurr = MutableRocketVec3()
+    internal val pNext = MutableRocketVec3()
+    internal val samplePt = MutableRocketVec3()
+    internal val forwardVec = MutableRocketVec3()
+    internal val accelVec = MutableRocketVec3()
+    internal val lateralVec = MutableRocketVec3()
+    internal val upHintVec = MutableRocketVec3()
+    internal val rightVec = MutableRocketVec3()
+    internal val upVec = MutableRocketVec3()
 
     internal val shards: Array<ShatterShardSeed> = Array(20) { i ->
         val angle = (i * 137.508f) * (PI / 180.0)
@@ -121,6 +134,47 @@ class RocketStageScratchBuffer {
  * Evaluates the 3D quadratic Bezier flight curve from launch point (or previous target)
  * soaring out toward the viewer in +Z and diving onto the new target center.
  */
+internal fun evaluateRocketArcPointInto(
+    out: MutableRocketVec3,
+    start2D: Offset,
+    target2D: Offset,
+    viewportWidth: Float,
+    viewportHeight: Float,
+    flightU: Float
+): MutableRocketVec3 {
+    val u = flightU.coerceIn(0f, 1f)
+    val e = u * u * (2.2f - 1.2f * u)
+
+    val p0x = start2D.x
+    val p0y = start2D.y
+    val p0z = 180f
+
+    val p2x = target2D.x
+    val p2y = target2D.y
+    val p2z = 0f
+
+    val midX = (p0x + p2x) * 0.5f
+    val midY = (p0y + p2y) * 0.5f
+    val dx = p2x - p0x
+    val dy = p2y - p0y
+    val dist = sqrt(dx * dx + dy * dy).coerceAtLeast(80f)
+    val arcLift = -(dist * 0.34f).coerceIn(110f, viewportHeight * 0.28f)
+    val sideSwirl = if (midX > viewportWidth * 0.5f) -dist * 0.18f else dist * 0.18f
+    val p1x = (midX + sideSwirl).coerceIn(48f, (viewportWidth - 48f).coerceAtLeast(49f))
+    val p1y = (midY + arcLift).coerceAtLeast(64f)
+    val p1z = 440f
+
+    val inv = 1f - e
+    val w0 = inv * inv
+    val w1 = 2f * inv * e
+    val w2 = e * e
+    return out.set(
+        p0x * w0 + p1x * w1 + p2x * w2,
+        p0y * w0 + p1y * w1 + p2y * w2,
+        p0z * w0 + p1z * w1 + p2z * w2
+    )
+}
+
 internal fun evaluateRocketArcPoint(
     start2D: Offset,
     target2D: Offset,
@@ -128,29 +182,9 @@ internal fun evaluateRocketArcPoint(
     viewportHeight: Float,
     flightU: Float
 ): RocketVec3 {
-    val u = flightU.coerceIn(0f, 1f)
-    // Eased progress: brisk launch & accelerating dive onto target
-    val e = u * u * (2.2f - 1.2f * u)
-
-    val p0 = RocketVec3(start2D.x, start2D.y, 180f)
-    val p2 = RocketVec3(target2D.x, target2D.y, 0f)
-
-    val midX = (start2D.x + target2D.x) * 0.5f
-    val midY = (start2D.y + target2D.y) * 0.5f
-    val dx = target2D.x - start2D.x
-    val dy = target2D.y - start2D.y
-    val dist = sqrt(dx * dx + dy * dy).coerceAtLeast(80f)
-    // Arc upward toward screen center and pop outward in +Z toward the camera
-    val arcLift = -(dist * 0.34f).coerceIn(110f, viewportHeight * 0.28f)
-    val sideSwirl = if (midX > viewportWidth * 0.5f) -dist * 0.18f else dist * 0.18f
-    val p1 = RocketVec3(
-        x = (midX + sideSwirl).coerceIn(48f, (viewportWidth - 48f).coerceAtLeast(49f)),
-        y = (midY + arcLift).coerceAtLeast(64f),
-        z = 440f
-    )
-
-    val inv = 1f - e
-    return p0 * (inv * inv) + p1 * (2f * inv * e) + p2 * (e * e)
+    val tmp = MutableRocketVec3()
+    evaluateRocketArcPointInto(tmp, start2D, target2D, viewportWidth, viewportHeight, flightU)
+    return RocketVec3(tmp.x, tmp.y, tmp.z)
 }
 
 private val ROCKET_SUN_DIR = RocketVec3(-0.35f, -0.75f, 0.56f).normalized()
@@ -163,6 +197,36 @@ internal fun DrawScope.drawOrigamiPaperRocketMesh(
     forward: RocketVec3,
     right: RocketVec3,
     up: RocketVec3,
+    modelScale: Float,
+    projectionPivot: Offset,
+    accent: Color,
+    trimColor: Color,
+    buffer: RocketStageScratchBuffer,
+    paperLight: Color = Color(0xFFF8FAFC),
+    paperShade: Color = Color(0xFFDBEAFE),
+    paperEdge: Color = Color.White
+) {
+    drawOrigamiPaperRocketMesh(
+        centerWorld = buffer.pCurr.set(centerWorld.x, centerWorld.y, centerWorld.z),
+        forward = buffer.forwardVec.set(forward.x, forward.y, forward.z),
+        right = buffer.rightVec.set(right.x, right.y, right.z),
+        up = buffer.upVec.set(up.x, up.y, up.z),
+        modelScale = modelScale,
+        projectionPivot = projectionPivot,
+        accent = accent,
+        trimColor = trimColor,
+        buffer = buffer,
+        paperLight = paperLight,
+        paperShade = paperShade,
+        paperEdge = paperEdge
+    )
+}
+
+internal fun DrawScope.drawOrigamiPaperRocketMesh(
+    centerWorld: MutableRocketVec3,
+    forward: MutableRocketVec3,
+    right: MutableRocketVec3,
+    up: MutableRocketVec3,
     modelScale: Float,
     projectionPivot: Offset,
     accent: Color,
@@ -315,17 +379,18 @@ internal fun DrawScope.drawSpotlightPaperRocketSequence(
             )
         }
 
-        // Compute 3D Aerodynamic Contrail along flight path (zero allocations via pre-sized arrays)
+        // Compute 3D Aerodynamic Contrail along flight path (zero heap allocations per frame)
         val trailSteps = buffer.trailOffsets.size
+        val samplePt = buffer.samplePt
         for (i in 0 until trailSteps) {
             val age = i / (trailSteps - 1f)
             val sampleU = (flightU - age * 0.26f).coerceAtLeast(0f)
-            val pt3 = evaluateRocketArcPoint(launchOrigin, targetCenter, w, h, sampleU)
-            val depth = (960f - pt3.z).coerceAtLeast(180f)
+            evaluateRocketArcPointInto(samplePt, launchOrigin, targetCenter, w, h, sampleU)
+            val depth = (960f - samplePt.z).coerceAtLeast(180f)
             val pScale = 960f / depth
             buffer.trailOffsets[i] = Offset(
-                targetCenter.x + (pt3.x - targetCenter.x) * pScale,
-                targetCenter.y + (pt3.y - targetCenter.y) * pScale
+                targetCenter.x + (samplePt.x - targetCenter.x) * pScale,
+                targetCenter.y + (samplePt.y - targetCenter.y) * pScale
             )
             buffer.trailAlphas[i] = (1f - age).pow(1.6f) * 0.78f
             buffer.trailWidths[i] = (1f - age) * 7.5f + 1.2f
@@ -342,24 +407,56 @@ internal fun DrawScope.drawSpotlightPaperRocketSequence(
             }
         }
 
-        // Compute 3D Airplane Frenet-Serret Frame (+Z forward, +Y up, +X right)
+        // Compute 3D Airplane Frenet-Serret Frame (+Z forward, +Y up, +X right) with zero allocations
         val eps = 0.014f
-        val pPrev = evaluateRocketArcPoint(launchOrigin, targetCenter, w, h, (flightU - eps).coerceAtLeast(0f))
-        val pCurr = evaluateRocketArcPoint(launchOrigin, targetCenter, w, h, flightU)
-        val pNext = evaluateRocketArcPoint(launchOrigin, targetCenter, w, h, (flightU + eps).coerceAtMost(1f))
+        val invEpsSq = 1f / (eps * eps)
+        val pPrev = evaluateRocketArcPointInto(buffer.pPrev, launchOrigin, targetCenter, w, h, (flightU - eps).coerceAtLeast(0f))
+        val pCurr = evaluateRocketArcPointInto(buffer.pCurr, launchOrigin, targetCenter, w, h, flightU)
+        val pNext = evaluateRocketArcPointInto(buffer.pNext, launchOrigin, targetCenter, w, h, (flightU + eps).coerceAtMost(1f))
 
-        val forward = (pNext - pPrev).normalized()
-        val accel = (pNext - pCurr * 2f + pPrev) * (1f / (eps * eps))
-        val lateral = accel - forward * accel.dot(forward)
-        // Screen-space upward is -Y; bank smoothly into turns
-        val upHint = (RocketVec3(0f, -1f, 0.35f) + lateral * 0.0012f).normalized()
-        val right = forward.cross(upHint).normalized()
-        val up = right.cross(forward).normalized()
+        val fwd = buffer.forwardVec.set(pNext.x - pPrev.x, pNext.y - pPrev.y, pNext.z - pPrev.z)
+        val fwdLen = sqrt(fwd.x * fwd.x + fwd.y * fwd.y + fwd.z * fwd.z).coerceAtLeast(1e-5f)
+        fwd.set(fwd.x / fwdLen, fwd.y / fwdLen, fwd.z / fwdLen)
+
+        val accel = buffer.accelVec.set(
+            (pNext.x - pCurr.x * 2f + pPrev.x) * invEpsSq,
+            (pNext.y - pCurr.y * 2f + pPrev.y) * invEpsSq,
+            (pNext.z - pCurr.z * 2f + pPrev.z) * invEpsSq
+        )
+        val accelDotFwd = accel.x * fwd.x + accel.y * fwd.y + accel.z * fwd.z
+        val lateral = buffer.lateralVec.set(
+            accel.x - fwd.x * accelDotFwd,
+            accel.y - fwd.y * accelDotFwd,
+            accel.z - fwd.z * accelDotFwd
+        )
+        val upHint = buffer.upHintVec.set(
+            lateral.x * 0.0012f,
+            -1f + lateral.y * 0.0012f,
+            0.35f + lateral.z * 0.0012f
+        )
+        val upHintLen = sqrt(upHint.x * upHint.x + upHint.y * upHint.y + upHint.z * upHint.z).coerceAtLeast(1e-5f)
+        upHint.set(upHint.x / upHintLen, upHint.y / upHintLen, upHint.z / upHintLen)
+
+        val right = buffer.rightVec.set(
+            fwd.y * upHint.z - fwd.z * upHint.y,
+            fwd.z * upHint.x - fwd.x * upHint.z,
+            fwd.x * upHint.y - fwd.y * upHint.x
+        )
+        val rightLen = sqrt(right.x * right.x + right.y * right.y + right.z * right.z).coerceAtLeast(1e-5f)
+        right.set(right.x / rightLen, right.y / rightLen, right.z / rightLen)
+
+        val up = buffer.upVec.set(
+            right.y * fwd.z - right.z * fwd.y,
+            right.z * fwd.x - right.x * fwd.z,
+            right.x * fwd.y - right.y * fwd.x
+        )
+        val upLen = sqrt(up.x * up.x + up.y * up.y + up.z * up.z).coerceAtLeast(1e-5f)
+        up.set(up.x / upLen, up.y / upLen, up.z / upLen)
 
         val modelScale = 44f * (1f + 0.12f * sin(flightU * PI.toFloat()))
         drawOrigamiPaperRocketMesh(
             centerWorld = pCurr,
-            forward = forward,
+            forward = fwd,
             right = right,
             up = up,
             modelScale = modelScale,

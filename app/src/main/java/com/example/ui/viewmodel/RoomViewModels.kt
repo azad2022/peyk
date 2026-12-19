@@ -237,18 +237,42 @@ class ChatInfoViewModel(
         }
     }
 
-    fun openFile(message: MessageEntity): Boolean {
+    fun openFileResult(
+        message: MessageEntity,
+        launchContext: android.content.Context? = null
+    ): com.example.media.FileOpenResult {
+        val path = message.filePath ?: return com.example.media.FileOpenResult.FileMissingOrInvalid
+        return if (launchContext != null) {
+            container.chatRepository.openFileWithResult(path, message.mimeType, message.fileName, launchContext)
+        } else {
+            container.chatRepository.openFileWithResult(path, message.mimeType, message.fileName)
+        }
+    }
+
+    fun shareFile(message: MessageEntity): Boolean {
         val path = message.filePath ?: return false
-        val opened = container.chatRepository.openFileWithSystem(path, message.mimeType)
-        if (!opened) {
-            val isApk = message.fileName?.endsWith(".apk", ignoreCase = true) == true
-            feedbackMessage.value = if (isApk) {
-                "باز کردن مستقیم APK توسط سیستم یا گوگل پلی محدود است؛ می‌توانید آن را ذخیره یا اشتراک‌گذاری کنید"
-            } else {
-                "برنامه‌ای برای باز کردن این فرمت روی گوشی یافت نشد"
+        return container.chatRepository.shareFileWithSystem(path, message.mimeType)
+    }
+
+    fun openFile(message: MessageEntity): Boolean {
+        val result = openFileResult(message)
+        if (result !is com.example.media.FileOpenResult.Opened) {
+            feedbackMessage.value = when (result) {
+                com.example.media.FileOpenResult.NeedsInstallPermission ->
+                    "برای نصب برنامه، مجوز «نصب برنامه‌های ناشناس» را برای پیک فعال کنید"
+                com.example.media.FileOpenResult.CorruptOrUnreadableApk ->
+                    "فایل APK ناقص یا آسیب‌دیده است؛ لطفاً دوباره دریافت کنید"
+                com.example.media.FileOpenResult.FileMissingOrInvalid ->
+                    "فایل در حافظه برنامه پیدا نشد"
+                is com.example.media.FileOpenResult.InstallerUnavailable -> if (result.isApk) {
+                    "نصب‌کننده برنامه روی گوشی یافت نشد یا محدود شده است؛ می‌توانید فایل را اشتراک‌گذاری کنید"
+                } else {
+                    "برنامه‌ای برای باز کردن این فرمت روی گوشی یافت نشد"
+                }
+                com.example.media.FileOpenResult.Opened -> null
             }
         }
-        return opened
+        return result is com.example.media.FileOpenResult.Opened
     }
 
     class Factory(

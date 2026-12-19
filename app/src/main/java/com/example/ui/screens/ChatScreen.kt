@@ -124,6 +124,7 @@ import com.example.ui.components.PeykCenterNoticeHost
 import com.example.ui.components.TelegramMessageBubble
 import com.example.ui.components.VoiceWaveformView
 import com.example.ui.components.formatDateHeader
+import com.example.ui.components.rememberApkInstallHandler
 import com.example.ui.spotlight.PeykSpotlightSections
 import com.example.ui.spotlight.SectionSpotlightAutoLauncher
 import com.example.ui.spotlight.SpotlightTourOverlay
@@ -162,6 +163,13 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
+    val openFileWithInstallSupport = rememberApkInstallHandler(
+        context = context,
+        scope = scope,
+        snackbarHostState = snackbarHostState,
+        onOpenMessage = { msg, ctx -> viewModel.openFileResult(msg, ctx) },
+        onShareMessage = { msg -> viewModel.shareFile(msg) }
+    )
 
     val spotlightSteps = rememberChatSpotlightSteps()
     val spotlightState = rememberSpotlightTourState(
@@ -811,24 +819,7 @@ fun ChatScreen(
                                         }
                                     }
                                 } else {
-                                    val opened = viewModel.openFile(targetMsg)
-                                    if (!opened) {
-                                        val isApk = targetMsg.fileName?.endsWith(".apk", ignoreCase = true) == true
-                                        scope.launch {
-                                            val res = snackbarHostState.showSnackbar(
-                                                message = if (isApk) {
-                                                    "باز کردن مستقیم APK توسط سیستم یا گوگل پلی محدود است؛ می‌توانید فایل را اشتراک‌گذاری یا ذخیره کنید"
-                                                } else {
-                                                    "برنامه‌ای برای باز کردن این فرمت نصب نیست"
-                                                },
-                                                actionLabel = "اشتراک‌گذاری",
-                                                duration = SnackbarDuration.Short
-                                            )
-                                            if (res == SnackbarResult.ActionPerformed) {
-                                                viewModel.shareFile(targetMsg)
-                                            }
-                                        }
-                                    }
+                                    openFileWithInstallSupport(targetMsg)
                                 }
                             },
                             onToggleVoicePlay = { viewModel.toggleVoicePlayback(it) },

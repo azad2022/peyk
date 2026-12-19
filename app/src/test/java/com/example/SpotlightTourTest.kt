@@ -174,4 +174,33 @@ class SpotlightTourTest {
         )
         assertEquals(8, keys.toSet().size)
     }
+
+    @Test
+    fun `registerTarget deduplicates identical bounds and updateSteps clamps rawStepIndex`() = runTest {
+        val state = SpotlightTourState(
+            steps = listOf(
+                SpotlightStep("s1", "t1", "1", "d1"),
+                SpotlightStep("s2", "t2", "2", "d2")
+            ),
+            onPersistCompleted = {}
+        )
+        state.viewportSize = IntSize(1080, 2200)
+        state.isRootLaidOut = true
+        val info1 = SpotlightTargetInfo("t1", Rect(10f, 10f, 100f, 100f))
+        val info2 = SpotlightTargetInfo("t2", Rect(10f, 200f, 100f, 300f))
+        state.registerTarget(info1)
+        state.registerTarget(info2)
+        // Re-registering identical target must be a safe no-op
+        state.registerTarget(SpotlightTargetInfo("t1", Rect(10f, 10f, 100f, 100f)))
+        assertEquals(info1, state.targetRegistry["t1"])
+
+        assertTrue(state.startIfReady())
+        state.next()
+        assertEquals(1, state.rawStepIndex)
+
+        // Shrinking steps dynamically must clamp rawStepIndex safely
+        state.updateSteps(listOf(SpotlightStep("s1", "t1", "1", "d1")))
+        assertEquals(0, state.rawStepIndex)
+        assertEquals("s1", state.currentStep?.id)
+    }
 }

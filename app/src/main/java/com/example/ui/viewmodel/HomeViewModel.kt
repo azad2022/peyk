@@ -265,6 +265,30 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         spotlightRestartTrigger.value += 1L
     }
 
+    fun markRatingPromptShown() {
+        viewModelScope.launch {
+            container.prefsRepository.markRatingPromptShown()
+        }
+    }
+
+    fun snoozeRatingPrompt() {
+        viewModelScope.launch {
+            container.prefsRepository.snoozeRatingPrompt()
+        }
+    }
+
+    fun markAppRated() {
+        viewModelScope.launch {
+            container.prefsRepository.markAppRated()
+        }
+    }
+
+    fun neverShowRatingPrompt() {
+        viewModelScope.launch {
+            container.prefsRepository.setRatingNeverShowAgain(true)
+        }
+    }
+
     override fun onCleared() {
         container.wifiDirectManager.onOperationFeedback = null
         super.onCleared()

@@ -1,15 +1,8 @@
 <resources>
     <string name="app_name">پیک</string>
-    <string name="saved_messages_title">پیام‌های ذخیره شده</string>
-    <string name="saved_messages_subtitle">یادداشت‌ها و فایل‌های شخصی آفلاین</string>
     <string name="tab_chats">چت‌ها</string>
     <string name="tab_nearby">دستگاه‌های نزدیک</string>
     <string name="tab_calls">تماس‌ها</string>
-    <string name="type_message_hint">پیام بنویسید...</string>
-    <string name="wifi_direct_ready">آماده اتصال وای‌فای دایرکت</string>
-    <string name="wifi_direct_scanning">در حال جستجوی دستگاه‌ها...</string>
-    <string name="wifi_direct_connected">متصل از طریق Wi-Fi Direct</string>
-    <string name="slide_to_cancel">برای لغو بکشید ◀</string>
 
     <!-- Spotlight Onboarding Tour -->
     <string name="spotlight_step_counter">%1$d از %2$d</string>
@@ -20,11 +13,10 @@
     <string name="spotlight_overlay_cd">تور آشنایی تعاملی با برنامه</string>
     <string name="spotlight_button_cd">تور راهنمای تعاملی این بخش</string>
     <string name="spotlight_restart_menu">تور راهنمای این بخش</string>
-    <string name="spotlight_restart_feedback">تور راهنمای تعاملی برای بخش فعلی اجرا شد</string>
 
     <!-- Home: Chats Tab -->
     <string name="spotlight_home_menu_title">منو و تنظیمات پیک</string>
-    <string name="spotlight_home_menu_desc">از اینجا پروفایل خود را ویرایش کنید، ظاهر برنامه را تغییر دهید، بازی‌های چندنفره را باز کنید یا راهنما را ببینید.</string>
+    <string name="spotlight_home_menu_desc">از اینجا پروفایل و کد QR شخصی خود را ببینید، ظاهر برنامه، بازی‌های چندنفره، تنظیمات امنیتی و شبکه مش یا راهنما را باز کنید.</string>
 
     <string name="spotlight_home_search_title">جستجوی فوری گفتگوها</string>
     <string name="spotlight_home_search_desc">نام مخاطبان، گروه‌ها یا متن آخرین پیام‌ها را بدون نیاز به اینترنت در لحظه پیدا کنید.</string>
@@ -35,8 +27,11 @@
     <string name="spotlight_home_nearby_title">رادار دستگاه‌های نزدیک</string>
     <string name="spotlight_home_nearby_desc">برای یافتن گوشی‌های اطراف با Wi-Fi Direct و گفتگوی مستقیم بدون اینترنت وارد این بخش شوید.</string>
 
-    <string name="spotlight_home_fab_title">شروع سریع و ساخت اتاق</string>
-    <string name="spotlight_home_fab_desc">با آیکون مداد شناور در هر لحظه گروه جدید، کانال جدید یا پویش سریع دستگاه‌های نزدیک را اجرا کنید.</string>
+    <string name="spotlight_home_calls_tab_title">تب تماس‌های آفلاین</string>
+    <string name="spotlight_home_calls_tab_desc">سابقه تماس‌های صوتی و تصویری Wi-Fi Direct را ببینید و با یک لمس دوباره تماس بگیرید.</string>
+
+    <string name="spotlight_home_fab_title">شروع سریع، QR و ساخت اتاق</string>
+    <string name="spotlight_home_fab_desc">با دکمه مداد در هر لحظه گروه جدید، کانال جدید، اسکن دستگاه‌های نزدیک یا اسکن کد QR با دوربین را اجرا کنید.</string>
 
     <!-- Home: Nearby Devices Tab -->
     <string name="spotlight_nearby_stage_title">اسکادران سه‌بعدی موشک‌های پیک</string>
@@ -66,10 +61,10 @@
     <string name="spotlight_chat_header_desc">با لمس نام بالای صفحه وارد پروفایل مخاطب، لیست اعضا، رسانه‌ها، فایل‌ها و مدیریت ادمین‌های گروه یا کانال شوید.</string>
 
     <string name="spotlight_chat_call_title">تماس صوتی و تصویری مستقیم</string>
-    <string name="spotlight_chat_call_desc">هنگام اتصال به مخاطب، بدون اینترنت و کاملاً رایگان تماس صوتی یا تصویری برقرار کنید.</string>
+    <string name="spotlight_chat_call_desc">بدون اینترنت تماس صوتی یا تصویری برقرار کنید و حتی هنگام رفتن به بخش‌های دیگر یا خروج از برنامه تماس را در پس‌زمینه متصل نگه دارید.</string>
 
     <string name="spotlight_chat_games_title">دعوت به بازی آفلاین</string>
-    <string name="spotlight_chat_games_desc">از همین گفتگو دوستتان را به بازی دوز یا بازی‌های اختصاصی پیک روی Wi-Fi Direct دعوت کنید.</string>
+    <string name="spotlight_chat_games_desc">از همین گفتگو دوستتان را به بازی چوزان، شطرنج سه‌بعدی، دوز یا بازی‌های اختصاصی پیک روی Wi-Fi Direct دعوت کنید.</string>
 
     <string name="spotlight_chat_more_title">گزینه‌های پیشرفته گفتگو</string>
     <string name="spotlight_chat_more_desc">جستجو در پیام‌ها، ارسال بی‌صدا در گروه‌ها و تغییر ظاهر چت (تلگرام یا واتساپ) در این منو قرار دارد.</string>
@@ -86,6 +81,9 @@
 
     <string name="spotlight_info_tabs_title">بایگانی اعضا، رسانه و فایل‌ها</string>
     <string name="spotlight_info_tabs_desc">بین فهرست اعضای گروه و تمام عکس‌ها، ویدیوها، فایل‌ها و ویس‌های ردوبدل‌شده جابه‌جا شوید.</string>
+
+    <string name="spotlight_info_qr_title">کد QR اشتراک‌گذاری</string>
+    <string name="spotlight_info_qr_desc">کد QR اختصاصی این اکانت، گروه یا کانال را نمایش دهید و به اشتراک بگذارید تا دیگران با اسکن دوربین سریع آن را پیدا کنند.</string>
 
     <string name="spotlight_info_edit_title">ویرایش مشخصات اتاق</string>
     <string name="spotlight_info_edit_desc">مدیران می‌توانند نام، توضیحات و تصویر گروه یا کانال را از اینجا ویرایش کنند.</string>
@@ -104,6 +102,9 @@
     <string name="spotlight_create_confirm_desc">پس از وارد کردن نام و انتخاب اعضای حاضر، تیک بالا را بزنید تا اتاق ساخته شود.</string>
 
     <!-- Games Hub Screen -->
+    <string name="spotlight_games_chuzan_title">بازی اصیل چوزان</string>
+    <string name="spotlight_games_chuzan_desc">بازی ۲۴خانه‌ای با پیش‌نمایش خانه‌های مجاز، دو نفره روی Wi-Fi Direct، با ربات هوشمند یا روی یک گوشی.</string>
+
     <string name="spotlight_games_chess_title">شطرنج سه‌بعدی استاندارد</string>
     <string name="spotlight_games_chess_desc">مهره‌های سه‌بعدی با قوانین کامل فیده (قلعه، آن‌پاسان، ترفیع و کیش‌ومات)؛ دونفره در Wi-Fi Direct، با ربات هوشمند یا روی یک گوشی بازی کنید.</string>
 
@@ -128,4 +129,16 @@
 
     <string name="spotlight_guide_nearby_title">شروع مستقیم اتصال</string>
     <string name="spotlight_guide_nearby_desc">پس از مطالعه راهنما، با یک لمس مستقیم به بخش رادار دستگاه‌های نزدیک بروید.</string>
+
+    <!-- CafeBazaar Rating & Review -->
+    <string name="rate_bazaar_title">از تجربه کار با پیک راضی هستید؟</string>
+    <string name="rate_bazaar_message">دیدگاه و امتیاز شما در کافه‌بازار به ما کمک می‌کند پیام‌رسان آفلاین پیک را بهتر کنیم. هر زمان مایل بودید می‌توانید نظر خود را ثبت کنید.</string>
+    <string name="rate_bazaar_action_rate">امتیاز در کافه‌بازار</string>
+    <string name="rate_bazaar_action_later">یادآوری بعدی</string>
+    <string name="rate_bazaar_action_never">دیگر نمایش نده</string>
+    <string name="rate_bazaar_settings_title">امتیاز به پیک در کافه‌بازار</string>
+    <string name="rate_bazaar_settings_subtitle">ثبت امتیاز و دیدگاه شما درباره برنامه در کافه‌بازار</string>
+    <string name="rate_bazaar_drawer_label">امتیاز در کافه‌بازار</string>
+    <string name="rate_bazaar_thanks">سپاس از همراهی شما! صفحه امتیازدهی پیک باز شد.</string>
+    <string name="rate_bazaar_open_failed">امکان باز کردن صفحه کافه‌بازار یا مرورگر روی این دستگاه وجود نداشت.</string>
 </resources>

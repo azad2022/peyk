@@ -52,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -108,9 +109,15 @@ import kotlinx.coroutines.launch
  */
 fun Modifier.spotlightOverlayRoot(state: SpotlightTourState): Modifier =
     this.onGloballyPositioned { coords ->
-        state.overlayOriginInWindow = coords.positionInWindow()
-        state.viewportSize = coords.size
-        if (coords.size.width > 0 && coords.size.height > 0) {
+        val origin = coords.positionInWindow()
+        if (state.overlayOriginInWindow != origin) {
+            state.overlayOriginInWindow = origin
+        }
+        val size = coords.size
+        if (state.viewportSize != size) {
+            state.viewportSize = size
+        }
+        if (size.width > 0 && size.height > 0 && !state.isRootLaidOut) {
             state.isRootLaidOut = true
         }
     }
@@ -230,7 +237,7 @@ fun SpotlightTourOverlay(
     )
 
     val pulseTransition = rememberInfiniteTransition(label = "spotlight_halo_pulse")
-    val haloAlpha by pulseTransition.animateFloat(
+    val haloAlphaState = pulseTransition.animateFloat(
         initialValue = 0.45f,
         targetValue = 0.95f,
         animationSpec = infiniteRepeatable(
@@ -268,13 +275,16 @@ fun SpotlightTourOverlay(
         sequenceProgress.snapTo(0f)
         sequenceProgress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 920, easing = LinearEasing)
+            animationSpec = tween(durationMillis = 720, easing = LinearEasing)
         )
     }
 
-    val progressVal = sequenceProgress.value
-    val hasImpacted = progressVal >= ROCKET_IMPACT_FRACTION
-    val isCardRevealed = progressVal >= CARD_REVEAL_FRACTION
+    val hasImpacted by remember {
+        derivedStateOf { sequenceProgress.value >= ROCKET_IMPACT_FRACTION }
+    }
+    val isCardRevealed by remember {
+        derivedStateOf { sequenceProgress.value >= CARD_REVEAL_FRACTION }
+    }
 
     LaunchedEffect(step.id, hasImpacted) {
         if (hasImpacted) {
@@ -289,19 +299,19 @@ fun SpotlightTourOverlay(
         }
     }
 
-    val cutoutImpactScale by animateFloatAsState(
+    val cutoutImpactScaleState = animateFloatAsState(
         targetValue = if (hasImpacted) 1f else 0.72f,
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
         label = "spotlight_cutout_impact_scale"
     )
-    val cardRevealAlpha by animateFloatAsState(
+    val cardRevealAlphaState = animateFloatAsState(
         targetValue = if (isCardRevealed) 1f else 0f,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "spotlight_card_reveal_alpha"
     )
-    val cardRevealScale by animateFloatAsState(
-        targetValue = if (isCardRevealed) 1f else 0.86f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
+    val cardRevealScaleState = animateFloatAsState(
+        targetValue = if (isCardRevealed) 1f else 0.88f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f),
         label = "spotlight_card_reveal_scale"
     )
 
@@ -386,8 +396,9 @@ fun SpotlightTourOverlay(
         ) {
             drawRect(color = scrimColor)
 
-            val scaledHalfW = (animatedCutoutRect.width * 0.5f) * cutoutImpactScale
-            val scaledHalfH = (animatedCutoutRect.height * 0.5f) * cutoutImpactScale
+            val cutoutScale = cutoutImpactScaleState.value
+            val scaledHalfW = (animatedCutoutRect.width * 0.5f) * cutoutScale
+            val scaledHalfH = (animatedCutoutRect.height * 0.5f) * cutoutScale
             val cutLeft = animatedCutoutRect.center.x - scaledHalfW
             val cutTop = animatedCutoutRect.center.y - scaledHalfH
             val cutW = scaledHalfW * 2f
@@ -403,9 +414,10 @@ fun SpotlightTourOverlay(
             )
 
             if (hasImpacted) {
-                // Soft outer halo pulse + crisp inner highlight ring (zero allocations)
+                // Read haloAlphaState strictly inside the Draw phase to avoid recomposition!
+                val pulseAlpha = haloAlphaState.value
                 drawRoundRect(
-                    color = haloColor.copy(alpha = haloAlpha * 0.44f),
+                    color = haloColor.copy(alpha = pulseAlpha * 0.44f),
                     topLeft = Offset(cutLeft - 4f, cutTop - 4f),
                     size = Size(cutW + 8f, cutH + 8f),
                     cornerRadius = CornerRadius(animatedCornerPx + 4f, animatedCornerPx + 4f),
@@ -420,7 +432,8 @@ fun SpotlightTourOverlay(
                 )
             }
 
-            if (cardRevealAlpha > 0.02f) {
+            val revealAlpha = cardRevealAlphaState.value
+            if (revealAlpha > 0.02f) {
                 val cx = animatedCardOffset.x.toFloat()
                 val cy = animatedCardOffset.y.toFloat()
                 val cw = effectiveTooltipSize.width.toFloat()
@@ -460,19 +473,19 @@ fun SpotlightTourOverlay(
                         arrowPath.close()
                     }
                 }
-                drawPath(path = arrowPath, color = cardColor.copy(alpha = cardRevealAlpha))
+                drawPath(path = arrowPath, color = cardColor.copy(alpha = revealAlpha))
                 drawPath(
                     path = arrowPath,
-                    color = cardBorderColor.copy(alpha = cardRevealAlpha),
+                    color = cardBorderColor.copy(alpha = revealAlpha),
                     style = Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
             }
         }
 
-        // 2. 3D Origami Paper Rocket Flight & Impact Shatter Layer (rendered vividly above scrim)
+        // 2. 3D Origami Paper Rocket Flight & Impact Shatter Layer (draw-phase only — zero recomposition!)
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawSpotlightPaperRocketSequence(
-                progress = progressVal,
+                progress = sequenceProgress.value,
                 launchOrigin = activeLaunchOrigin,
                 targetCenter = animatedCutoutRect.center,
                 accent = haloColor,
@@ -490,15 +503,16 @@ fun SpotlightTourOverlay(
                         color = cardColor,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         border = BorderStroke(1.dp, cardBorderColor),
-                        shadowElevation = if (isCardRevealed) 16.dp else 0.dp,
+                        shadowElevation = if (isCardRevealed) 14.dp else 0.dp,
                         tonalElevation = 6.dp,
                         modifier = Modifier
                             .absoluteOffset { animatedCardOffset }
                             .widthIn(min = 240.dp, max = 336.dp)
                             .graphicsLayer {
-                                alpha = cardRevealAlpha
-                                scaleX = cardRevealScale
-                                scaleY = cardRevealScale
+                                alpha = cardRevealAlphaState.value
+                                val s = cardRevealScaleState.value
+                                scaleX = s
+                                scaleY = s
                             }
                             .onSizeChanged { tooltipSize = it }
                             .focusGroup()

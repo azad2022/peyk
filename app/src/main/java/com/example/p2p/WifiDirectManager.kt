@@ -1,12 +1,10 @@
 package com.example.p2p
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -24,168 +22,11 @@ import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.Parcelable
 import androidx.core.content.ContextCompat
-import androidx.core.location.LocationManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import java.net.NetworkInterface
-import kotlin.random.Random
-
-data class HostGroupConfigSpec(
-    val networkName: String,
-    val passphrase: String,
-    val band: Int,
-    val persistent: Boolean = false
-)
-
-object WifiDirectCompatibility {
-    private const val ALPHANUM = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
-
-    fun hasRequiredPermissions(
-        sdkInt: Int,
-        hasFineLocation: Boolean,
-        hasNearbyWifi: Boolean
-    ): Boolean {
-        return if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
-            hasNearbyWifi
-        } else {
-            hasFineLocation
-        }
-    }
-
-    fun effectiveLocationSatisfied(
-        sdkInt: Int,
-        hasFineLocation: Boolean,
-        hasNearbyWifi: Boolean
-    ): Boolean {
-        return if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
-            hasFineLocation || hasNearbyWifi
-        } else {
-            hasFineLocation
-        }
-    }
-
-    fun requiredPermissionList(sdkInt: Int): Array<String> {
-        return if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
-            arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
-        } else {
-            arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-            )
-        }
-    }
-
-    fun buildHostGroupSpec(deviceNameHint: String, random: Random = Random): HostGroupConfigSpec {
-        val cleanHint = deviceNameHint.replace(Regex("[^A-Za-z0-9]"), "").take(8)
-        val tag = buildString {
-            repeat(2) { append(ALPHANUM[random.nextInt(ALPHANUM.length)]) }
-        }
-        val ssid = if (cleanHint.isNotEmpty()) {
-            "DIRECT-$tag-Peyk$cleanHint"
-        } else {
-            "DIRECT-$tag-Peyk"
-        }.take(32)
-        val pass = buildString {
-            repeat(12) { append(ALPHANUM[random.nextInt(ALPHANUM.length)]) }
-        }
-        val band24 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            WifiP2pConfig.GROUP_OWNER_BAND_2GHZ
-        } else {
-            1
-        }
-        return HostGroupConfigSpec(
-            networkName = ssid,
-            passphrase = pass,
-            band = band24,
-            persistent = false
-        )
-    }
-
-    /**
-     * Uses 0 (MIN intent) when joining an already-formed Group Owner so vendor drivers
-     * execute P2P Join instead of conflicting GO Negotiation. Uses -1 (AUTO) otherwise.
-     */
-    fun preferredGroupOwnerIntent(peerIsGroupOwner: Boolean): Int {
-        return if (peerIsGroupOwner) 0 else -1
-    }
-
-    fun describeFrequencyBand(frequencyMhz: Int): String {
-        return when {
-            frequencyMhz in 2400..2500 -> "2.4 GHz"
-            frequencyMhz in 4900..5900 -> "5 GHz"
-            frequencyMhz in 5925..7125 -> "6 GHz"
-            else -> ""
-        }
-    }
-
-    fun shouldRetryOnFailure(reason: Int, attemptIndex: Int, maxRetries: Int = 2): Boolean {
-        return reason == WifiP2pManager.BUSY && attemptIndex < maxRetries
-    }
-
-    /**
-     * Only cancel an in-flight P2P request when the peer explicitly failed/invited
-     * OR a previous connect attempt was ALREADY pending before this user tap.
-     */
-    fun shouldCancelBeforeConnect(
-        hadPendingConnectBeforeTap: Boolean,
-        peerStatus: Int
-    ): Boolean {
-        return hadPendingConnectBeforeTap || peerStatus == WifiP2pDevice.FAILED
-    }
-
-    fun describePeerStatus(status: Int): String = when (status) {
-        WifiP2pDevice.AVAILABLE -> "AVAILABLE"
-        WifiP2pDevice.INVITED -> "INVITED"
-        WifiP2pDevice.CONNECTED -> "CONNECTED"
-        WifiP2pDevice.FAILED -> "FAILED"
-        WifiP2pDevice.UNAVAILABLE -> "UNAVAILABLE"
-        else -> "UNKNOWN($status)"
-    }
-
-    fun formatConnectFailureMessage(reason: Int): String {
-        return when (reason) {
-            WifiP2pManager.BUSY -> "وای‌فای دایرکت مشغول است؛ چند ثانیه صبر کنید یا «قطع اتصال» را بزنید"
-            WifiP2pManager.P2P_UNSUPPORTED -> "این دستگاه از اتصال Wi-Fi Direct پشتیبانی نمی‌کند"
-            else -> "برقراری اتصال ناموفق بود (کد $reason) — هر دو گوشی پویش هوایی را روشن بگذارند"
-        }
-    }
-}
-
-data class ScanReadinessState(
-    val hasLocationPermission: Boolean = false,
-    val hasNearbyWifiPermission: Boolean = false,
-    val isGpsLocationEnabled: Boolean = false,
-    val isWifiEnabled: Boolean = false,
-    val isVpnActive: Boolean = false
-) {
-    val hasAllPermissions: Boolean
-        get() = hasLocationPermission && hasNearbyWifiPermission
-
-    val isReadyToScan: Boolean
-        get() = hasAllPermissions && isGpsLocationEnabled && isWifiEnabled && !isVpnActive
-}
-
-data class WifiDirectState(
-    val isSupported: Boolean = true,
-    val isWifiP2pEnabled: Boolean = false,
-    val isDiscovering: Boolean = false,
-    val localDeviceName: String = Build.MODEL,
-    val localDeviceAddress: String = "",
-    val peers: List<WifiP2pDevice> = emptyList(),
-    val isConnected: Boolean = false,
-    val isGroupOwner: Boolean = false,
-    val groupOwnerIp: String? = null,
-    val connectingPeerAddress: String? = null,
-    val connectingPeerName: String? = null,
-    val hostFrequencyMhz: Int = 0,
-    val hostNetworkName: String = "",
-    val statusMessage: String = "آماده اتصال وای‌فای دایرکت",
-    val diagnosticLogs: List<String> = emptyList()
-)
 
 class WifiDirectManager(private val context: Context) {
 
@@ -211,21 +52,8 @@ class WifiDirectManager(private val context: Context) {
     private var pendingQrTargetMac: String? = null
     private var pendingQrExpiresAtMs: Long = 0L
 
-    fun findMatchingPeer(deviceName: String, deviceAddress: String): WifiP2pDevice? {
-        val cleanMac = deviceAddress.trim()
-        val hasUsableMac = cleanMac.isNotBlank() &&
-            !cleanMac.equals("02:00:00:00:00:00", ignoreCase = true) &&
-            !cleanMac.equals("00:00:00:00:00:00", ignoreCase = true)
-        val cleanName = deviceName.trim()
-        val peers = _state.value.peers
-        if (hasUsableMac) {
-            peers.firstOrNull { it.deviceAddress.equals(cleanMac, ignoreCase = true) }?.let { return it }
-        }
-        if (cleanName.isNotBlank()) {
-            peers.firstOrNull { it.deviceName.trim().equals(cleanName, ignoreCase = true) }?.let { return it }
-        }
-        return null
-    }
+    fun findMatchingPeer(deviceName: String, deviceAddress: String): WifiP2pDevice? =
+        WifiDirectReadinessHelper.findMatchingPeer(_state.value.peers, deviceName, deviceAddress)
 
     fun setPendingQrTarget(deviceName: String, deviceAddress: String) {
         val cleanName = deviceName.trim()
@@ -601,23 +429,11 @@ class WifiDirectManager(private val context: Context) {
         }
     }
 
-    private fun detectP2pHardwareSupported(): Boolean {
-        if (manager == null) return false
-        return runCatching {
-            context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT)
-        }.getOrDefault(true)
-    }
+    private fun detectP2pHardwareSupported(): Boolean =
+        WifiDirectReadinessHelper.detectP2pHardwareSupported(context, manager)
 
-    private fun <T : Parcelable> getParcelableExtraCompat(intent: Intent, key: String, clazz: Class<T>): T? {
-        return runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent.getParcelableExtra(key, clazz)
-            } else {
-                @Suppress("DEPRECATION")
-                intent.getParcelableExtra(key) as? T
-            }
-        }.getOrNull()
-    }
+    private fun <T : android.os.Parcelable> getParcelableExtraCompat(intent: Intent, key: String, clazz: Class<T>): T? =
+        WifiDirectReadinessHelper.getParcelableExtraCompat(intent, key, clazz)
 
     fun initialize() {
         if (manager == null) {
@@ -1276,91 +1092,24 @@ class WifiDirectManager(private val context: Context) {
         return channel
     }
 
-    private fun buildReadinessBlockMessage(readiness: ScanReadinessState): String {
-        return when {
-            !readiness.hasNearbyWifiPermission -> "برای اسکن و اتصال، دسترسی دستگاه‌های نزدیک را تایید کنید"
-            !readiness.hasLocationPermission -> "برای اسکن، ابتدا دسترسی موقعیت مکانی (GPS) را تایید کنید"
-            !readiness.isGpsLocationEnabled -> "برای اسکن، سرویس موقعیت مکانی (GPS) گوشی را روشن کنید"
-            readiness.isVpnActive -> "برای جلوگیری از اختلال شبکه آفلاین، ابتدا VPN را خاموش کنید"
-            else -> "لطفاً Wi-Fi گوشی را روشن کنید"
-        }
-    }
+    private fun buildReadinessBlockMessage(readiness: ScanReadinessState): String =
+        WifiDirectReadinessHelper.buildReadinessBlockMessage(readiness)
 
-    fun hasLocationPermission(): Boolean {
-        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        return WifiDirectCompatibility.effectiveLocationSatisfied(
-            sdkInt = Build.VERSION.SDK_INT,
-            hasFineLocation = fine,
-            hasNearbyWifi = hasNearbyWifiPermission()
-        )
-    }
+    fun hasLocationPermission(): Boolean = WifiDirectReadinessHelper.hasLocationPermission(context)
 
-    fun hasNearbyWifiPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.NEARBY_WIFI_DEVICES) ==
-                PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-    }
+    fun hasNearbyWifiPermission(): Boolean = WifiDirectReadinessHelper.hasNearbyWifiPermission(context)
 
-    fun hasWifiPermissions(): Boolean {
-        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        return WifiDirectCompatibility.hasRequiredPermissions(
-            sdkInt = Build.VERSION.SDK_INT,
-            hasFineLocation = fine,
-            hasNearbyWifi = hasNearbyWifiPermission()
-        )
-    }
+    fun hasWifiPermissions(): Boolean = WifiDirectReadinessHelper.hasWifiPermissions(context)
 
-    fun requiredWifiPermissions(): Array<String> {
-        return WifiDirectCompatibility.requiredPermissionList(Build.VERSION.SDK_INT)
-    }
+    fun requiredWifiPermissions(): Array<String> =
+        WifiDirectCompatibility.requiredPermissionList(Build.VERSION.SDK_INT)
 
-    fun isGpsLocationEnabled(): Boolean {
-        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
-        return runCatching { LocationManagerCompat.isLocationEnabled(lm) }.getOrDefault(false)
-    }
+    fun isGpsLocationEnabled(): Boolean = WifiDirectReadinessHelper.isGpsLocationEnabled(context)
 
-    @Suppress("DEPRECATION")
-    fun isWifiEnabled(): Boolean {
-        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-        if (wm != null) {
-            val enabled = runCatching { wm.isWifiEnabled }.getOrNull()
-            if (enabled != null) return enabled
-        }
-        return _state.value.isWifiP2pEnabled
-    }
+    fun isWifiEnabled(): Boolean =
+        WifiDirectReadinessHelper.isWifiEnabled(context, _state.value.isWifiP2pEnabled)
 
-    @Suppress("DEPRECATION")
-    fun isVpnActive(): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        if (cm != null) {
-            val activeCap = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
-            if (activeCap?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return true
-            val anyVpn = runCatching {
-                cm.allNetworks.any { net ->
-                    cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-                }
-            }.getOrDefault(false)
-            if (anyVpn) return true
-        }
-        return runCatching {
-            val interfaces = NetworkInterface.getNetworkInterfaces()
-            while (interfaces != null && interfaces.hasMoreElements()) {
-                val iface = interfaces.nextElement()
-                if (iface.isUp && !iface.isLoopback) {
-                    val name = iface.name.lowercase()
-                    if (name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("wg")) {
-                        return true
-                    }
-                }
-            }
-            false
-        }.getOrDefault(false)
-    }
+    fun isVpnActive(): Boolean = WifiDirectReadinessHelper.isVpnActive(context)
 
     fun refreshScanReadiness(): ScanReadinessState {
         val previouslyHadPerms = _scanReadiness.value.hasAllPermissions

@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -35,6 +36,8 @@ fun rememberHomeSectionSpotlightSteps(sectionId: String): List<SpotlightStep> {
     val foldersDesc = stringResource(R.string.spotlight_home_folders_desc)
     val nearbyTabTitle = stringResource(R.string.spotlight_home_nearby_title)
     val nearbyTabDesc = stringResource(R.string.spotlight_home_nearby_desc)
+    val callsTabTitle = stringResource(R.string.spotlight_home_calls_tab_title)
+    val callsTabDesc = stringResource(R.string.spotlight_home_calls_tab_desc)
     val homeFabTitle = stringResource(R.string.spotlight_home_fab_title)
     val homeFabDesc = stringResource(R.string.spotlight_home_fab_desc)
 
@@ -54,7 +57,22 @@ fun rememberHomeSectionSpotlightSteps(sectionId: String): List<SpotlightStep> {
     val callsChatsTitle = stringResource(R.string.spotlight_calls_chats_title)
     val callsChatsDesc = stringResource(R.string.spotlight_calls_chats_desc)
 
-    return remember(sectionId) {
+    return remember(
+        sectionId,
+        menuTitle, menuDesc,
+        searchTitle, searchDesc,
+        foldersTitle, foldersDesc,
+        nearbyTabTitle, nearbyTabDesc,
+        callsTabTitle, callsTabDesc,
+        homeFabTitle, homeFabDesc,
+        nearbyStageTitle, nearbyStageDesc,
+        nearbyPermTitle, nearbyPermDesc,
+        nearbyScanTitle, nearbyScanDesc,
+        nearbyHostTitle, nearbyHostDesc,
+        callsHistTitle, callsHistDesc,
+        callsClearTitle, callsClearDesc,
+        callsChatsTitle, callsChatsDesc
+    ) {
         when (sectionId) {
             PeykSpotlightSections.HOME_NEARBY -> listOf(
                 SpotlightStep(
@@ -150,6 +168,14 @@ fun rememberHomeSectionSpotlightSteps(sectionId: String): List<SpotlightStep> {
                     cutoutCornerRadius = 20.dp
                 ),
                 SpotlightStep(
+                    id = "step_calls_tab",
+                    targetId = "tab_calls",
+                    title = callsTabTitle,
+                    description = callsTabDesc,
+                    cutoutPadding = 6.dp,
+                    cutoutCornerRadius = 20.dp
+                ),
+                SpotlightStep(
                     id = "step_quick_fab",
                     targetId = "scan_peers_fab",
                     title = homeFabTitle,
@@ -237,10 +263,12 @@ fun rememberChatInfoSpotlightSteps(): List<SpotlightStep> {
     val actionsDesc = stringResource(R.string.spotlight_info_actions_desc)
     val tabsTitle = stringResource(R.string.spotlight_info_tabs_title)
     val tabsDesc = stringResource(R.string.spotlight_info_tabs_desc)
+    val qrTitle = stringResource(R.string.spotlight_info_qr_title)
+    val qrDesc = stringResource(R.string.spotlight_info_qr_desc)
     val editTitle = stringResource(R.string.spotlight_info_edit_title)
     val editDesc = stringResource(R.string.spotlight_info_edit_desc)
 
-    return remember {
+    return remember(actionsTitle, actionsDesc, tabsTitle, tabsDesc, qrTitle, qrDesc, editTitle, editDesc) {
         listOf(
             SpotlightStep(
                 id = "info_actions",
@@ -257,6 +285,14 @@ fun rememberChatInfoSpotlightSteps(): List<SpotlightStep> {
                 description = tabsDesc,
                 cutoutPadding = 4.dp,
                 cutoutCornerRadius = 14.dp
+            ),
+            SpotlightStep(
+                id = "info_qr",
+                targetId = "chat_info_qr_button",
+                title = qrTitle,
+                description = qrDesc,
+                cutoutPadding = 6.dp,
+                cutoutCornerRadius = 24.dp
             ),
             SpotlightStep(
                 id = "info_edit",
@@ -320,7 +356,11 @@ fun rememberCreateRoomSpotlightSteps(): List<SpotlightStep> {
 }
 
 @Composable
-fun rememberGamesHubSpotlightSteps(): List<SpotlightStep> {
+fun rememberGamesHubSpotlightSteps(
+    onScrollToItem: (suspend (Int) -> Unit)? = null
+): List<SpotlightStep> {
+    val chuzanTitle = stringResource(R.string.spotlight_games_chuzan_title)
+    val chuzanDesc = stringResource(R.string.spotlight_games_chuzan_desc)
     val chessTitle = stringResource(R.string.spotlight_games_chess_title)
     val chessDesc = stringResource(R.string.spotlight_games_chess_desc)
     val tttTitle = stringResource(R.string.spotlight_games_ttt_title)
@@ -332,15 +372,33 @@ fun rememberGamesHubSpotlightSteps(): List<SpotlightStep> {
     val guideTitle = stringResource(R.string.spotlight_games_guide_title)
     val guideDesc = stringResource(R.string.spotlight_games_guide_desc)
 
-    return remember {
+    return remember(
+        onScrollToItem,
+        chuzanTitle, chuzanDesc,
+        chessTitle, chessDesc,
+        tttTitle, tttDesc,
+        studioTitle, studioDesc,
+        libTitle, libDesc,
+        guideTitle, guideDesc
+    ) {
         listOf(
+            SpotlightStep(
+                id = "games_chuzan",
+                targetId = "builtin_chuzan_card",
+                title = chuzanTitle,
+                description = chuzanDesc,
+                cutoutPadding = 6.dp,
+                cutoutCornerRadius = 24.dp,
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(0) } }
+            ),
             SpotlightStep(
                 id = "games_chess",
                 targetId = "builtin_chess_card",
                 title = chessTitle,
                 description = chessDesc,
                 cutoutPadding = 6.dp,
-                cutoutCornerRadius = 24.dp
+                cutoutCornerRadius = 24.dp,
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(1) } }
             ),
             SpotlightStep(
                 id = "games_ttt",
@@ -348,7 +406,8 @@ fun rememberGamesHubSpotlightSteps(): List<SpotlightStep> {
                 title = tttTitle,
                 description = tttDesc,
                 cutoutPadding = 6.dp,
-                cutoutCornerRadius = 24.dp
+                cutoutCornerRadius = 24.dp,
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(2) } }
             ),
             SpotlightStep(
                 id = "games_studio",
@@ -356,7 +415,8 @@ fun rememberGamesHubSpotlightSteps(): List<SpotlightStep> {
                 title = studioTitle,
                 description = studioDesc,
                 cutoutPadding = 6.dp,
-                cutoutCornerRadius = 20.dp
+                cutoutCornerRadius = 20.dp,
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(3) } }
             ),
             SpotlightStep(
                 id = "games_library",
@@ -364,7 +424,8 @@ fun rememberGamesHubSpotlightSteps(): List<SpotlightStep> {
                 title = libTitle,
                 description = libDesc,
                 cutoutPadding = 6.dp,
-                cutoutCornerRadius = 16.dp
+                cutoutCornerRadius = 16.dp,
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(4) } }
             ),
             SpotlightStep(
                 id = "games_guide",
@@ -431,7 +492,18 @@ fun SectionSpotlightAutoLauncher(
     restartTrigger: Long = 0L
 ) {
     val autoStartedSections = remember { mutableStateMapOf<String, Boolean>() }
+    var previousCompleted by remember { mutableStateOf(completedSections) }
     var handledRestartTrigger by rememberSaveable { mutableLongStateOf(0L) }
+
+    // If the user reset tours in Settings while this screen stayed in the backstack,
+    // forget previously auto-started entries so tours replay seamlessly on return.
+    LaunchedEffect(completedSections) {
+        val removed = previousCompleted - completedSections
+        if (removed.isNotEmpty()) {
+            removed.forEach { autoStartedSections.remove(it) }
+        }
+        previousCompleted = completedSections
+    }
 
     LaunchedEffect(sectionId) {
         if (spotlightState.isActive) {

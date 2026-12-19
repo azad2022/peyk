@@ -898,10 +898,20 @@ class ChatViewModel(
         viewModelScope.launch { container.chatRepository.clearChatHistory(chatId) }
     }
 
-    fun openFile(message: MessageEntity): Boolean {
-        val path = message.filePath ?: return false
-        return container.chatRepository.openFileWithSystem(path, message.mimeType)
+    fun openFileResult(
+        message: MessageEntity,
+        launchContext: android.content.Context? = null
+    ): com.example.media.FileOpenResult {
+        val path = message.filePath ?: return com.example.media.FileOpenResult.FileMissingOrInvalid
+        return if (launchContext != null) {
+            container.chatRepository.openFileWithResult(path, message.mimeType, message.fileName, launchContext)
+        } else {
+            container.chatRepository.openFileWithResult(path, message.mimeType, message.fileName)
+        }
     }
+
+    fun openFile(message: MessageEntity): Boolean =
+        openFileResult(message) is com.example.media.FileOpenResult.Opened
 
     fun approveAndDownloadFile(message: MessageEntity) {
         viewModelScope.launch {

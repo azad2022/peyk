@@ -191,4 +191,84 @@ class PeykQrCodeTest {
         composeRule.onNodeWithTag("qr_dialog_share_button").assertIsDisplayed()
         composeRule.onNodeWithTag("qr_dialog_scan_button").assertIsDisplayed()
     }
+
+    @Test
+    fun `ZxingQrFrameDecoder decodes direct ByteBuffer with stride cropRect and all rotations`() {
+        val payload = PeykQrCodec.encodeAccount(
+            peerId = "peer_yuv_test",
+            displayName = "تست دوربین",
+            hint = QrShareHint(
+                localPeerId = "peer_yuv_test",
+                wifiDeviceName = "Pixel_YUV",
+                wifiMac = "11:22:33:44:55:66",
+                lanIp = "192.168.49.1",
+                publicKeyBase64 = "KEY123"
+            )
+        )
+        val bmp = PeykQrCodec.generateQrBitmap(payload, sizePx = 320)!!
+        val w = bmp.width
+        val h = bmp.height
+        val pixels = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        val yBase = ByteArray(w * h) { i ->
+            val r = (pixels[i] shr 16) and 0xFF
+            r.toByte()
+        }
+
+        // Pad frame with borders (tests cropRect) and use rowStride/pixelStride = 2 with direct ByteBuffer
+        val pad = 16
+        val fullW = w + pad * 2
+        val fullH = h + pad * 2
+        val pixelStride = 2
+        val rowStride = fullW * pixelStride + 12 // extra row padding
+        val direct = java.nio.ByteBuffer.allocateDirect(rowStride * fullH)
+        assertTrue(!direct.hasArray())
+
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val dstIdx = (y + pad) * rowStride + (x + pad) * pixelStride
+                direct.put(dstIdx, yBase[y * w + x])
+            }
+        }
+
+        val extracted = com.example.p2p.ZxingQrFrameDecoder.extractCroppedYPlane(
+            buffer = direct,
+            width = fullW,
+            height = fullH,
+            rowStride = rowStride,
+            pixelStride = pixelStride,
+            cropLeft = pad,
+            cropTop = pad,
+            cropRight = pad + w,
+            cropBottom = pad + h
+        )
+        assertNotNull(extracted)
+        assertEquals(w, extracted!!.second)
+        assertEquals(h, extracted.third)
+
+        for (rotation in listOf(0, 90, 180, 270)) {
+            val rotated = com.example.p2p.ZxingQrFrameDecoder.rotateLuminance(
+                data = extracted.first,
+                width = extracted.second,
+                height = extracted.third,
+                rotationDegrees = rotation
+            )
+            val decoded = com.example.p2p.ZxingQrFrameDecoder.decodeLuminance(
+                luminance = rotated.first,
+                width = rotated.second,
+                height = rotated.third
+            )
+            assertEquals("Failed rotation $rotation", payload, decoded)
+        }
+
+        // Inverted (white QR on dark background) must also decode when tryInverted=true
+        val inverted = ByteArray(yBase.size) { i -> (255 - (yBase[i].toInt() and 0xFF)).toByte() }
+        val decodedInv = com.example.p2p.ZxingQrFrameDecoder.decodeLuminance(
+            luminance = inverted,
+            width = w,
+            height = h,
+            tryInverted = true
+        )
+        assertEquals(payload, decodedInv)
+    }
 }

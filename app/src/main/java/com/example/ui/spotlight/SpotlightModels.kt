@@ -199,15 +199,24 @@ class SpotlightTourState(
         get() = findNextValidIndex(rawStepIndex) == null
 
     fun updateSteps(newSteps: List<SpotlightStep>) {
+        if (steps == newSteps) return
         steps = newSteps
+        if (rawStepIndex >= newSteps.size) {
+            rawStepIndex = (newSteps.size - 1).coerceAtLeast(0)
+        }
     }
 
     fun registerTarget(info: SpotlightTargetInfo) {
-        targetRegistry[info.id] = info
+        val existing = targetRegistry[info.id]
+        if (existing != info) {
+            targetRegistry[info.id] = info
+        }
     }
 
     fun unregisterTarget(id: String) {
-        targetRegistry.remove(id)
+        if (targetRegistry.containsKey(id)) {
+            targetRegistry.remove(id)
+        }
     }
 
     private fun findNextValidIndex(afterIndex: Int): Int? {

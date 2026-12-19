@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -58,6 +57,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import com.example.R
 import com.example.data.local.ChatType
 import com.example.p2p.PeykQrCodec
 import com.example.ui.theme.LocalChatPalette
@@ -265,23 +266,21 @@ fun PeykQrCodeDialog(
                             Surface(
                                 shape = CircleShape,
                                 color = Color.White,
-                                shadowElevation = 2.dp,
+                                shadowElevation = 3.dp,
                                 border = BorderStroke(1.5.dp, Color(0xFF0F172A)),
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .testTag("qr_center_app_icon")
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
+                                Image(
+                                    painter = painterResource(id = R.drawable.peyk_icon_foreground),
+                                    contentDescription = "آیکون پیک",
+                                    contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(palette.accent)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Send,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                        .padding(1.5.dp)
+                                        .clip(CircleShape)
+                                )
                             }
                         } else {
                             Icon(
