@@ -237,21 +237,7 @@ jobs:
           echo "Actual applicationId: $actual_package"
           [[ "$actual_package" == "peyk.azerakhsh.ir" ]] || { echo "FAIL: APK applicationId mismatch"; exit 1; }
 
-          jarsigner -verify -verbose "$PLAY_AAB" > diagnostics/play-aab-jarsigner.txt
-
-          "$APKSIGNER" verify --verbose --print-certs "$MARKET_APK" | tee diagnostics/market-apksigner.txt
-          app_cert_sha256="$("$APKSIGNER" verify --verbose --print-certs "$MARKET_APK" | awk -F': ' '/certificate SHA-256 digest/ { gsub(":", "", $2); print toupper($2); exit }')"
-          expected_app_cert_sha256="BCEDA4DB6212DBFB88B08B0B8BE7E5003768D46C2FD691899BE7F2969C862FD0"
-          echo "Actual app signing SHA-256: $app_cert_sha256"
-          echo "Expected app signing SHA-256: $expected_app_cert_sha256"
-          [[ "$app_cert_sha256" == "$expected_app_cert_sha256" ]] || { echo "FAIL: APK certificate fingerprint mismatch"; exit 1; }
-
-          "$AAPT" dump badging "$MARKET_APK" | tee diagnostics/market-apk-badging.txt
-          actual_package="$("$AAPT" dump badging "$MARKET_APK" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
-          echo "Actual applicationId: $actual_package"
-          [[ "$actual_package" == "peyk.azerakhsh.ir" ]] || { echo "FAIL: APK applicationId mismatch"; exit 1; }
-
-          jarsigner -verify -verbose "$PLAY_AAB" > diagnostics/play-aab-jarsigner.txt
+          jarsigner -verify "$PLAY_AAB" > diagnostics/play-aab-jarsigner.txt
           keytool -printcert -jarfile "$PLAY_AAB" | tee diagnostics/play-aab-certificate.txt
           upload_cert_sha256="$(keytool -printcert -jarfile "$PLAY_AAB" | awk -F': ' '/SHA256:/ { gsub(":", "", $2); print toupper($2); exit }')"
           expected_upload_cert_sha256="7380435FBCCD2ED6B026AA7186FBC55F963DE20BAB2D68DFF23F585DCC1FB8FB"
