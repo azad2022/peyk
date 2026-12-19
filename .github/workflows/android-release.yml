@@ -112,7 +112,7 @@ jobs:
           name: peyk-release-candidate-${{ github.run_number }}
           path: |
             app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/bundle/**/*.aab
+            app/build/outputs/bundle/
           if-no-files-found: error
           retention-days: 7
 
@@ -126,7 +126,7 @@ jobs:
           MARKET_APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$MARKET_APK" || { echo "FAIL: market APK is missing: $MARKET_APK"; exit 1; }
 
-          mapfile -t PLAY_AABS < <(find app/build/outputs/bundle -type f -name '*.aab' -print | sort)
+          mapfile -t PLAY_AABS < <(find app/build/outputs -type f -name '*.aab' -print | sort)
           printf 'Discovered AAB files:\n'
           printf ' - %s\n' "${PLAY_AABS[@]}"
           if [[ "${#PLAY_AABS[@]}" -ne 1 ]]; then
@@ -177,7 +177,7 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts
           cp app/build/outputs/apk/release/app-release.apk "artifacts/peyk-${GITHUB_REF_NAME}-market.apk"
-          PLAY_AAB="$(find app/build/outputs/bundle -type f -name '*.aab' -print | sort | head -n 1)"
+          PLAY_AAB="$(find app/build/outputs -type f -name '*.aab' -print | sort | head -n 1)"
           test -n "$PLAY_AAB"
           cp "$PLAY_AAB" "artifacts/peyk-${GITHUB_REF_NAME}-google-play.aab"
           mkdir -p artifacts/mapping
