@@ -41,6 +41,6 @@ The credentials originally discussed in the assistant conversation were rotated.
 - PEYK app-signing certificate (market APK): `BC:ED:A4:DB:62:12:DB:FB:88:B0:8B:0B:8B:E7:E5:00:37:68:D4:6C:2F:D6:91:89:9B:E7:F2:96:9C:86:2F:D0`
 - PEYK upload certificate (Google Play AAB upload): `73:80:43:5F:BC:CD:2E:D6:B0:26:AA:71:86:FB:C5:5F:96:3D:E2:0B:AB:2D:68:DF:F2:3F:58:5D:CC:1F:B8:FB`
 
-Public certificates are stored in `docs/keys/`. These are public certificates only; never commit the private JKS keystores or passwords.
+The PEYK app-signing public certificate is stored in `docs/keys/peyk-app-signing-certificate.pem`. The upload public certificate is included in the offline key-backup package. These are public certificates only; never commit the private JKS keystores or passwords.
 
 The Play upload key is not the final Google Play app-signing key. During Play App Signing enrollment, import the PEYK app-signing key as the app-signing key using Google's supported key-transfer process, so Play-distributed APKs retain the same signing identity as third-party-store APKs.
