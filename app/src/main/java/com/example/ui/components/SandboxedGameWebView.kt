@@ -3,6 +3,8 @@ package com.example.ui.components
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -50,6 +52,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.games.ActiveGameSession
 import com.example.games.GameBridgeEvent
 import com.example.games.GameSessionManager
@@ -60,9 +65,13 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.net.URLConnection
+import java.util.Collections
+import java.util.WeakHashMap
 
 private const val SANDBOX_ORIGIN = "https://peykgame.local"
 private const val TAG = "SandboxedGameWebView"
+private val destroyedWebViews: MutableSet<WebView> =
+    Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<WebView, Boolean>()))
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -72,14 +81,18 @@ fun SandboxedGameWebView(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalChatPalette.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val installedGame = session.installedGame
     var webViewRef by remember(session.sessionId) { mutableStateOf<WebView?>(null) }
     var isPageLoaded by remember(session.sessionId) { mutableStateOf(false) }
+    var isScreenActive by remember(session.sessionId) { mutableStateOf(true) }
     var isDisposed by remember(session.sessionId) { mutableStateOf(false) }
     var reloadGeneration by remember(session.sessionId) { mutableIntStateOf(0) }
     var renderCrashCount by remember(session.sessionId) { mutableIntStateOf(0) }
     var useSoftwareLayer by remember(session.sessionId) { mutableStateOf(false) }
     var hasFatalRendererFailure by remember(session.sessionId) { mutableStateOf(false) }
+    var pendingReloadRunnable by remember(session.sessionId) { mutableStateOf<Runnable?>(null) }
     val pendingEvents = remember(session.sessionId) { mutableListOf<JSONObject>() }
 
     fun currentSessionSnapshot(): ActiveGameSession {
@@ -192,13 +205,43 @@ fun SandboxedGameWebView(
         }
     }
 
+    DisposableEffect(session.sessionId) {
+        isScreenActive = true
+        onDispose {
+            isScreenActive = false
+            pendingReloadRunnable?.let(mainHandler::removeCallbacks)
+            pendingReloadRunnable = null
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, webViewRef) {
+        val wv = webViewRef
+        if (wv == null) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (!destroyedWebViews.contains(wv)) {
+                    when (event) {
+                        Lifecycle.Event.ON_PAUSE -> runCatching { wv.onPause() }
+                        Lifecycle.Event.ON_RESUME -> runCatching { wv.onResume() }
+                        else -> Unit
+                    }
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+    }
+
     DisposableEffect(session.sessionId, installedGame?.gameId, installedGame?.installedAt, reloadGeneration) {
         isDisposed = false
         onDispose {
             isDisposed = true
             isPageLoaded = false
             pendingEvents.clear()
-            destroyWebViewSafely(webViewRef)
+            destroyWebViewSafely(webViewRef, rendererAlreadyGone = false)
             webViewRef = null
         }
     }
@@ -270,7 +313,7 @@ fun SandboxedGameWebView(
                         if (webViewRef === releasedWebView) {
                             webViewRef = null
                         }
-                        destroyWebViewSafely(releasedWebView)
+                        destroyWebViewSafely(releasedWebView, rendererAlreadyGone = false)
                     },
                     factory = { ctx ->
                         WebView(ctx).apply {
@@ -278,7 +321,7 @@ fun SandboxedGameWebView(
                             isDisposed = false
                             isPageLoaded = false
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
                             }
                             if (useSoftwareLayer) {
                                 setLayerType(View.LAYER_TYPE_SOFTWARE, null)
@@ -373,18 +416,39 @@ fun SandboxedGameWebView(
                                     } else {
                                         true
                                     }
-                                    Log.w(TAG, "WebView renderer process terminated (didCrash=$didCrash)")
+                                    val priorityAtExit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                        detail?.rendererPriorityAtExit() ?: -1
+                                    } else {
+                                        -1
+                                    }
+                                    Log.w(
+                                        TAG,
+                                        "WebView renderer process terminated (didCrash=$didCrash, priority=$priorityAtExit)"
+                                    )
                                     isPageLoaded = false
                                     isDisposed = true
+                                    pendingEvents.clear()
                                     if (webViewRef === view) {
                                         webViewRef = null
                                     }
-                                    destroyWebViewSafely(view)
+                                    destroyWebViewSafely(view, rendererAlreadyGone = true)
                                     useSoftwareLayer = true
-                                    if (renderCrashCount < 2) {
-                                        renderCrashCount += 1
-                                        reloadGeneration += 1
-                                    } else {
+
+                                    val canAutoRecover = isScreenActive &&
+                                        lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                                        renderCrashCount < 2
+                                    if (canAutoRecover) {
+                                        pendingReloadRunnable?.let(mainHandler::removeCallbacks)
+                                        val recoveryTask = Runnable {
+                                            pendingReloadRunnable = null
+                                            if (isScreenActive) {
+                                                renderCrashCount += 1
+                                                reloadGeneration += 1
+                                            }
+                                        }
+                                        pendingReloadRunnable = recoveryTask
+                                        mainHandler.postDelayed(recoveryTask, 120L)
+                                    } else if (isScreenActive) {
                                         hasFatalRendererFailure = true
                                     }
                                     return true
@@ -400,16 +464,28 @@ fun SandboxedGameWebView(
     }
 }
 
-private fun destroyWebViewSafely(webView: WebView?) {
+private fun destroyWebViewSafely(webView: WebView?, rendererAlreadyGone: Boolean) {
     if (webView == null) return
-    runCatching {
-        webView.stopLoading()
-        webView.removeJavascriptInterface("AndroidPeykBridge")
-        webView.webChromeClient = null
-        webView.webViewClient = WebViewClient()
-        (webView.parent as? ViewGroup)?.removeView(webView)
-        webView.removeAllViews()
-        webView.destroy()
+    if (!destroyedWebViews.add(webView)) return
+    val teardown = {
+        runCatching {
+            webView.stopLoading()
+            if (!rendererAlreadyGone) {
+                webView.loadUrl("about:blank")
+                webView.onPause()
+            }
+            webView.removeJavascriptInterface("AndroidPeykBridge")
+            webView.webChromeClient = null
+            webView.webViewClient = WebViewClient()
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.removeAllViews()
+            webView.destroy()
+        }
+    }
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+        teardown()
+    } else {
+        Handler(Looper.getMainLooper()).post { teardown() }
     }
 }
 
@@ -490,7 +566,8 @@ private fun serveLocalGameFile(extractRoot: File, relativePath: String): WebReso
             ByteArrayInputStream(injectedHtml.toByteArray(Charsets.UTF_8))
         )
     }
-    return WebResourceResponse(mime, "utf-8", 200, "OK", headers, FileInputStream(target))
+    val stream = runCatching { FileInputStream(target) }.getOrNull() ?: return null
+    return WebResourceResponse(mime, "utf-8", 200, "OK", headers, stream)
 }
 
 @Keep

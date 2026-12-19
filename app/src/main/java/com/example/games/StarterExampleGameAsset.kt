@@ -1344,6 +1344,34 @@ internal const val STARTER_EXAMPLE_GAME_HTML = """<!DOCTYPE html>
     });
   }
 
+  function cleanupResources() {
+    clearAllHostTimers();
+    if (clientRenderRaf) {
+      cancelAnimationFrame(clientRenderRaf);
+      clientRenderRaf = null;
+    }
+    if (audioCtx) {
+      try { audioCtx.close(); } catch (e) {}
+      audioCtx = null;
+    }
+  }
+
+  window.addEventListener('pagehide', cleanupResources);
+  window.addEventListener('beforeunload', cleanupResources);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (clientRenderRaf) {
+        cancelAnimationFrame(clientRenderRaf);
+        clientRenderRaf = null;
+      }
+      if (audioCtx && audioCtx.state === 'running') {
+        try { audioCtx.suspend(); } catch (e) {}
+      }
+    } else {
+      updateLocalTimerLoop();
+    }
+  });
+
   syncPlayersIntoState();
   render();
 })();
