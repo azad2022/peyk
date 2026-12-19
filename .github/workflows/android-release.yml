@@ -1,0 +1,140 @@
+name: Android Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: Build, test and verify signed release artifacts
+    runs-on: ubuntu-latest
+    env:
+      PEYK_APP_SIGNING_KEYSTORE_BASE64: ${{ secrets.PEYK_APP_SIGNING_KEYSTORE_BASE64 }}
+      PEYK_APP_SIGNING_STORE_PASSWORD: ${{ secrets.PEYK_APP_SIGNING_STORE_PASSWORD }}
+      PEYK_APP_SIGNING_KEY_PASSWORD: ${{ secrets.PEYK_APP_SIGNING_KEY_PASSWORD }}
+      PEYK_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PEYK_UPLOAD_KEYSTORE_BASE64 }}
+      PEYK_UPLOAD_STORE_PASSWORD: ${{ secrets.PEYK_UPLOAD_STORE_PASSWORD }}
+      PEYK_UPLOAD_KEY_PASSWORD: ${{ secrets.PEYK_UPLOAD_KEY_PASSWORD }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Validate required signing secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          required=(
+            PEYK_APP_SIGNING_KEYSTORE_BASE64
+            PEYK_APP_SIGNING_STORE_PASSWORD
+            PEYK_APP_SIGNING_KEY_PASSWORD
+            PEYK_UPLOAD_KEYSTORE_BASE64
+            PEYK_UPLOAD_STORE_PASSWORD
+            PEYK_UPLOAD_KEY_PASSWORD
+          )
+          missing=()
+          for name in "${required[@]}"; do
+            if [[ -z "${!name:-}" ]]; then
+              missing+=("$name")
+            fi
+          done
+          if (( ${#missing[@]} > 0 )); then
+            printf 'Missing GitHub Repository Secrets:\n'
+            printf ' - %s\n' "${missing[@]}"
+            exit 1
+          fi
+
+      - name: Restore private signing keystores
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$PEYK_APP_SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/peyk-app-signing.jks"
+          printf '%s' "$PEYK_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/peyk-upload.jks"
+          echo "PEYK_APP_SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/peyk-app-signing.jks" >> "$GITHUB_ENV"
+          echo "PEYK_UPLOAD_KEYSTORE_PATH=$RUNNER_TEMP/peyk-upload.jks" >> "$GITHUB_ENV"
+
+      - name: Verify keystore files and aliases
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$PEYK_APP_SIGNING_KEYSTORE_PATH"
+          test -s "$PEYK_UPLOAD_KEYSTORE_PATH"
+          keytool -list -keystore "$PEYK_APP_SIGNING_KEYSTORE_PATH" -storepass "$PEYK_APP_SIGNING_STORE_PASSWORD" -alias peyk-app >/dev/null
+          keytool -list -keystore "$PEYK_UPLOAD_KEYSTORE_PATH" -storepass "$PEYK_UPLOAD_STORE_PASSWORD" -alias upload >/dev/null
+
+      - name: Run release unit tests and build APK/AAB
+        run: |
+          ./gradlew --no-daemon clean \
+            :app:testReleaseUnitTest \
+            :app:testPlayReleaseUnitTest \
+            :app:assembleRelease \
+            :app:bundlePlayRelease
+
+      - name: Verify package name and signing certificates
+        shell: bash
+        run: |
+          set -euo pipefail
+          MARKET_APK="app/build/outputs/apk/release/app-release.apk"
+          PLAY_AAB="app/build/outputs/bundle/playRelease/app-play-release.aab"
+          test -s "$MARKET_APK"
+          test -s "$PLAY_AAB"
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          test -n "$AAPT"
+
+          "$APKSIGNER" verify --verbose --print-certs "$MARKET_APK"
+          actual_package="$("$AAPT" dump badging "$MARKET_APK" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
+          if [[ "$actual_package" != "peyk.azerakhsh.ir" ]]; then
+            echo "Unexpected APK application ID: $actual_package"
+            exit 1
+          fi
+
+          jarsigner -verify "$PLAY_AAB" >/dev/null
+          keytool -printcert -jarfile "$PLAY_AAB" >/dev/null
+          echo "Verified applicationId=$actual_package and signed APK/AAB artifacts."
+
+      - name: Prepare release artifacts and mapping files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          cp app/build/outputs/apk/release/app-release.apk "artifacts/peyk-${GITHUB_REF_NAME}-market.apk"
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab "artifacts/peyk-${GITHUB_REF_NAME}-google-play.aab"
+          mkdir -p artifacts/mapping
+          cp app/build/outputs/mapping/release/mapping.txt artifacts/mapping/market-mapping.txt
+          cp app/build/outputs/mapping/playRelease/mapping.txt artifacts/mapping/google-play-mapping.txt
+
+      - name: Upload signed APK, AAB and mapping files
+        uses: actions/upload-artifact@v4
+        with:
+          name: peyk-release-${{ github.run_number }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish GitHub Release for version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/peyk-*.apk
+            artifacts/peyk-*.aab
