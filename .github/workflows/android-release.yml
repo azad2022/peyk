@@ -3,12 +3,8 @@ name: Android Release
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
     tags:
       - "v*"
-    paths:
-      - ".github/workflows/android-release.yml"
 
 permissions:
   contents: write
