@@ -101,7 +101,7 @@ jobs:
           test -n "$AAPT"
 
           "$APKSIGNER" verify --verbose --print-certs "$MARKET_APK"
-          actual_package="$("$AAPT" dump badging "$MARKET_APK" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
+          actual_package="$("$AAPT" dump badging "$MARKET_APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
           if [[ "$actual_package" != "peyk.azerakhsh.ir" ]]; then
             echo "Unexpected APK application ID: $actual_package"
             exit 1
