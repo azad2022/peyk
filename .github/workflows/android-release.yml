@@ -100,16 +100,27 @@ jobs:
           test -n "$APKSIGNER"
           test -n "$AAPT"
 
-          "$APKSIGNER" verify --verbose --print-certs "$MARKET_APK"
-          actual_package="$("$AAPT" dump badging "$MARKET_APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          app_cert_sha256="$("$APKSIGNER" verify --verbose --print-certs "$MARKET_APK" | awk -F': ' '/certificate SHA-256 digest/ { gsub(":", "", $2); print toupper($2); exit }')"
+          expected_app_cert_sha256="2A1A5A2BBD3FD903BCDE2B758DD1828F813FAB99E3F09F22C337C007185EE2DA"
+          if [[ "$app_cert_sha256" != "$expected_app_cert_sha256" ]]; then
+            echo "APK signing certificate does not match the retained PEYK app-signing key."
+            exit 1
+          fi
+
+          actual_package="$("$AAPT" dump badging "$MARKET_APK" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
           if [[ "$actual_package" != "peyk.azerakhsh.ir" ]]; then
             echo "Unexpected APK application ID: $actual_package"
             exit 1
           fi
 
           jarsigner -verify "$PLAY_AAB" >/dev/null
-          keytool -printcert -jarfile "$PLAY_AAB" >/dev/null
-          echo "Verified applicationId=$actual_package and signed APK/AAB artifacts."
+          upload_cert_sha256="$(keytool -printcert -jarfile "$PLAY_AAB" | awk -F': ' '/SHA256:/ { gsub(":", "", $2); print toupper($2); exit }')"
+          expected_upload_cert_sha256="6A358C71627E48D4611CEE3CF72DC8E1A6105AEBBFABD6D6D9046AC6BF73DA0E"
+          if [[ "$upload_cert_sha256" != "$expected_upload_cert_sha256" ]]; then
+            echo "AAB upload certificate does not match the PEYK upload key."
+            exit 1
+          fi
+          echo "Verified applicationId=$actual_package and both expected SHA-256 signing certificates."
 
       - name: Prepare release artifacts and mapping files
         shell: bash
