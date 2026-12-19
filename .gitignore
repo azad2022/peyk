@@ -17,3 +17,10 @@ local.properties
 .env
 debug.keystore
 .android-preview/
+
+# Android signing credentials — never commit these files
+*.jks
+*.keystore
+*.p12
+peyk-app-signing.jks
+peyk-upload.jks
