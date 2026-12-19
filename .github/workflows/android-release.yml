@@ -83,8 +83,7 @@ jobs:
           set +e
           mkdir -p diagnostics
           ./gradlew --no-daemon clean \
-            :app:testReleaseUnitTest \
-            :app:testPlayReleaseUnitTest \
+            :app:testDebugUnitTest \
             :app:assembleRelease \
             :app:bundlePlayRelease \
             --stacktrace --console=plain 2>&1 | tee diagnostics/gradle-release-build.log
