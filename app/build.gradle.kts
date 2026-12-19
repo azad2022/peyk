@@ -14,7 +14,7 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.wifichat.krmpzx"
+    applicationId = "peyk.azerakhsh.ir"
     minSdk = 24
     targetSdk = 36
     versionCode = 1
@@ -26,13 +26,27 @@ android {
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
   // and updating Android apps in AI Studio.
   signingConfigs {
-    create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
+    // Main app-signing key: used for APKs distributed by third-party app stores.
+    create("appRelease") {
+      val keystorePath = System.getenv("PEYK_APP_SIGNING_KEYSTORE_PATH")
+        ?: "${rootDir}/peyk-app-signing.jks"
       storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
+      storePassword = System.getenv("PEYK_APP_SIGNING_STORE_PASSWORD")
+      keyAlias = "peyk-app"
+      keyPassword = System.getenv("PEYK_APP_SIGNING_KEY_PASSWORD")
     }
+
+    // Google Play upload key: signs the AAB uploaded to Play Console.
+    create("playUpload") {
+      val keystorePath = System.getenv("PEYK_UPLOAD_KEYSTORE_PATH")
+        ?: "${rootDir}/peyk-upload.jks"
+      storeFile = file(keystorePath)
+      storePassword = System.getenv("PEYK_UPLOAD_STORE_PASSWORD")
+      keyAlias = "upload"
+      keyPassword = System.getenv("PEYK_UPLOAD_KEY_PASSWORD")
+    }
+
+    // Do not remove or modify debugConfig: it is used by AI Studio and debug builds.
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
       storePassword = "android"
@@ -42,15 +56,23 @@ android {
   }
 
   buildTypes {
+    // Third-party stores receive an APK signed by our permanent app-signing key.
     release {
       isCrunchPngs = false
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
-      signingConfig = signingConfigs.getByName("release")
+      signingConfig = signingConfigs.getByName("appRelease")
     }
+
+    // Google Play receives an AAB signed by the separate upload key.
+    create("playRelease") {
+      initWith(getByName("release"))
+      signingConfig = signingConfigs.getByName("playUpload")
+      matchingFallbacks += listOf("release")
+      isDebuggable = false
+    }
+
     debug {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
