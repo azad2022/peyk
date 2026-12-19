@@ -143,11 +143,101 @@ jobs:
 
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1)"
-          echo "APKSIGNER=$APKSIGNER"
-          echo "AAPT=$AAPT"
+          echo "SDK_ROOT=$SDK_ROOT"
           test -x "$APKSIGNER" || { echo "FAIL: apksigner executable not found"; exit 1; }
-          test -x "$AAPT" || { echo "FAIL: aapt executable not found"; exit 1; }
+
+          "$APKSIGNER" verify --verbose --print-certs "$MARKET_APK" | tee diagnostics/market-apksigner.txt
+          app_cert_sha256="$("$APKSIGNER" verify --verbose --print-certs "$MARKET_APK" | awk -F': ' '/certificate SHA-256 digest/ { gsub(":", "", $2); print toupper($2); exit }')"
+          expected_app_cert_sha256="BCEDA4DB6212DBFB88B08B0B8BE7E5003768D46C2FD691899BE7F2969C862FD0"
+          echo "Actual app signing SHA-256: $app_cert_sha256"
+          echo "Expected app signing SHA-256: $expected_app_cert_sha256"
+          [[ "$app_cert_sha256" == "$expected_app_cert_sha256" ]] || { echo "FAIL: APK certificate fingerprint mismatch"; exit 1; }
+
+          actual_package="$(python3 - "$MARKET_APK" <<'PY'
+          import struct
+          import sys
+          import zipfile
+
+          apk_path = sys.argv[1]
+
+          def read_uleb128(data, offset):
+              value = 0
+              shift = 0
+              while True:
+                  byte = data[offset]
+                  offset += 1
+                  value |= (byte & 0x7f) << shift
+                  if not byte & 0x80:
+                      return value, offset
+                  shift += 7
+
+          def read_utf16_length(data, offset):
+              length = struct.unpack_from("<H", data, offset)[0]
+              offset += 2
+              if length & 0x8000:
+                  length = ((length & 0x7fff) << 16) | struct.unpack_from("<H", data, offset)[0]
+                  offset += 2
+              return length, offset
+
+          with zipfile.ZipFile(apk_path) as archive:
+              manifest = archive.read("AndroidManifest.xml")
+
+          if struct.unpack_from("<H", manifest, 0)[0] != 0x0003:
+              raise SystemExit("FAIL: AndroidManifest.xml is not binary XML")
+
+          strings = []
+          offset = 8
+          package_name = None
+
+          while offset + 8 <= len(manifest):
+              chunk_type, header_size, chunk_size = struct.unpack_from("<HHI", manifest, offset)
+              if chunk_size < 8 or offset + chunk_size > len(manifest):
+                  raise SystemExit("FAIL: malformed Android binary XML chunk")
+
+              if chunk_type == 0x0001:
+                  string_count, _, flags, strings_start, _ = struct.unpack_from("<IIIII", manifest, offset + 8)
+                  utf8 = bool(flags & 0x100)
+                  for index in range(string_count):
+                      relative = struct.unpack_from("<I", manifest, offset + header_size + index * 4)[0]
+                      cursor = offset + strings_start + relative
+                      if utf8:
+                          _, cursor = read_uleb128(manifest, cursor)
+                          byte_length, cursor = read_uleb128(manifest, cursor)
+                          value = manifest[cursor:cursor + byte_length].decode("utf-8")
+                      else:
+                          char_length, cursor = read_utf16_length(manifest, cursor)
+                          value = manifest[cursor:cursor + char_length * 2].decode("utf-16le")
+                      strings.append(value)
+
+              elif chunk_type == 0x0102:
+                  _, name_index = struct.unpack_from("<II", manifest, offset + 16)
+                  tag = strings[name_index] if name_index < len(strings) else ""
+                  if tag == "manifest":
+                      attribute_start, attribute_size, attribute_count = struct.unpack_from("<HHH", manifest, offset + 24)
+                      attributes_offset = offset + 16 + attribute_start
+                      for index in range(attribute_count):
+                          attribute_offset = attributes_offset + index * attribute_size
+                          _, attribute_name, raw_value = struct.unpack_from("<III", manifest, attribute_offset)
+                          typed_value_type = manifest[attribute_offset + 15]
+                          typed_value_data = struct.unpack_from("<I", manifest, attribute_offset + 16)[0]
+                          attribute = strings[attribute_name] if attribute_name < len(strings) else ""
+                          if attribute == "package":
+                              if raw_value != 0xffffffff and raw_value < len(strings):
+                                  package_name = strings[raw_value]
+                              elif typed_value_type == 0x03 and typed_value_data < len(strings):
+                                  package_name = strings[typed_value_data]
+                              break
+              offset += chunk_size
+
+          if not package_name:
+              raise SystemExit("FAIL: package attribute not found in APK manifest")
+          print(package_name)
+          PY
+          )"
+          echo "Actual applicationId: $actual_package"
+          [[ "$actual_package" == "peyk.azerakhsh.ir" ]] || { echo "FAIL: APK applicationId mismatch"; exit 1; }
+
+          jarsigner -verify -verbose "$PLAY_AAB" > diagnostics/play-aab-jarsigner.txt
 
           "$APKSIGNER" verify --verbose --print-certs "$MARKET_APK" | tee diagnostics/market-apksigner.txt
           app_cert_sha256="$("$APKSIGNER" verify --verbose --print-certs "$MARKET_APK" | awk -F': ' '/certificate SHA-256 digest/ { gsub(":", "", $2); print toupper($2); exit }')"
