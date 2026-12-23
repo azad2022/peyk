@@ -249,6 +249,17 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.chatRepository.clearCallLogs() }
     }
 
+    fun deleteChat(chatId: String) {
+        if (chatId == com.example.data.local.PeykDatabase.SAVED_MESSAGES_ID) {
+            feedbackMessage.value = "گفتگوی پیام‌های ذخیره‌شده قابل حذف نیست"
+            return
+        }
+        viewModelScope.launch {
+            container.chatRepository.deleteChat(chatId)
+            feedbackMessage.value = "گفتگو حذف شد"
+        }
+    }
+
     fun completeSpotlightTour() {
         viewModelScope.launch {
             container.prefsRepository.setSpotlightTourCompleted(true)

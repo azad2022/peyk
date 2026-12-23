@@ -78,6 +78,70 @@ data class QrShareHint(
     val publicKeyBase64: String
 )
 
+data class ExtractedInviteLink(
+    val start: Int,
+    val endExclusive: Int,
+    val rawText: String,
+    val normalizedLink: String
+)
+
+object PeykInviteLinkParser {
+    private val INVITE_LINK_REGEX = Regex(
+        pattern = """(peyk://v1/room\?[^\s\u200c<>،؛!؟»\]]+|(?:https?://)?peyk\.offline/[A-Za-z0-9._-]+)""",
+        option = RegexOption.IGNORE_CASE
+    )
+    private val TRAILING_PUNCT_CHARS = charArrayOf('.', ',', '،', ';', '؛', '!', '؟', '?', ')', ']', '»', ':', '"', '\'')
+
+    fun normalizeInviteSlug(raw: String): String {
+        var s = raw.trim().trimEnd(*TRAILING_PUNCT_CHARS)
+        if (s.startsWith("peyk://v1/room?", ignoreCase = true)) {
+            return s
+        }
+        s = s.replace(Regex("^https?://", RegexOption.IGNORE_CASE), "")
+        val idx = s.indexOf("peyk.offline/", ignoreCase = true)
+        if (idx >= 0) {
+            val slug = s.substring(idx + "peyk.offline/".length)
+                .substringBefore('?')
+                .substringBefore('#')
+                .substringBefore('/')
+                .trimEnd(*TRAILING_PUNCT_CHARS)
+            if (slug.isNotEmpty()) {
+                return "peyk.offline/$slug"
+            }
+        }
+        return s
+    }
+
+    fun matchesInviteLink(storedInviteLink: String, candidateLink: String): Boolean {
+        if (storedInviteLink.isBlank() || candidateLink.isBlank()) return false
+        return normalizeInviteSlug(storedInviteLink).equals(
+            normalizeInviteSlug(candidateLink),
+            ignoreCase = true
+        )
+    }
+
+    fun findInviteLinks(text: String): List<ExtractedInviteLink> {
+        if (text.isBlank()) return emptyList()
+        val hasCandidate = text.contains("peyk.offline/", ignoreCase = true) ||
+            text.contains("peyk://v1/room?", ignoreCase = true)
+        if (!hasCandidate) return emptyList()
+        return INVITE_LINK_REGEX.findAll(text).mapNotNull { match ->
+            val rawTrimmed = match.value.trimEnd(*TRAILING_PUNCT_CHARS)
+            if (rawTrimmed.isBlank()) return@mapNotNull null
+            val norm = normalizeInviteSlug(rawTrimmed)
+            val isValid = norm.startsWith("peyk://v1/room?", ignoreCase = true) ||
+                (norm.startsWith("peyk.offline/", ignoreCase = true) && norm.length > "peyk.offline/".length)
+            if (!isValid) return@mapNotNull null
+            ExtractedInviteLink(
+                start = match.range.first,
+                endExclusive = match.range.first + rawTrimmed.length,
+                rawText = rawTrimmed,
+                normalizedLink = norm
+            )
+        }.toList()
+    }
+}
+
 object PeykQrCodec {
 
     private const val SCHEME = "peyk"

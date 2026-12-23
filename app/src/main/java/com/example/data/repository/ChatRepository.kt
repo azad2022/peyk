@@ -22,6 +22,7 @@ import com.example.data.local.ChatDao
 import com.example.data.local.ChatType
 import com.example.data.local.FileDownloadState
 import com.example.data.local.GroupMemberDao
+import com.example.data.local.GroupBotDao
 import com.example.data.local.GroupMemberEntity
 import com.example.data.local.MemberRole
 import com.example.data.local.MessageDao
@@ -47,7 +48,8 @@ class ChatRepository(
     private val chatDao: ChatDao,
     private val groupMemberDao: GroupMemberDao,
     private val messageDao: MessageDao,
-    private val callLogDao: CallLogDao
+    private val callLogDao: CallLogDao,
+    private val groupBotDao: GroupBotDao? = null
 ) {
     private val pollJsonCodec = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -342,8 +344,14 @@ class ChatRepository(
 
     suspend fun deleteRoom(chatId: String) {
         groupMemberDao.clearMembers(chatId)
+        groupBotDao?.clearGroupBots(chatId)
         messageDao.clearChatMessages(chatId)
         chatDao.deleteChat(chatId)
+    }
+
+    suspend fun deleteChat(chatId: String) {
+        if (chatId == PeykDatabase.SAVED_MESSAGES_ID) return
+        deleteRoom(chatId)
     }
 
     suspend fun setChatPinned(chatId: String, pinned: Boolean) {
@@ -929,6 +937,7 @@ class ChatRepository(
                 "webp" -> "image/webp"
                 "txt" -> "text/plain"
                 com.example.games.GAME_PACKAGE_EXTENSION -> com.example.games.GAME_PACKAGE_MIME
+                com.example.bots.BOT_PACKAGE_EXTENSION -> com.example.bots.BOT_PACKAGE_MIME
                 else -> runCatching {
                     MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.lowercase())
                 }.getOrNull()

@@ -202,5 +202,31 @@ class SpotlightTourTest {
         state.updateSteps(listOf(SpotlightStep("s1", "t1", "1", "d1")))
         assertEquals(0, state.rawStepIndex)
         assertEquals("s1", state.currentStep?.id)
+        assertFalse(state.isTransitioning)
+    }
+
+    @Test
+    fun `SpotlightTourState resets isTransitioning after step changes and tracks safe top inset`() = runTest {
+        val state = SpotlightTourState(
+            steps = listOf(
+                SpotlightStep("s1", "t1", "1", "d1", onEnsureVisible = {}),
+                SpotlightStep("s2", "t2", "2", "d2", onEnsureVisible = {})
+            ),
+            onPersistCompleted = {}
+        )
+        state.viewportSize = IntSize(1080, 2200)
+        state.safeContentTopPx = 180f
+        state.isRootLaidOut = true
+        state.registerTarget(SpotlightTargetInfo("t1", Rect(10f, 200f, 400f, 500f)))
+        state.registerTarget(SpotlightTargetInfo("t2", Rect(10f, 220f, 400f, 620f)))
+
+        assertTrue(state.startIfReady())
+        assertFalse(state.isTransitioning)
+        state.next()
+        assertFalse(state.isTransitioning)
+        assertEquals("s2", state.currentStep?.id)
+        state.previous()
+        assertFalse(state.isTransitioning)
+        assertEquals("s1", state.currentStep?.id)
     }
 }

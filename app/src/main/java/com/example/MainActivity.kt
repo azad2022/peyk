@@ -1,6 +1,8 @@
 package com.example
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -43,6 +45,7 @@ import com.example.ui.navigation.AuthChallengeUiState
 import com.example.ui.navigation.CallRoute
 import com.example.ui.navigation.GamePlayRoute
 import com.example.ui.navigation.PeykNavGraph
+import com.example.ui.navigation.PluginsHubRoute
 import com.example.ui.navigation.RemoteConnectionPasswordPromptDialog
 import com.example.ui.theme.LocalPeykSoundEngine
 import com.example.ui.theme.LocalSoundEffectsEnabled
@@ -53,6 +56,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private var openActiveCallSignal by mutableIntStateOf(0)
+    private var incomingPluginUri by mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,7 +81,9 @@ class MainActivity : ComponentActivity() {
                         PeykMainShell(
                             container = container,
                             showSplash = showSplash,
-                            openActiveCallSignal = openActiveCallSignal
+                            openActiveCallSignal = openActiveCallSignal,
+                            incomingPluginUri = incomingPluginUri,
+                            onConsumeIncomingPluginUri = { incomingPluginUri = null }
                         )
                     }
 
@@ -107,6 +113,26 @@ class MainActivity : ComponentActivity() {
             intent.getBooleanExtra(OngoingCallForegroundService.EXTRA_OPEN_ACTIVE_CALL, false)
         if (wantsCall) {
             openActiveCallSignal++
+            return
+        }
+        val pluginUri = extractPluginPackageUri(intent)
+        if (pluginUri != null) {
+            incomingPluginUri = pluginUri
+        }
+    }
+
+    private fun extractPluginPackageUri(intent: Intent): Uri? {
+        return when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+            }
+            else -> null
         }
     }
 }
@@ -115,7 +141,9 @@ class MainActivity : ComponentActivity() {
 private fun PeykMainShell(
     container: AppContainer,
     showSplash: Boolean,
-    openActiveCallSignal: Int
+    openActiveCallSignal: Int,
+    incomingPluginUri: Uri?,
+    onConsumeIncomingPluginUri: () -> Unit
 ) {
     val settings by container.prefsRepository.settingsFlow.collectAsStateWithLifecycle(
         initialValue = UserSettings()
@@ -129,7 +157,9 @@ private fun PeykMainShell(
             container = container,
             settings = settings,
             showSplash = showSplash,
-            openActiveCallSignal = openActiveCallSignal
+            openActiveCallSignal = openActiveCallSignal,
+            incomingPluginUri = incomingPluginUri,
+            onConsumeIncomingPluginUri = onConsumeIncomingPluginUri
         )
     }
 }
@@ -139,7 +169,9 @@ private fun PeykNavApp(
     container: AppContainer,
     settings: UserSettings,
     showSplash: Boolean,
-    openActiveCallSignal: Int
+    openActiveCallSignal: Int,
+    incomingPluginUri: Uri?,
+    onConsumeIncomingPluginUri: () -> Unit
 ) {
     val isPreferencesHydrated = settings.isPreferencesHydrated
     val navController = rememberNavController()
@@ -217,6 +249,14 @@ private fun PeykNavApp(
         }
     }
 
+    LaunchedEffect(incomingPluginUri, requiresAppLock) {
+        if (incomingPluginUri != null && !requiresAppLock) {
+            navController.navigate(PluginsHubRoute) {
+                launchSingleTop = true
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         container.transportEngine.callEvents.collect { event ->
             when (event) {
@@ -290,7 +330,9 @@ private fun PeykNavApp(
                 activeCallIsVideo = activeCall?.isVideo ?: false,
                 activeCallIsIncoming = activeCall?.isIncoming ?: false,
                 onCompleteSpotlightSection = completeSection,
-                onOpenOrRestoreCallRoute = openOrRestoreCallRoute
+                onOpenOrRestoreCallRoute = openOrRestoreCallRoute,
+                incomingPluginPackageUri = if (!requiresAppLock) incomingPluginUri else null,
+                onConsumeIncomingPluginPackageUri = onConsumeIncomingPluginUri
             )
 
             if (!isOnCallRoute) {

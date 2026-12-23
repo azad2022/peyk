@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>مدیریت ساختمان پیک</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 21h18"/>
+        <path d="M5 21V7l7-4 7 4v14"/>
+        <path d="M9 10h1m4 0h1m-6 4h1m4 0h1m-4 7v-3h2v3"/>
+      </svg>
+    </div>
+    <div class="topbar-main">
+      <h1 class="topbar-title" id="topbarTitle">مدیریت ساختمان</h1>
+      <div class="topbar-sub" id="topbarSub">آفلاین و اختصاصی روی دستگاه</div>
+    </div>
+    <select id="buildingSelect" class="building-select hidden" aria-label="انتخاب ساختمان"></select>
+  </header>
+
+  <main id="appRoot" class="container">
+    <div class="card">
+      <div class="empty-state">
+        <div class="empty-title">در حال بارگذاری اطلاعات...</div>
+        <div class="muted">لطفاً لحظه‌ای صبر کنید</div>
+      </div>
+    </div>
+  </main>
+
+  <nav class="bottom-nav" aria-label="بخش‌های مدیریت ساختمان">
+    <button type="button" class="nav-btn active" data-nav="dashboard" aria-label="داشبورد">
+      <span class="nav-pill">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5 12 3l9 7.5"/>
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>
+        </svg>
+      </span>
+      <span class="nav-label">داشبورد</span>
+    </button>
+    <button type="button" class="nav-btn" data-nav="units" aria-label="واحدها">
+      <span class="nav-pill">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="3" width="16" height="18" rx="2"/>
+          <path d="M9 7h1m4 0h1M9 11h1m4 0h1M9 15h1m4 0h1"/>
+        </svg>
+      </span>
+      <span class="nav-label">واحدها</span>
+    </button>
+    <button type="button" class="nav-btn" data-nav="charges" aria-label="شارژ">
+      <span class="nav-pill">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2" y="5" width="20" height="14" rx="2.5"/>
+          <path d="M2 10h20M6 15h4"/>
+        </svg>
+      </span>
+      <span class="nav-label">شارژ</span>
+    </button>
+    <button type="button" class="nav-btn" data-nav="expenses" aria-label="هزینه‌ها">
+      <span class="nav-pill">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 3v18l3-2 2 2 2-2 2 2 2-2 3 2V3l-3 2-2-2-2 2-2-2-2 2-3-2z"/>
+          <path d="M9 9h6M9 13h6M9 17h3"/>
+        </svg>
+      </span>
+      <span class="nav-label">هزینه‌ها</span>
+    </button>
+    <button type="button" class="nav-btn" data-nav="reports" aria-label="گزارش‌ها">
+      <span class="nav-pill">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 20h18"/>
+          <rect x="5" y="12" width="3.5" height="8" rx="1"/>
+          <rect x="10.25" y="7" width="3.5" height="13" rx="1"/>
+          <rect x="15.5" y="10" width="3.5" height="10" rx="1"/>
+        </svg>
+      </span>
+      <span class="nav-label">گزارش‌ها</span>
+    </button>
+  </nav>
+
+  <div id="modalRoot" class="hidden" role="dialog" aria-modal="true"></div>
+  <div id="lightboxRoot" class="hidden" role="dialog" aria-modal="true" aria-label="نمایش بزرگ تصویر رسید"></div>
+  <div id="toastRoot" class="hidden" role="status" aria-live="polite"></div>
+
+  <script src="jalali.js"></script>
+  <script src="domain.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

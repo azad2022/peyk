@@ -16,7 +16,7 @@
 
     <!-- Home: Chats Tab -->
     <string name="spotlight_home_menu_title">منو و تنظیمات پیک</string>
-    <string name="spotlight_home_menu_desc">از اینجا پروفایل و کد QR شخصی خود را ببینید، ظاهر برنامه، بازی‌های چندنفره، تنظیمات امنیتی و شبکه مش یا راهنما را باز کنید.</string>
+    <string name="spotlight_home_menu_desc">از اینجا پروفایل و کد QR شخصی خود را ببینید و به پیام‌های ذخیره‌شده، بازی‌های چندنفره، تنظیمات (ظاهر، ربات‌های گروهی، امنیت و حافظه) یا راهنما دسترسی داشته باشید.</string>
 
     <string name="spotlight_home_search_title">جستجوی فوری گفتگوها</string>
     <string name="spotlight_home_search_desc">نام مخاطبان، گروه‌ها یا متن آخرین پیام‌ها را بدون نیاز به اینترنت در لحظه پیدا کنید.</string>
@@ -129,6 +129,22 @@
 
     <string name="spotlight_guide_nearby_title">شروع مستقیم اتصال</string>
     <string name="spotlight_guide_nearby_desc">پس از مطالعه راهنما، با یک لمس مستقیم به بخش رادار دستگاه‌های نزدیک بروید.</string>
+
+    <!-- Plugins Hub Screen -->
+    <string name="spotlight_plugins_install_title">نصب بسته افزونه آفلاین</string>
+    <string name="spotlight_plugins_install_desc">فایل‌های .peykplugin را از حافظه گوشی انتخاب و پس از بررسی مجوزها و وضعیت اعتماد در محیط ایزوله نصب کنید.</string>
+
+    <string name="spotlight_plugins_ai_title">ساخت افزونه با پرامپت تخصصی</string>
+    <string name="spotlight_plugins_ai_desc">ایده خودتان را بنویسید، پرامپت کامل و استاندارد پیک را کپی کنید و در ChatGPT، Claude یا Gemini افزونه اختصاصی بسازید.</string>
+
+    <string name="spotlight_plugins_list_title">افزونه‌های نصب‌شده</string>
+    <string name="spotlight_plugins_list_desc">اینجا می‌توانید افزونه‌ها (مثل مدیریت ساختمان) را اجرا کنید، مجوزها و حجم داده را ببینید، خروجی بگیرید یا با انتخاب وضعیت داده حذف کنید.</string>
+
+    <string name="spotlight_plugins_guide_title">راهنما و استاندارد فنی</string>
+    <string name="spotlight_plugins_guide_desc">جزئیات ساختار ZIP، نسخه API، مجوزهای مجاز و دریافت قالب نمونه افزونه را از این دکمه باز کنید.</string>
+
+    <string name="spotlight_plugins_tour_title">بازپخش تور راهنما</string>
+    <string name="spotlight_plugins_tour_desc">هر زمان نیاز داشتید، با لمس این آیکون دوباره همین تور تعاملی بخش افزونه‌ها را مرور کنید.</string>
 
     <!-- CafeBazaar Rating & Review -->
     <string name="rate_bazaar_title">از تجربه کار با پیک راضی هستید؟</string>

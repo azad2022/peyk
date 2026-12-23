@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -73,8 +74,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -86,6 +92,7 @@ import com.example.data.local.MessageType
 import com.example.data.local.PollData
 import com.example.data.repository.ChatRepository
 import com.example.media.VoicePlaybackState
+import com.example.p2p.PeykInviteLinkParser
 import com.example.ui.theme.AvatarPalette
 import com.example.ui.theme.LocalChatPalette
 import com.example.ui.theme.ReplyAccentBlue
@@ -143,7 +150,8 @@ fun TelegramMessageBubble(
     onToggleReaction: (MessageEntity, String) -> Unit,
     onShowActions: (MessageEntity) -> Unit,
     onApproveDownload: (MessageEntity) -> Unit = {},
-    onDeclineDownload: (MessageEntity) -> Unit = {}
+    onDeclineDownload: (MessageEntity) -> Unit = {},
+    onInviteLinkClick: (String) -> Unit = {}
 ) {
     val palette = LocalChatPalette.current
     val haptics = LocalHapticFeedback.current
@@ -306,16 +314,42 @@ fun TelegramMessageBubble(
             ) {
                 Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
                     if (isGroup && !isOutgoing) {
-                        val senderColor = AvatarPalette[abs(message.senderId.hashCode()).mod(AvatarPalette.size)]
-                        Text(
-                            text = message.senderName,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = senderColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        val isBotSender = message.senderId.startsWith(com.example.bots.BOT_SENDER_PREFIX)
+                        val senderColor = if (isBotSender) {
+                            Color(0xFF8B5CF6)
+                        } else {
+                            AvatarPalette[abs(message.senderId.hashCode()).mod(AvatarPalette.size)]
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.padding(bottom = 3.dp)
-                        )
+                        ) {
+                            Text(
+                                text = message.senderName,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = senderColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (isBotSender) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFF8B5CF6).copy(alpha = 0.16f)
+                                ) {
+                                    Text(
+                                        text = "ربات",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF8B5CF6),
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     if (!message.forwardedFromName.isNullOrBlank()) {
@@ -395,11 +429,98 @@ fun TelegramMessageBubble(
                         )
                     } else when (message.type) {
                         MessageType.TEXT -> {
-                            Text(
-                                text = message.content,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = textColor
-                            )
+                            val inviteLinks = remember(message.content) {
+                                PeykInviteLinkParser.findInviteLinks(message.content)
+                            }
+                            if (inviteLinks.isEmpty()) {
+                                Text(
+                                    text = message.content,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = textColor
+                                )
+                            } else {
+                                val linkColor = if (isOutgoing && palette.isDark) Color(0xFF93C5FD) else palette.accent
+                                val annotated = remember(message.content, inviteLinks, linkColor) {
+                                    buildAnnotatedString {
+                                        append(message.content)
+                                        inviteLinks.forEach { link ->
+                                            addLink(
+                                                clickable = LinkAnnotation.Clickable(
+                                                    tag = "peyk_invite",
+                                                    styles = TextLinkStyles(
+                                                        style = SpanStyle(
+                                                            color = linkColor,
+                                                            textDecoration = TextDecoration.Underline,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                    ),
+                                                    linkInteractionListener = {
+                                                        onInviteLinkClick(link.normalizedLink)
+                                                    }
+                                                ),
+                                                start = link.start,
+                                                end = link.endExclusive
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = annotated,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = textColor
+                                )
+                                inviteLinks.distinctBy { it.normalizedLink.lowercase() }.forEach { link ->
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    val isChannelLink = link.normalizedLink.contains("ch_", ignoreCase = true) ||
+                                        link.normalizedLink.contains("ct=CHANNEL", ignoreCase = true)
+                                    Surface(
+                                        onClick = { onInviteLinkClick(link.normalizedLink) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = linkColor.copy(alpha = if (palette.isDark) 0.18f else 0.12f),
+                                        border = BorderStroke(1.dp, linkColor.copy(alpha = 0.42f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("invite_link_join_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isChannelLink) Icons.Filled.Campaign else Icons.Filled.Groups,
+                                                contentDescription = null,
+                                                tint = linkColor,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = if (isChannelLink) "ورود به کانال" else "ورود به گروه یا کانال",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = linkColor,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = if (link.normalizedLink.startsWith("peyk://", ignoreCase = true)) {
+                                                        "لینک دعوت مستقیم پیک"
+                                                    } else {
+                                                        link.normalizedLink
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = metaColor,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         MessageType.IMAGE -> {

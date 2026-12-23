@@ -132,7 +132,8 @@ sealed interface P2pPacket {
     data class RoomJoinRequest(
         val chatId: String,
         val requesterPeerId: String,
-        val requesterName: String
+        val requesterName: String,
+        val inviteLink: String = ""
     ) : P2pPacket
 
     @Serializable

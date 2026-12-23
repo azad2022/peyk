@@ -341,6 +341,9 @@ fun SandboxedGameWebView(
                                 loadsImagesAutomatically = true
                                 cacheMode = WebSettings.LOAD_NO_CACHE
                                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    safeBrowsingEnabled = false
+                                }
                             }
 
                             val jsBridge = PeykGameJsBridge(
@@ -447,7 +450,7 @@ fun SandboxedGameWebView(
                                             }
                                         }
                                         pendingReloadRunnable = recoveryTask
-                                        mainHandler.postDelayed(recoveryTask, 120L)
+                                        mainHandler.postDelayed(recoveryTask, 350L)
                                     } else if (isScreenActive) {
                                         hasFatalRendererFailure = true
                                     }
@@ -469,9 +472,8 @@ private fun destroyWebViewSafely(webView: WebView?, rendererAlreadyGone: Boolean
     if (!destroyedWebViews.add(webView)) return
     val teardown = {
         runCatching {
-            webView.stopLoading()
             if (!rendererAlreadyGone) {
-                webView.loadUrl("about:blank")
+                webView.stopLoading()
                 webView.onPause()
             }
             webView.removeJavascriptInterface("AndroidPeykBridge")

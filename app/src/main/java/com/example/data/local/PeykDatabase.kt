@@ -62,9 +62,13 @@ class PeykTypeConverters {
         InstalledGameEntity::class,
         MeshQueuedPacketEntity::class,
         MeshSeenPacketEntity::class,
-        MeshKnownPeerEntity::class
+        MeshKnownPeerEntity::class,
+        InstalledBotEntity::class,
+        GroupBotEntity::class,
+        InstalledPluginEntity::class,
+        PluginStorageEntity::class
     ],
-    version = 6,
+    version = 8,
     exportSchema = false
 )
 @TypeConverters(PeykTypeConverters::class)
@@ -75,6 +79,10 @@ abstract class PeykDatabase : RoomDatabase() {
     abstract fun callLogDao(): CallLogDao
     abstract fun installedGameDao(): InstalledGameDao
     abstract fun meshDao(): MeshDao
+    abstract fun installedBotDao(): InstalledBotDao
+    abstract fun groupBotDao(): GroupBotDao
+    abstract fun installedPluginDao(): InstalledPluginDao
+    abstract fun pluginStorageDao(): PluginStorageDao
 
     companion object {
         const val SAVED_MESSAGES_ID = "saved_messages"
@@ -161,13 +169,104 @@ abstract class PeykDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `installed_bots` (
+                        `botId` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `author` TEXT NOT NULL,
+                        `version` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `entryPoint` TEXT NOT NULL,
+                        `iconPath` TEXT,
+                        `extractDir` TEXT NOT NULL,
+                        `packagePath` TEXT NOT NULL,
+                        `checksumSha256` TEXT NOT NULL,
+                        `requestedPermissionsCsv` TEXT NOT NULL,
+                        `commandsJson` TEXT NOT NULL,
+                        `triggersJson` TEXT NOT NULL,
+                        `installedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`botId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `group_bots` (
+                        `chatId` TEXT NOT NULL,
+                        `botId` TEXT NOT NULL,
+                        `isEnabled` INTEGER NOT NULL,
+                        `grantedPermissionsCsv` TEXT NOT NULL,
+                        `storageJson` TEXT NOT NULL,
+                        `lastError` TEXT,
+                        `lastRunAt` INTEGER NOT NULL,
+                        `runCount` INTEGER NOT NULL,
+                        `addedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`chatId`, `botId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `installed_plugins` (
+                        `pluginId` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `version` TEXT NOT NULL,
+                        `author` TEXT NOT NULL,
+                        `minPeykApiVersion` INTEGER NOT NULL,
+                        `schemaVersion` INTEGER NOT NULL,
+                        `runtime` TEXT NOT NULL,
+                        `entryPoint` TEXT NOT NULL,
+                        `iconPath` TEXT,
+                        `extractDir` TEXT NOT NULL,
+                        `packagePath` TEXT NOT NULL,
+                        `checksumSha256` TEXT NOT NULL,
+                        `capabilitiesCsv` TEXT NOT NULL,
+                        `isOfficial` INTEGER NOT NULL,
+                        `isTrusted` INTEGER NOT NULL,
+                        `installedAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`pluginId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `plugin_storage` (
+                        `pluginId` TEXT NOT NULL,
+                        `collection` TEXT NOT NULL,
+                        `recordId` TEXT NOT NULL,
+                        `jsonPayload` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`pluginId`, `collection`, `recordId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun build(context: Context): PeykDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 PeykDatabase::class.java,
                 "peyk_offline_db"
             )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8
+                )
                 .fallbackToDestructiveMigration(true)
                 .build()
         }

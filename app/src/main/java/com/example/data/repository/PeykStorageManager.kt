@@ -14,13 +14,15 @@ data class PeykStorageStats(
     val cacheBytes: Long = 0L,
     val mediaBytes: Long = 0L,
     val gamesBytes: Long = 0L,
+    val botsBytes: Long = 0L,
+    val pluginsBytes: Long = 0L,
     val databaseBytes: Long = 0L,
     val chatCount: Int = 0,
     val messageCount: Int = 0,
     val callLogCount: Int = 0
 ) {
     val totalBytes: Long
-        get() = cacheBytes + mediaBytes + gamesBytes + databaseBytes
+        get() = cacheBytes + mediaBytes + gamesBytes + botsBytes + pluginsBytes + databaseBytes
 }
 
 class PeykStorageManager(
@@ -40,6 +42,10 @@ class PeykStorageManager(
 
         val gamesBytes = directorySize(File(context.filesDir, "peyk_games")) +
             directorySize(File(context.filesDir, "peyk_game_archives"))
+        val botsBytes = directorySize(File(context.filesDir, "peyk_bots")) +
+            directorySize(File(context.filesDir, "peyk_bot_archives"))
+        val pluginsBytes = directorySize(File(context.filesDir, "peyk_plugins")) +
+            directorySize(File(context.filesDir, "peyk_plugin_archives"))
 
         val dbFile = context.getDatabasePath("peyk_offline_db")
         val dbBytes = listOf(
@@ -56,6 +62,8 @@ class PeykStorageManager(
             cacheBytes = cacheBytes,
             mediaBytes = mediaBytes,
             gamesBytes = gamesBytes,
+            botsBytes = botsBytes,
+            pluginsBytes = pluginsBytes,
             databaseBytes = dbBytes,
             chatCount = chats,
             messageCount = messages,
@@ -99,12 +107,20 @@ class PeykStorageManager(
         database.chatDao().clearAllChats()
         database.callLogDao().clearAll()
         database.installedGameDao().clearAllGames()
+        database.groupBotDao().clearAllGroupBots()
+        database.installedBotDao().clearAllBots()
+        database.pluginStorageDao().clearAllStorage()
+        database.installedPluginDao().clearAllPlugins()
         database.meshDao().clearAllQueuedPackets()
         database.meshDao().clearAllSeenPackets()
         database.meshDao().clearAllKnownPeers()
 
         runCatching { File(context.filesDir, "peyk_games").deleteRecursively() }
         runCatching { File(context.filesDir, "peyk_game_archives").deleteRecursively() }
+        runCatching { File(context.filesDir, "peyk_bots").deleteRecursively() }
+        runCatching { File(context.filesDir, "peyk_bot_archives").deleteRecursively() }
+        runCatching { File(context.filesDir, "peyk_plugins").deleteRecursively() }
+        runCatching { File(context.filesDir, "peyk_plugin_archives").deleteRecursively() }
 
         val mediaDir = File(context.filesDir, "media")
         if (mediaDir.exists()) {

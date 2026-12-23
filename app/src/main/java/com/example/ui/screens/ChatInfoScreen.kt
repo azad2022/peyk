@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material3.AlertDialog
@@ -116,6 +117,7 @@ import com.example.ui.spotlight.spotlightOverlayRoot
 import com.example.ui.spotlight.spotlightTarget
 import com.example.ui.theme.CallRejectRed
 import com.example.ui.theme.LocalChatPalette
+import com.example.ui.viewmodel.AttachedGroupBotUiItem
 import com.example.ui.viewmodel.ChatInfoUiState
 import com.example.ui.viewmodel.ChatInfoViewModel
 import kotlinx.coroutines.launch
@@ -129,6 +131,7 @@ fun ChatInfoScreen(
     onBack: () -> Unit,
     onOpenMediaViewer: (filePath: String, title: String, isVideo: Boolean) -> Unit,
     onRoomDeleted: () -> Unit,
+    onOpenBotsHub: () -> Unit = {},
     completedSpotlightSections: Set<String> = emptySet(),
     isPreferencesHydrated: Boolean = false,
     onCompleteSpotlightSection: (String) -> Unit = {},
@@ -204,6 +207,7 @@ fun ChatInfoScreen(
     var selectedMemberForAction by remember { mutableStateOf<GroupMemberEntity?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showQrDialog by remember { mutableStateOf(false) }
+    var selectedBotForManage by remember { mutableStateOf<AttachedGroupBotUiItem?>(null) }
 
     val mediaMessages = remember(uiState.messages) {
         uiState.messages.filter { it.type == MessageType.IMAGE || it.type == MessageType.VIDEO }
@@ -521,6 +525,131 @@ fun ChatInfoScreen(
                             HorizontalDivider(thickness = 0.5.dp)
                         }
                     }
+                    if (!isChannel) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .testTag("group_bots_section_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(BotAccentViolet.copy(alpha = 0.14f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.SmartToy,
+                                                    contentDescription = null,
+                                                    tint = BotAccentViolet,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                            Column {
+                                                Text(
+                                                    text = "ربات‌های گروه",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = if (uiState.attachedBots.isEmpty()) {
+                                                        "مدیریت، بازی یا دستیار آفلاین"
+                                                    } else {
+                                                        "${uiState.attachedBots.size} ربات نصب شده"
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = onOpenBotsHub,
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("open_group_bots_hub_button")
+                                        ) {
+                                            Text("افزودن ربات", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+
+                                    uiState.attachedBots.forEach { botItem ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { selectedBotForManage = botItem }
+                                                .testTag("group_bot_row_${botItem.bot.botId}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = botItem.bot.name,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    val cmdSummary = if (botItem.commands.isNotEmpty()) {
+                                                        botItem.commands.take(3).joinToString(" ") { "/${it.name}" }
+                                                    } else {
+                                                        "اجرای خودکار روی رویدادها"
+                                                    }
+                                                    Text(
+                                                        text = if (!botItem.link.lastError.isNullOrBlank()) {
+                                                            "خطا: ${botItem.link.lastError}"
+                                                        } else {
+                                                            cmdSummary
+                                                        },
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (!botItem.link.lastError.isNullOrBlank()) {
+                                                            MaterialTheme.colorScheme.error
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                                        },
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Switch(
+                                                    checked = botItem.link.isEnabled,
+                                                    enabled = isAdmin,
+                                                    onCheckedChange = { enabled ->
+                                                        viewModel.setGroupBotEnabled(botItem.bot.botId, enabled)
+                                                    },
+                                                    modifier = Modifier.testTag("toggle_group_bot_${botItem.bot.botId}")
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     items(uiState.members, key = { it.memberId }) { member ->
                         Row(
                             modifier = Modifier
@@ -592,7 +721,31 @@ fun ChatInfoScreen(
                         item { EmptyInfoTabHint("هنوز فایلی ارسال نشده است") }
                     } else {
                         items(fileMessages, key = { it.id }) { msg ->
-                            SharedMediaRow(msg) { openFileWithInstallSupport(msg) }
+                            SharedMediaRow(msg) {
+                                val ext = msg.fileName?.substringAfterLast('.', "")?.lowercase().orEmpty()
+                                if (ext == com.example.bots.BOT_PACKAGE_EXTENSION && !msg.filePath.isNullOrBlank() && File(msg.filePath).exists()) {
+                                    viewModel.installBotPackageFromMessage(msg) { res ->
+                                        scope.launch {
+                                            res.fold(
+                                                onSuccess = { name ->
+                                                    val snack = snackbarHostState.showSnackbar(
+                                                        message = "ربات «$name» با موفقیت نصب شد!",
+                                                        actionLabel = "باز کردن ربات‌ها"
+                                                    )
+                                                    if (snack == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                                                        onOpenBotsHub()
+                                                    }
+                                                },
+                                                onFailure = { err ->
+                                                    snackbarHostState.showSnackbar("خطا در نصب بسته ربات: ${err.message}")
+                                                }
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    openFileWithInstallSupport(msg)
+                                }
+                            }
                         }
                     }
                 }
@@ -967,6 +1120,26 @@ fun ChatInfoScreen(
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) { Text("انصراف") }
             }
+        )
+    }
+
+    selectedBotForManage?.let { managed ->
+        val fresh = uiState.attachedBots.firstOrNull { it.bot.botId == managed.bot.botId } ?: managed
+        GroupBotManageDialog(
+            item = fresh,
+            canManage = isAdmin,
+            onSavePermissions = { granted ->
+                viewModel.updateGroupBotPermissions(fresh.bot.botId, granted)
+                selectedBotForManage = null
+            },
+            onClearStorage = {
+                viewModel.clearGroupBotStorage(fresh.bot.botId)
+            },
+            onRemove = {
+                viewModel.removeGroupBot(fresh.bot.botId)
+                selectedBotForManage = null
+            },
+            onDismiss = { selectedBotForManage = null }
         )
     }
 }

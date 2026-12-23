@@ -78,8 +78,18 @@ class P2pTransportEngine(
     private val _authEvents = MutableSharedFlow<AuthSignalingEvent>(extraBufferCapacity = 16)
     val authEvents: SharedFlow<AuthSignalingEvent> = _authEvents.asSharedFlow()
 
+    private val _syncedRoomIds = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val syncedRoomIds: SharedFlow<String> = _syncedRoomIds.asSharedFlow()
+
     private val inFlightLanPeers = ConcurrentHashMap.newKeySet<String>()
     private val pendingRoomJoinRequests = ConcurrentHashMap<String, MutableSet<String>>()
+    private val pendingInviteLinkJoins = ConcurrentHashMap<String, MutableSet<String>>()
+
+    sealed interface InviteLinkJoinResult {
+        data class OpenedRoom(val chatId: String) : InviteLinkJoinResult
+        data object SyncRequested : InviteLinkJoinResult
+        data object QueuedOffline : InviteLinkJoinResult
+    }
 
     enum class QrConnectOutcome {
         ALREADY_CONNECTED,
@@ -92,6 +102,14 @@ class P2pTransportEngine(
 
     @Volatile
     var onReceiveGamePackage: (suspend (sessionId: String, gameId: String, file: File) -> Result<Unit>)? = null
+
+    @Volatile
+    var onGroupMessageReceivedForBots: ((chatId: String, message: MessageEntity) -> Unit)? = null
+
+    @Volatile
+    var onGroupMemberChangedForBots: ((chatId: String, memberId: String, memberName: String, joined: Boolean) -> Unit)? = null
+    @Volatile
+    var onGroupPollVoteForBots: ((chatId: String, messageId: String, voterId: String, voterName: String, optionIndex: Int) -> Unit)? = null
 
     @Volatile
     var activeOpenChatId: String? = null
@@ -557,6 +575,16 @@ class P2pTransportEngine(
             is P2pPacket.GroupMessage -> handleGroupMessagePacket(session, packet)
             is P2pPacket.PollVote -> {
                 chatRepository.applyRemotePollVote(packet.messageId, packet.optionIndex, packet.delta)
+                val voterId = session.peerId ?: ""
+                if (voterId.isNotBlank() && packet.delta > 0) {
+                    onGroupPollVoteForBots?.invoke(
+                        packet.chatId,
+                        packet.messageId,
+                        voterId,
+                        session.peerName.ifBlank { "عضو گروه" },
+                        packet.optionIndex
+                    )
+                }
                 relayToOtherSessions(session.sessionId, packet)
             }
             is P2pPacket.ChannelViewAck -> {
@@ -760,31 +788,49 @@ class P2pTransportEngine(
             avatarBase64 = packet.avatarBase64,
             members = members
         )
+        _syncedRoomIds.tryEmit(packet.chatId)
     }
 
     private suspend fun handleGroupMessagePacket(session: ClientSession, packet: P2pPacket.GroupMessage) {
         val remoteSenderId = packet.senderId.ifBlank { session.peerId ?: return }
-        if (!chatRepository.canRemoteSenderPostInRoom(packet.chatId, remoteSenderId)) return
+        val isBotSender = remoteSenderId.startsWith(com.example.bots.BOT_SENDER_PREFIX)
+        if (isBotSender) {
+            val socketPeerId = session.peerId ?: return
+            if (packet.messageId.isBlank() || remoteSenderId.length > 80) return
+            val targetChat = chatRepository.getChat(packet.chatId) ?: return
+            if (targetChat.chatType != ChatType.GROUP) return
+            if (!chatRepository.isRemoteMemberAdminOrOwner(packet.chatId, socketPeerId)) return
+        } else if (!chatRepository.canRemoteSenderPostInRoom(packet.chatId, remoteSenderId)) {
+            return
+        }
         val isChatCurrentlyOpen = activeOpenChatId == packet.chatId
         val msgType = runCatching { MessageType.valueOf(packet.typeName) }.getOrDefault(MessageType.TEXT)
+        if (isBotSender && msgType != MessageType.TEXT && msgType != MessageType.POLL) return
+        val safeSenderName = if (isBotSender) packet.senderName.trim().take(60) else packet.senderName
+        val safeContent = if (isBotSender) packet.content.take(com.example.bots.BOT_MAX_MESSAGE_LENGTH) else packet.content
+        val safeReplySender = if (isBotSender) packet.replyToSenderName?.take(60) else packet.replyToSenderName
+        val safeReplySnippet = if (isBotSender) packet.replyToSnippet?.take(80) else packet.replyToSnippet
         val msg = MessageEntity(
             id = packet.messageId,
             chatId = packet.chatId,
             senderId = if (remoteSenderId == localDeviceId) "me" else remoteSenderId,
-            senderName = packet.senderName,
+            senderName = safeSenderName,
             type = msgType,
-            content = packet.content,
+            content = safeContent,
             pollJson = packet.pollJson,
             isSilent = packet.isSilent,
             authorSignature = packet.authorSignature,
             forwardedFromName = packet.forwardedFromName,
             replyToMessageId = packet.replyToMessageId,
-            replyToSenderName = packet.replyToSenderName,
-            replyToSnippet = packet.replyToSnippet,
+            replyToSenderName = safeReplySender,
+            replyToSnippet = safeReplySnippet,
             status = MessageStatus.READ,
             timestamp = packet.timestamp
         )
         chatRepository.saveMessage(msg, incrementUnread = !isChatCurrentlyOpen)
+        if (!isBotSender) {
+            onGroupMessageReceivedForBots?.invoke(packet.chatId, msg)
+        }
         relayToOtherSessions(session.sessionId, packet)
     }
 
@@ -793,15 +839,19 @@ class P2pTransportEngine(
         if (!chatRepository.isRemoteMemberAdminOrOwner(packet.chatId, actorPeerId)) return
         val resolvedTargetId = if (packet.targetId == localDeviceId) "me" else packet.targetId
         when (packet.action) {
-            "ADD" -> chatRepository.addMemberToRoom(
-                packet.chatId,
-                GroupMemberEntity(packet.chatId, resolvedTargetId, packet.targetName, role = MemberRole.MEMBER)
-            )
+            "ADD" -> {
+                chatRepository.addMemberToRoom(
+                    packet.chatId,
+                    GroupMemberEntity(packet.chatId, resolvedTargetId, packet.targetName, role = MemberRole.MEMBER)
+                )
+                onGroupMemberChangedForBots?.invoke(packet.chatId, resolvedTargetId, packet.targetName, true)
+            }
             "REMOVE" -> {
                 if (resolvedTargetId == "me") {
                     chatRepository.deleteRoom(packet.chatId)
                 } else {
                     chatRepository.removeMemberFromRoom(packet.chatId, resolvedTargetId)
+                    onGroupMemberChangedForBots?.invoke(packet.chatId, resolvedTargetId, packet.targetName, false)
                 }
             }
             "ROLE_ADMIN" -> chatRepository.updateMemberRole(packet.chatId, resolvedTargetId, MemberRole.ADMIN)
@@ -813,7 +863,13 @@ class P2pTransportEngine(
     }
 
     private suspend fun handleRoomJoinRequestPacket(session: ClientSession, packet: P2pPacket.RoomJoinRequest) {
-        val room = chatRepository.getChat(packet.chatId) ?: return
+        val room = (if (packet.chatId.isNotBlank()) chatRepository.getChat(packet.chatId) else null)
+            ?: (if (packet.inviteLink.isNotBlank()) {
+                chatRepository.getRooms().firstOrNull {
+                    PeykInviteLinkParser.matchesInviteLink(it.inviteLink, packet.inviteLink)
+                }
+            } else null)
+            ?: return
         if (room.chatType != ChatType.GROUP && room.chatType != ChatType.CHANNEL) return
         val joinerId = packet.requesterPeerId.ifBlank { session.peerId ?: return }
         val joinerName = packet.requesterName.ifBlank { session.peerName.ifBlank { joinerId.take(8) } }
@@ -828,6 +884,7 @@ class P2pTransportEngine(
                     role = MemberRole.MEMBER
                 )
             )
+            onGroupMemberChangedForBots?.invoke(room.peerId, joinerId, joinerName, true)
         }
         val updatedMembers = chatRepository.getMembers(room.peerId)
         val avatarB64 = chatRepository.encodeAvatarThumbnailBase64(room.avatarPath)
@@ -1053,6 +1110,19 @@ class P2pTransportEngine(
                 )
             )
         }
+        val queuedInviteLinks = pendingInviteLinkJoins.remove(peerId).orEmpty() +
+            (pendingInviteLinkJoins.remove("*").orEmpty())
+        queuedInviteLinks.forEach { inviteLink ->
+            sendPacketToSession(
+                session,
+                P2pPacket.RoomJoinRequest(
+                    chatId = "",
+                    requesterPeerId = localDeviceId,
+                    requesterName = settings.displayName,
+                    inviteLink = inviteLink
+                )
+            )
+        }
         runCatching { meshBridge.broadcastPeerAnnouncements() }
 
         val directIds = activeDirectPeerIds()
@@ -1251,6 +1321,78 @@ class P2pTransportEngine(
             wifiMac = room.wifiMac,
             lanIp = room.lanIp
         )
+    }
+
+    suspend fun requestJoinRoomByInviteLink(
+        rawLink: String,
+        hintPeerId: String? = null
+    ): InviteLinkJoinResult {
+        val decoded = PeykQrCodec.decode(rawLink.trim())
+        if (decoded is PeykQrTarget.RoomQr) {
+            joinAndConnectFromRoomQr(decoded)
+            return InviteLinkJoinResult.OpenedRoom(decoded.chatId)
+        }
+        val normalized = PeykInviteLinkParser.normalizeInviteSlug(rawLink)
+        if (!normalized.startsWith("peyk.offline/", ignoreCase = true) ||
+            normalized.length <= "peyk.offline/".length
+        ) {
+            return InviteLinkJoinResult.QueuedOffline
+        }
+
+        val existing = chatRepository.getRooms().firstOrNull {
+            PeykInviteLinkParser.matchesInviteLink(it.inviteLink, normalized)
+        }
+        if (existing != null) {
+            return InviteLinkJoinResult.OpenedRoom(existing.peerId)
+        }
+
+        val settings = runCatching { prefsRepository.settingsFlow.first() }
+            .getOrDefault(com.example.data.prefs.UserSettings())
+        val joinPacket = P2pPacket.RoomJoinRequest(
+            chatId = "",
+            requesterPeerId = localDeviceId,
+            requesterName = settings.displayName,
+            inviteLink = normalized
+        )
+
+        val activeSessions = activeAuthenticatedSessions()
+        val hintedSession = if (!hintPeerId.isNullOrBlank()) {
+            activeSessions.firstOrNull { it.peerId == hintPeerId }
+        } else null
+        val sentAny = if (activeSessions.isNotEmpty()) {
+            if (hintedSession != null) {
+                sendPacketToSession(hintedSession, joinPacket)
+            }
+            activeSessions
+                .filter { it.sessionId != hintedSession?.sessionId }
+                .forEach { sendPacketToSession(it, joinPacket) }
+            true
+        } else {
+            false
+        }
+
+        if (!sentAny) {
+            val key = hintPeerId?.takeIf { it.isNotBlank() } ?: "*"
+            pendingInviteLinkJoins.getOrPut(key) { ConcurrentHashMap.newKeySet() }.add(normalized)
+            return InviteLinkJoinResult.QueuedOffline
+        }
+
+        val syncedRoom = kotlinx.coroutines.withTimeoutOrNull(2000L) {
+            syncedRoomIds.first { syncedChatId ->
+                val candidate = chatRepository.getChat(syncedChatId)
+                candidate != null && PeykInviteLinkParser.matchesInviteLink(candidate.inviteLink, normalized)
+            }
+        }
+        return if (syncedRoom != null) {
+            pendingInviteLinkJoins[hintPeerId ?: "*"]?.remove(normalized)
+            pendingInviteLinkJoins["*"]?.remove(normalized)
+            InviteLinkJoinResult.OpenedRoom(syncedRoom)
+        } else {
+            // Keep queued in case another peer who actually owns the room connects next.
+            val key = hintPeerId?.takeIf { it.isNotBlank() } ?: "*"
+            pendingInviteLinkJoins.getOrPut(key) { ConcurrentHashMap.newKeySet() }.add(normalized)
+            InviteLinkJoinResult.SyncRequested
+        }
     }
 
     private fun initiateQrTransportConnection(

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.bots.BOT_SENDER_PREFIX
 import com.example.data.local.ChatType
 import com.example.data.local.GroupMemberEntity
 import com.example.data.local.MemberRole
@@ -37,6 +38,13 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
 
+data class BotCommandSuggestion(
+    val botId: String,
+    val botName: String,
+    val command: String,
+    val description: String
+)
+
 data class ChatUiState(
     val chat: PeerChatEntity? = null,
     val messages: List<MessageEntity> = emptyList(),
@@ -56,7 +64,8 @@ data class ChatUiState(
     val slowModeRemainingSec: Int = 0,
     val feedbackMessage: String? = null,
     val installedApps: List<InstalledAppItem> = emptyList(),
-    val isLoadingInstalledApps: Boolean = false
+    val isLoadingInstalledApps: Boolean = false,
+    val activeBotCommands: List<BotCommandSuggestion> = emptyList()
 ) {
     val isSavedMessages: Boolean
         get() = chat?.peerId == PeykDatabase.SAVED_MESSAGES_ID
@@ -188,7 +197,25 @@ class ChatViewModel(
         values
     }
 
-    val uiState: StateFlow<ChatUiState> = combine(metaFlow, mediaAndUiFlow) { meta, ui ->
+    private val activeBotCommandsFlow = combine(
+        container.botPackageManager.observeGroupBots(chatId),
+        container.botPackageManager.observeAllBots()
+    ) { links, allBots ->
+        val botMap = allBots.associateBy { it.botId }
+        links.filter { it.isEnabled }.flatMap { link ->
+            val bot = botMap[link.botId] ?: return@flatMap emptyList()
+            container.botPackageManager.parseCommands(bot).map { cmd ->
+                BotCommandSuggestion(
+                    botId = bot.botId,
+                    botName = bot.name,
+                    command = cmd.name,
+                    description = cmd.description
+                )
+            }
+        }
+    }
+
+    val uiState: StateFlow<ChatUiState> = combine(metaFlow, mediaAndUiFlow, activeBotCommandsFlow) { meta, ui, botCmds ->
         val query = ui[6] as String
         val extras = ui[7] as UiExtrasBundle
         val activeSearch = extras.activeSearch
@@ -221,7 +248,8 @@ class ChatViewModel(
             slowModeRemainingSec = extras.slowSec,
             feedbackMessage = extras.feedback,
             installedApps = extras.apps,
-            isLoadingInstalledApps = extras.appsLoading
+            isLoadingInstalledApps = extras.appsLoading,
+            activeBotCommands = if (meta.chat?.chatType == ChatType.GROUP) botCmds else emptyList()
         )
     }.stateIn(
         scope = viewModelScope,
@@ -374,6 +402,9 @@ class ChatViewModel(
                             timestamp = now
                         )
                     )
+                    if (chat?.chatType == ChatType.GROUP && !msg.senderId.startsWith(BOT_SENDER_PREFIX)) {
+                        container.botRuntimeEngine.onLocalMessageSentAsync(chatId, msg)
+                    }
                 } else {
                     val sentLive = container.transportEngine.sendDirectTextMessage(
                         targetPeerId = chatId,
@@ -464,6 +495,20 @@ class ChatViewModel(
                 }
                 val delta = if (newPoll.mySelectedIndices.contains(optionIndex)) 1 else -1
                 container.transportEngine.sendPacket(P2pPacket.PollVote(chatId, message.id, optionIndex, delta))
+            }
+            if (newPoll.mySelectedIndices.contains(optionIndex)) {
+                val chat = container.chatRepository.getChat(chatId)
+                if (chat?.chatType == ChatType.GROUP) {
+                    val settings = container.prefsRepository.settingsFlow.first()
+                    container.botRuntimeEngine.onPollVoteAsync(
+                        chatId = chatId,
+                        messageId = message.id,
+                        voterId = "me",
+                        voterName = settings.displayName,
+                        optionIndex = optionIndex,
+                        isRemoteEvent = false
+                    )
+                }
             }
         }
     }
@@ -941,9 +986,51 @@ class ChatViewModel(
         }
     }
 
+    fun installBotPackageFromMessage(message: MessageEntity, onResult: (Result<String>) -> Unit) {
+        val path = message.filePath
+        if (path.isNullOrBlank()) {
+            onResult(Result.failure(IllegalArgumentException("فایل بسته ربات پیدا نشد")))
+            return
+        }
+        viewModelScope.launch {
+            val res = container.botPackageManager.installFromArchiveFile(File(path))
+            onResult(res.map { it.name })
+        }
+    }
+
     fun shareFile(message: MessageEntity) {
         val path = message.filePath ?: return
         container.chatRepository.shareFileWithSystem(path, message.mimeType)
+    }
+
+    fun openInviteLink(
+        rawLink: String,
+        senderPeerId: String?,
+        onOpenRoom: (String) -> Unit
+    ) {
+        val resolvedHintPeer = senderPeerId
+            ?.takeIf {
+                it.isNotBlank() &&
+                    it != "me" &&
+                    !it.startsWith("grp_") &&
+                    !it.startsWith("ch_") &&
+                    it != PeykDatabase.SAVED_MESSAGES_ID
+            }
+            ?: chatId.takeIf { !uiState.value.isGroupOrChannel && !uiState.value.isSavedMessages }
+
+        viewModelScope.launch {
+            when (val result = container.transportEngine.requestJoinRoomByInviteLink(rawLink, resolvedHintPeer)) {
+                is com.example.p2p.P2pTransportEngine.InviteLinkJoinResult.OpenedRoom -> {
+                    onOpenRoom(result.chatId)
+                }
+                is com.example.p2p.P2pTransportEngine.InviteLinkJoinResult.SyncRequested -> {
+                    feedbackMessage.value = "درخواست عضویت ارسال شد؛ به محض همگام‌سازی، گروه یا کانال باز می‌شود."
+                }
+                is com.example.p2p.P2pTransportEngine.InviteLinkJoinResult.QueuedOffline -> {
+                    feedbackMessage.value = "برای ورود به این گروه یا کانال باید به فرستنده متصل شوید. درخواست عضویت ذخیره شد و پس از اتصال ارسال می‌شود."
+                }
+            }
+        }
     }
 
     fun toggleVisualStyle(current: ChatVisualStyle) {

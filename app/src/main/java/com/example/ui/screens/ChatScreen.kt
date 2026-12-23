@@ -16,6 +16,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -53,6 +55,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TipsAndUpdates
@@ -153,6 +156,8 @@ fun ChatScreen(
     onStartCall: (callId: String, peerId: String, peerName: String, isVideo: Boolean) -> Unit,
     onOpenMediaViewer: (filePath: String, title: String, isVideo: Boolean) -> Unit,
     onOpenGames: () -> Unit = {},
+    onOpenBots: () -> Unit = {},
+    onOpenChat: (String) -> Unit = {},
     completedSpotlightSections: Set<String> = emptySet(),
     isPreferencesHydrated: Boolean = false,
     onCompleteSpotlightSection: (String) -> Unit = {}
@@ -818,6 +823,28 @@ fun ChatScreen(
                                             )
                                         }
                                     }
+                                } else if (ext == com.example.bots.BOT_PACKAGE_EXTENSION) {
+                                    viewModel.installBotPackageFromMessage(targetMsg) { res ->
+                                        scope.launch {
+                                            res.fold(
+                                                onSuccess = { name ->
+                                                    val snack = snackbarHostState.showSnackbar(
+                                                        message = "ربات «$name» با موفقیت نصب شد!",
+                                                        actionLabel = "باز کردن ربات‌ها",
+                                                        duration = SnackbarDuration.Short
+                                                    )
+                                                    if (snack == SnackbarResult.ActionPerformed) {
+                                                        onOpenBots()
+                                                    }
+                                                },
+                                                onFailure = { err ->
+                                                    snackbarHostState.showSnackbar(
+                                                        "خطا در نصب بسته ربات: ${err.message}"
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
                                 } else {
                                     openFileWithInstallSupport(targetMsg)
                                 }
@@ -829,7 +856,14 @@ fun ChatScreen(
                             onToggleReaction = { m, emoji -> viewModel.toggleReaction(m, emoji) },
                             onShowActions = { actionTargetMessage = it },
                             onApproveDownload = { viewModel.approveAndDownloadFile(it) },
-                            onDeclineDownload = { viewModel.declinePendingFile(it) }
+                            onDeclineDownload = { viewModel.declinePendingFile(it) },
+                            onInviteLinkClick = { rawLink ->
+                                viewModel.openInviteLink(
+                                    rawLink = rawLink,
+                                    senderPeerId = msg.senderId,
+                                    onOpenRoom = onOpenChat
+                                )
+                            }
                         )
                     }
                 }
@@ -948,6 +982,86 @@ fun ChatScreen(
                             color = palette.accent,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                }
+            }
+
+            val matchingBotCommands = remember(uiState.isGroup, composeText, uiState.activeBotCommands) {
+                if (!uiState.isGroup || !composeText.startsWith("/") || uiState.activeBotCommands.isEmpty()) {
+                    emptyList()
+                } else if (composeText.contains(' ') || composeText.contains('\n')) {
+                    emptyList()
+                } else {
+                    val token = composeText.removePrefix("/").trim().lowercase()
+                    if (token.isEmpty()) {
+                        uiState.activeBotCommands
+                    } else {
+                        uiState.activeBotCommands.filter {
+                            it.command.lowercase().startsWith(token) ||
+                                it.description.lowercase().contains(token)
+                        }
+                    }
+                }
+            }
+            AnimatedVisibility(visible = matchingBotCommands.isNotEmpty()) {
+                Surface(
+                    color = palette.inputBarContainer,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("bot_command_suggestions_bar")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        matchingBotCommands.forEach { cmd ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = BotAccentViolet.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, BotAccentViolet.copy(alpha = 0.30f)),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { composeText = "/${cmd.command} " }
+                                    .testTag("bot_cmd_chip_${cmd.command}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.SmartToy,
+                                        contentDescription = null,
+                                        tint = BotAccentViolet,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "/${cmd.command}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = BotAccentViolet,
+                                            maxLines = 1
+                                        )
+                                        if (cmd.description.isNotBlank()) {
+                                            Text(
+                                                text = cmd.description,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

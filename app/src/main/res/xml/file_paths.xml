@@ -3,4 +3,5 @@
     <files-path name="shared_media" path="media/" />
     <cache-path name="camera_cache" path="camera/" />
     <external-files-path name="received_files" path="PeykFiles/" />
+    <cache-path name="exported_plugins" path="exported_plugins/" />
 </paths>

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
@@ -185,6 +186,7 @@ internal fun PendingFileDownloadCard(
 
 internal fun fileBadgeStyle(ext: String, defaultAccent: Color): Pair<Color, ImageVector?> = when (ext) {
     "peykgame" -> Color(0xFF0EA5E9) to Icons.Filled.SportsEsports
+    "peykbot" -> Color(0xFF8B5CF6) to Icons.Filled.SmartToy
     "apk" -> Color(0xFF3DDC84) to Icons.Filled.Android
     "zip", "rar", "7z", "tar", "gz" -> Color(0xFFF39C12) to Icons.Filled.FolderZip
     "pdf" -> Color(0xFFE74C3C) to Icons.Filled.PictureAsPdf

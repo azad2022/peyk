@@ -3,6 +3,7 @@ package com.example.ui.spotlight
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -11,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
@@ -18,6 +20,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
 
 /**
@@ -166,6 +169,12 @@ class SpotlightTourState(
     var isActive by mutableStateOf(false)
         private set
 
+    var isTransitioning by mutableStateOf(false)
+        private set
+
+    var safeContentTopPx by mutableStateOf(0f)
+        internal set
+
     var rawStepIndex by mutableIntStateOf(0)
         private set
 
@@ -235,25 +244,35 @@ class SpotlightTourState(
 
     suspend fun startIfReady(force: Boolean = false): Boolean {
         if (!isRootLaidOut || viewportSize.width <= 0 || viewportSize.height <= 0) return false
+        if (isTransitioning) return false
         if (isActive && !force) return false
         val firstIndex = findNextValidIndex(-1) ?: return false
-        return activateStepAt(firstIndex, searchDirection = 1)
+        return runTransition {
+            activateStepAt(firstIndex, searchDirection = 1)
+        }
     }
 
     suspend fun next() {
+        if (isTransitioning) return
         val nextIndex = findNextValidIndex(rawStepIndex)
         if (nextIndex == null) {
             finish()
             return
         }
-        if (!activateStepAt(nextIndex, searchDirection = 1)) {
+        val activated = runTransition {
+            activateStepAt(nextIndex, searchDirection = 1)
+        }
+        if (!activated) {
             finish()
         }
     }
 
     suspend fun previous() {
+        if (isTransitioning) return
         val prevIndex = findPreviousValidIndex(rawStepIndex) ?: return
-        activateStepAt(prevIndex, searchDirection = -1)
+        runTransition {
+            activateStepAt(prevIndex, searchDirection = -1)
+        }
     }
 
     fun skip() {
@@ -270,22 +289,47 @@ class SpotlightTourState(
         isActive = false
     }
 
+    private suspend fun runTransition(block: suspend () -> Boolean): Boolean {
+        isTransitioning = true
+        return try {
+            block()
+        } finally {
+            isTransitioning = false
+        }
+    }
+
+    private suspend fun awaitLayoutSettled() {
+        if (coroutineContext[MonotonicFrameClock] != null) {
+            withFrameNanos { }
+            withFrameNanos { }
+        }
+    }
+
     private suspend fun activateStepAt(startIndex: Int, searchDirection: Int): Boolean {
         var idx: Int? = startIndex
         while (idx != null) {
             val step = steps[idx]
+            val scrolled = step.onEnsureVisible != null
             step.onEnsureVisible?.invoke()
+            if (scrolled) {
+                awaitLayoutSettled()
+            }
 
             var target = targetRegistry[step.targetId]
-            if (target == null) {
-                // Allow one brief layout pass if onEnsureVisible scrolled or switched state
-                delay(48L)
-                target = targetRegistry[step.targetId]
+            if (target == null || target.boundsInOverlay.isEmpty) {
+                var attempts = 0
+                while ((target == null || target.boundsInOverlay.isEmpty) && attempts < 3) {
+                    delay(40L)
+                    awaitLayoutSettled()
+                    target = targetRegistry[step.targetId]
+                    attempts++
+                }
             }
 
             if (target != null && !target.boundsInOverlay.isEmpty) {
-                val outside = isOutsideSafeViewport(target.boundsInOverlay)
-                if (outside && target.bringIntoViewRequester != null) {
+                val safeTop = if (scrolled) safeContentTopPx else 0f
+                val outside = isOutsideSafeViewport(target.boundsInOverlay, safeTop)
+                if (outside && !scrolled && target.bringIntoViewRequester != null) {
                     target.bringIntoViewRequester.bringIntoView(
                         Rect(
                             left = -24f,
@@ -295,6 +339,7 @@ class SpotlightTourState(
                         )
                     )
                     delay(180L)
+                    awaitLayoutSettled()
                     target = targetRegistry[step.targetId]
                 }
                 if (target != null && !target.boundsInOverlay.isEmpty) {
@@ -310,9 +355,9 @@ class SpotlightTourState(
         return false
     }
 
-    private fun isOutsideSafeViewport(rect: Rect): Boolean {
+    private fun isOutsideSafeViewport(rect: Rect, safeTopPx: Float = 0f): Boolean {
         if (viewportSize.width <= 0 || viewportSize.height <= 0) return false
-        return rect.top < 0f ||
+        return rect.top < safeTopPx ||
             rect.bottom > viewportSize.height.toFloat() ||
             rect.left < 0f ||
             rect.right > viewportSize.width.toFloat()

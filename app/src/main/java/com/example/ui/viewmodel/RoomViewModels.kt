@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.bots.BotPermission
 import com.example.data.local.ChatType
 import com.example.data.local.GroupMemberEntity
 import com.example.data.local.MemberRole
@@ -82,6 +83,7 @@ data class ChatInfoUiState(
     val members: List<GroupMemberEntity> = emptyList(),
     val messages: List<MessageEntity> = emptyList(),
     val availableDirectPeers: List<PeerChatEntity> = emptyList(),
+    val attachedBots: List<AttachedGroupBotUiItem> = emptyList(),
     val feedbackMessage: String? = null
 )
 
@@ -99,18 +101,44 @@ class ChatInfoViewModel(
         }
     }
 
-    val uiState: StateFlow<ChatInfoUiState> = combine(
+    private val attachedBotsFlow = combine(
+        container.botPackageManager.observeGroupBots(chatId),
+        container.botPackageManager.observeAllBots()
+    ) { links, allBots ->
+        val map = allBots.associateBy { it.botId }
+        links.mapNotNull { link ->
+            val bot = map[link.botId] ?: return@mapNotNull null
+            AttachedGroupBotUiItem(
+                link = link,
+                bot = bot,
+                requestedPermissions = container.botPackageManager.parseRequestedPermissions(bot),
+                grantedPermissions = BotPermission.parseCsv(link.grantedPermissionsCsv),
+                commands = container.botPackageManager.parseCommands(bot)
+            )
+        }
+    }
+
+    private val coreFlow = combine(
         container.chatRepository.observeChat(chatId),
         container.chatRepository.observeMembers(chatId),
         container.chatRepository.observeMessages(chatId),
-        availablePeers,
-        feedbackMessage
-    ) { chat, members, messages, peers, feedback ->
+        availablePeers
+    ) { chat, members, messages, peers ->
         ChatInfoUiState(
             chat = chat,
             members = members,
             messages = messages,
-            availableDirectPeers = peers,
+            availableDirectPeers = peers
+        )
+    }
+
+    val uiState: StateFlow<ChatInfoUiState> = combine(
+        coreFlow,
+        attachedBotsFlow,
+        feedbackMessage
+    ) { base, bots, feedback ->
+        base.copy(
+            attachedBots = bots,
             feedbackMessage = feedback
         )
     }.stateIn(
@@ -188,6 +216,9 @@ class ChatInfoViewModel(
             val chat = container.chatRepository.getChat(chatId) ?: return@launch
             val members = container.chatRepository.getMembers(chatId)
             container.transportEngine.broadcastRoomSync(chat, members)
+            if (chat.chatType == ChatType.GROUP) {
+                container.botRuntimeEngine.onMemberEventAsync(chatId, peer.peerId, peer.displayName, joined = true)
+            }
         }
     }
 
@@ -219,6 +250,48 @@ class ChatInfoViewModel(
             container.transportEngine.sendPacket(
                 P2pPacket.GroupMemberAction(chatId, member.memberId, member.displayName, "REMOVE")
             )
+            container.botRuntimeEngine.onMemberEventAsync(chatId, member.memberId, member.displayName, joined = false)
+        }
+    }
+
+    fun setGroupBotEnabled(botId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            container.botPackageManager.setGroupBotEnabled(chatId, botId, enabled)
+            feedbackMessage.value = if (enabled) "ربات در گروه فعال شد." else "ربات موقتاً متوقف شد."
+        }
+    }
+
+    fun updateGroupBotPermissions(botId: String, grantedPermissions: Set<BotPermission>) {
+        viewModelScope.launch {
+            container.botPackageManager.updateGroupBotPermissions(chatId, botId, grantedPermissions)
+            feedbackMessage.value = "دسترسی‌های ربات به‌روزرسانی شد."
+        }
+    }
+
+    fun clearGroupBotStorage(botId: String) {
+        viewModelScope.launch {
+            container.botPackageManager.clearGroupBotStorage(chatId, botId)
+            feedbackMessage.value = "حافظه ربات در این گروه پاک شد."
+        }
+    }
+
+    fun removeGroupBot(botId: String) {
+        viewModelScope.launch {
+            container.botRuntimeEngine.clearRateLimitState(chatId = chatId, botId = botId)
+            container.botPackageManager.removeBotFromGroup(chatId, botId)
+            feedbackMessage.value = "ربات از گروه حذف شد."
+        }
+    }
+
+    fun installBotPackageFromMessage(message: MessageEntity, onResult: (Result<String>) -> Unit) {
+        val path = message.filePath
+        if (path.isNullOrBlank()) {
+            onResult(Result.failure(IllegalArgumentException("فایل بسته ربات پیدا نشد")))
+            return
+        }
+        viewModelScope.launch {
+            val res = container.botPackageManager.installFromArchiveFile(java.io.File(path))
+            onResult(res.map { it.name })
         }
     }
 

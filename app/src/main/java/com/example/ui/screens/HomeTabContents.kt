@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +49,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -81,6 +85,7 @@ internal fun ChatsTabContent(
     activePeerId: String?,
     peerReachability: Map<String, PeerReachability>,
     onOpenChat: (String) -> Unit,
+    onChatLongClick: (PeerChatEntity) -> Unit = {},
     onJumpToNearby: () -> Unit,
     spotlightState: SpotlightTourState
 ) {
@@ -127,7 +132,8 @@ internal fun ChatsTabContent(
                     chat = chat,
                     isSavedMessages = isSaved,
                     isOnline = isOnline,
-                    onClick = { onOpenChat(chat.peerId) }
+                    onClick = { onOpenChat(chat.peerId) },
+                    onLongClick = { onChatLongClick(chat) }
                 )
                 HorizontalDivider(
                     modifier = Modifier.padding(start = 78.dp),
@@ -228,18 +234,28 @@ internal fun ChatsTabContent(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChatListRow(
     chat: PeerChatEntity,
     isSavedMessages: Boolean,
     isOnline: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
 ) {
     val palette = LocalChatPalette.current
+    val haptic = LocalHapticFeedback.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+                onLongClickLabel = "حذف گفتگو"
+            )
             .padding(horizontal = 14.dp, vertical = 11.dp)
             .testTag("chat_row_${chat.peerId}"),
         verticalAlignment = Alignment.CenterVertically

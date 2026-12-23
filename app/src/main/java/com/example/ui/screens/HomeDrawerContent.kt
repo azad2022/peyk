@@ -32,8 +32,8 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Settings as SettingsIcon
@@ -70,7 +70,6 @@ import com.example.data.local.PeykDatabase
 import com.example.ui.components.AnimatedDrawerRocket3DIcon
 import com.example.ui.components.PeerAvatar
 import com.example.ui.theme.AppDarkMode
-import com.example.ui.theme.ChatVisualStyle
 import com.example.ui.theme.LocalChatPalette
 import com.example.ui.theme.OnlineGreen
 import com.example.ui.viewmodel.HomeUiState
@@ -85,8 +84,8 @@ internal fun HomeDrawerContent(
     onOpenChat: (String) -> Unit,
     onSelectTab: (Int) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenStyleDialog: () -> Unit,
     onOpenGamesHub: () -> Unit,
+    onOpenPluginsHub: () -> Unit = {},
     onOpenUserGuide: () -> Unit,
     onRestartSpotlightTour: () -> Unit,
     onRateOnCafeBazaar: () -> Unit,
@@ -349,26 +348,7 @@ internal fun HomeDrawerContent(
                 )
 
                 NavigationDrawerItem(
-                    label = {
-                        val skinLabel = if (uiState.settings.chatVisualStyle == ChatVisualStyle.TELEGRAM) {
-                            "ظاهر: تلگرام کلاسیک"
-                        } else {
-                            "ظاهر: واتساپ"
-                        }
-                        Text(skinLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    },
-                    selected = false,
-                    icon = { Icon(Icons.Filled.Palette, contentDescription = null) },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = drawerItemColors,
-                    onClick = {
-                        onCloseDrawer()
-                        onOpenStyleDialog()
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp)
-                )
-                NavigationDrawerItem(
-                    label = { Text("بازی‌های دو و چندنفره", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text("مرکز بازی‌ها", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     selected = false,
                     icon = { Icon(Icons.Filled.SportsEsports, contentDescription = null) },
                     shape = RoundedCornerShape(14.dp),
@@ -380,6 +360,20 @@ internal fun HomeDrawerContent(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .testTag("drawer_games_hub")
+                )
+                NavigationDrawerItem(
+                    label = { Text("افزونه‌ها", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    selected = false,
+                    icon = { Icon(Icons.Filled.Extension, contentDescription = null) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = drawerItemColors,
+                    onClick = {
+                        onCloseDrawer()
+                        onOpenPluginsHub()
+                    },
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .testTag("drawer_plugins_hub")
                 )
                 NavigationDrawerItem(
                     label = { Text("راهنمای گام‌به‌گام", maxLines = 1, overflow = TextOverflow.Ellipsis) },

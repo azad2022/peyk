@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -105,11 +107,26 @@ fun GamesHubScreen(
     var pendingDeleteGame by remember { mutableStateOf<InstalledGameEntity?>(null) }
     var showAiCreatorSheet by remember { mutableStateOf(false) }
     var spotlightRestartTrigger by remember { mutableLongStateOf(0L) }
+    val density = LocalDensity.current
     val listState = rememberLazyListState()
     val scrollOffset = if (uiState.isImporting) 1 else 0
-    val scrollToCard: suspend (Int) -> Unit = remember(listState, scrollOffset) {
+    val topBreathingPx = with(density) { 14.dp.roundToPx() }
+    val scrollToCard: suspend (Int) -> Unit = remember(listState, scrollOffset, topBreathingPx) {
         { logicalIndex ->
-            listState.animateScrollToItem(logicalIndex + scrollOffset)
+            val targetIndex = logicalIndex + scrollOffset
+            val layoutInfo = listState.layoutInfo
+            val visibleInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+            val safeStart = layoutInfo.viewportStartOffset + topBreathingPx
+            val safeEnd = layoutInfo.viewportEndOffset - topBreathingPx
+            val alreadyComfortablyVisible = visibleInfo != null &&
+                visibleInfo.offset >= safeStart &&
+                (visibleInfo.offset + visibleInfo.size) <= safeEnd
+            if (!alreadyComfortablyVisible) {
+                listState.animateScrollToItem(index = targetIndex)
+                if (targetIndex > 0) {
+                    listState.animateScrollBy(-topBreathingPx.toFloat())
+                }
+            }
         }
     }
 
@@ -204,18 +221,16 @@ fun GamesHubScreen(
                     }
                 },
                 actions = {
-                    if (isPreferencesHydrated && PeykSpotlightSections.GAMES_HUB !in completedSpotlightSections) {
-                        IconButton(
-                            onClick = { spotlightRestartTrigger++ },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("games_hub_spotlight_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.TipsAndUpdates,
-                                contentDescription = stringResource(R.string.spotlight_button_cd)
-                            )
-                        }
+                    IconButton(
+                        onClick = { spotlightRestartTrigger++ },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("games_hub_spotlight_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.TipsAndUpdates,
+                            contentDescription = stringResource(R.string.spotlight_button_cd)
+                        )
                     }
                     IconButton(
                         onClick = onOpenGuide,
@@ -233,6 +248,10 @@ fun GamesHubScreen(
             )
         }
     ) { innerPadding ->
+        val safeTopPx = with(density) { innerPadding.calculateTopPadding().toPx() }
+        LaunchedEffect(safeTopPx) {
+            spotlightState.safeContentTopPx = safeTopPx
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -254,7 +273,18 @@ fun GamesHubScreen(
                 }
             }
 
-            // 0. Traditional Kurdish Chuzan Card (24-point 3-square board, Red vs Blue, Wi-Fi Direct / AI / Local)
+            // 0. Add / Import / AI Create Game Bar pinned at the top so it never gets buried
+            item {
+                QuickGameStudioBar(
+                    accent = palette.accent,
+                    onImportFile = { packagePickerLauncher.launchDocumentPicker(arrayOf("*/*")) },
+                    onInstallSample = onInstallSampleGame,
+                    onOpenAiStudio = { showAiCreatorSheet = true },
+                    spotlightState = spotlightState
+                )
+            }
+
+            // 1. Traditional Kurdish Chuzan Card (24-point 3-square board, Red vs Blue, Wi-Fi Direct / AI / Local)
             item {
                 FeaturedChuzanCard(
                     accent = palette.accent,
@@ -263,7 +293,7 @@ fun GamesHubScreen(
                 )
             }
 
-            // 0.5. Flagship 3D Official Chess Card (FIDE Rules + Tactical AI + P2P)
+            // 2. Flagship 3D Official Chess Card (FIDE Rules + Tactical AI + P2P)
             item {
                 FeaturedChessCard(
                     accent = palette.accent,
@@ -272,22 +302,11 @@ fun GamesHubScreen(
                 )
             }
 
-            // 1. Featured Built-In Tic-Tac-Toe Card (Clean, Scannable, Zero Clutter)
+            // 3. Featured Built-In Tic-Tac-Toe Card (Clean, Scannable, Zero Clutter)
             item {
                 FeaturedTicTacToeCard(
                     accent = palette.accent,
                     onLaunchTicTacToe = onLaunchTicTacToe,
-                    spotlightState = spotlightState
-                )
-            }
-
-            // 2. Sleek 3-Action Studio Strip (Replaces cluttered wall of text)
-            item {
-                QuickGameStudioBar(
-                    accent = palette.accent,
-                    onImportFile = { packagePickerLauncher.launchDocumentPicker(arrayOf("*/*")) },
-                    onInstallSample = onInstallSampleGame,
-                    onOpenAiStudio = { showAiCreatorSheet = true },
                     spotlightState = spotlightState
                 )
             }

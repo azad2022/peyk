@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "ir.peyk.building",
+  "name": "مدیریت ساختمان",
+  "description": "نرم‌افزار حرفه‌ای و آفلاین مدیریت ساختمان: واحدها، شارژ ماهانه، هزینه‌ها، پرداخت‌ها، تعمیرات، گزارش دسته‌بندی‌شده و اعلان بدهی",
+  "version": "1.1.0",
+  "author": "تیم پیک",
+  "minPeykApiVersion": 1,
+  "runtime": "web",
+  "entryPoint": "index.html",
+  "icon": "assets/icon.png",
+  "capabilities": [
+    "storage.private",
+    "files.export",
+    "files.import",
+    "media.pick"
+  ]
+}

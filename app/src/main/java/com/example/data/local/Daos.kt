@@ -229,3 +229,173 @@ interface MeshDao {
     suspend fun clearAllKnownPeers()
 }
 
+@Dao
+interface InstalledBotDao {
+    @Query("SELECT * FROM installed_bots ORDER BY installedAt DESC")
+    fun observeAllBots(): Flow<List<InstalledBotEntity>>
+
+    @Query("SELECT * FROM installed_bots ORDER BY installedAt DESC")
+    suspend fun getAllBots(): List<InstalledBotEntity>
+
+    @Query("SELECT * FROM installed_bots WHERE botId = :botId LIMIT 1")
+    suspend fun getBot(botId: String): InstalledBotEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBot(bot: InstalledBotEntity)
+
+    @Query("DELETE FROM installed_bots WHERE botId = :botId")
+    suspend fun deleteBot(botId: String)
+
+    @Query("DELETE FROM installed_bots")
+    suspend fun clearAllBots()
+}
+
+@Dao
+interface GroupBotDao {
+    @Query("SELECT * FROM group_bots WHERE chatId = :chatId ORDER BY addedAt ASC")
+    fun observeGroupBots(chatId: String): Flow<List<GroupBotEntity>>
+
+    @Query("SELECT * FROM group_bots WHERE chatId = :chatId ORDER BY addedAt ASC")
+    suspend fun getGroupBots(chatId: String): List<GroupBotEntity>
+
+    @Query("SELECT * FROM group_bots WHERE chatId = :chatId AND isEnabled = 1 ORDER BY addedAt ASC")
+    suspend fun getEnabledGroupBots(chatId: String): List<GroupBotEntity>
+
+    @Query("SELECT * FROM group_bots WHERE botId = :botId")
+    suspend fun getAttachmentsForBot(botId: String): List<GroupBotEntity>
+
+    @Query("SELECT * FROM group_bots WHERE chatId = :chatId AND botId = :botId LIMIT 1")
+    suspend fun getGroupBot(chatId: String, botId: String): GroupBotEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGroupBot(groupBot: GroupBotEntity)
+
+    @Query("UPDATE group_bots SET isEnabled = :enabled WHERE chatId = :chatId AND botId = :botId")
+    suspend fun setEnabled(chatId: String, botId: String, enabled: Boolean)
+
+    @Query("UPDATE group_bots SET grantedPermissionsCsv = :permissionsCsv WHERE chatId = :chatId AND botId = :botId")
+    suspend fun updatePermissions(chatId: String, botId: String, permissionsCsv: String)
+
+    @Query("UPDATE group_bots SET storageJson = :storageJson, lastError = :lastError, lastRunAt = :lastRunAt, runCount = runCount + 1 WHERE chatId = :chatId AND botId = :botId")
+    suspend fun recordExecution(
+        chatId: String,
+        botId: String,
+        storageJson: String,
+        lastError: String?,
+        lastRunAt: Long
+    )
+
+    @Query("UPDATE group_bots SET storageJson = '{}' WHERE chatId = :chatId AND botId = :botId")
+    suspend fun clearStorage(chatId: String, botId: String)
+
+    @Query("DELETE FROM group_bots WHERE chatId = :chatId AND botId = :botId")
+    suspend fun removeGroupBot(chatId: String, botId: String)
+
+    @Query("DELETE FROM group_bots WHERE botId = :botId")
+    suspend fun removeAllByBotId(botId: String)
+
+    @Query("DELETE FROM group_bots WHERE chatId = :chatId")
+    suspend fun clearGroupBots(chatId: String)
+
+    @Query("DELETE FROM group_bots")
+    suspend fun clearAllGroupBots()
+}
+
+data class PluginStorageKey(
+    val collection: String,
+    val recordId: String
+)
+
+@Dao
+interface InstalledPluginDao {
+    @Query("SELECT * FROM installed_plugins ORDER BY isOfficial DESC, installedAt DESC")
+    fun observeInstalledPlugins(): Flow<List<InstalledPluginEntity>>
+
+    @Query("SELECT * FROM installed_plugins ORDER BY isOfficial DESC, installedAt DESC")
+    suspend fun getAllPlugins(): List<InstalledPluginEntity>
+
+    @Query("SELECT * FROM installed_plugins WHERE pluginId = :pluginId LIMIT 1")
+    suspend fun getPluginById(pluginId: String): InstalledPluginEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlugin(plugin: InstalledPluginEntity)
+
+    @Query("DELETE FROM installed_plugins WHERE pluginId = :pluginId")
+    suspend fun deletePluginById(pluginId: String)
+
+    @Query("DELETE FROM installed_plugins")
+    suspend fun clearAllPlugins()
+}
+
+@Dao
+interface PluginStorageDao {
+    @Query(
+        "SELECT * FROM plugin_storage WHERE pluginId = :pluginId AND collection = :collection AND recordId = :recordId LIMIT 1"
+    )
+    suspend fun getRecord(pluginId: String, collection: String, recordId: String): PluginStorageEntity?
+
+    @Query(
+        "SELECT * FROM plugin_storage WHERE pluginId = :pluginId AND collection = :collection ORDER BY updatedAt ASC, recordId ASC"
+    )
+    suspend fun listCollection(pluginId: String, collection: String): List<PluginStorageEntity>
+
+    @Query("SELECT DISTINCT collection FROM plugin_storage WHERE pluginId = :pluginId ORDER BY collection ASC")
+    suspend fun listCollections(pluginId: String): List<String>
+
+    @Query("SELECT * FROM plugin_storage WHERE pluginId = :pluginId ORDER BY collection ASC, recordId ASC")
+    suspend fun getAllRecordsForPlugin(pluginId: String): List<PluginStorageEntity>
+
+    @Query("SELECT COUNT(*) FROM plugin_storage WHERE pluginId = :pluginId")
+    suspend fun countRecordsForPlugin(pluginId: String): Int
+
+    @Query("SELECT COALESCE(SUM(LENGTH(CAST(jsonPayload AS BLOB))), 0) FROM plugin_storage WHERE pluginId = :pluginId")
+    suspend fun sumPayloadBytesForPlugin(pluginId: String): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecord(record: PluginStorageEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecords(records: List<PluginStorageEntity>)
+
+    @Query(
+        "DELETE FROM plugin_storage WHERE pluginId = :pluginId AND collection = :collection AND recordId = :recordId"
+    )
+    suspend fun deleteRecord(pluginId: String, collection: String, recordId: String)
+
+    @Query("DELETE FROM plugin_storage WHERE pluginId = :pluginId AND collection = :collection")
+    suspend fun clearCollection(pluginId: String, collection: String)
+
+    @Query("DELETE FROM plugin_storage WHERE pluginId = :pluginId")
+    suspend fun clearPluginStorage(pluginId: String)
+
+    @Query("DELETE FROM plugin_storage")
+    suspend fun clearAllStorage()
+
+    @androidx.room.Transaction
+    suspend fun applyBatch(
+        pluginId: String,
+        upserts: List<PluginStorageEntity>,
+        deletes: List<PluginStorageKey>,
+        clearCollections: List<String> = emptyList()
+    ) {
+        clearCollections.forEach { collection ->
+            clearCollection(pluginId, collection)
+        }
+        deletes.forEach { key ->
+            deleteRecord(pluginId, key.collection, key.recordId)
+        }
+        if (upserts.isNotEmpty()) {
+            // Enforce strict scoping even if caller somehow passed a different pluginId
+            upsertRecords(upserts.map { it.copy(pluginId = pluginId) })
+        }
+    }
+
+    @androidx.room.Transaction
+    suspend fun replaceAllForPlugin(pluginId: String, records: List<PluginStorageEntity>) {
+        clearPluginStorage(pluginId)
+        if (records.isNotEmpty()) {
+            upsertRecords(records.map { it.copy(pluginId = pluginId) })
+        }
+    }
+}
+

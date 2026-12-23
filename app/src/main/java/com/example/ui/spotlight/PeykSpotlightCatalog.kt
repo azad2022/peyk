@@ -23,6 +23,7 @@ object PeykSpotlightSections {
     const val CHAT_INFO = "chat_info"
     const val CREATE_ROOM = "create_room"
     const val GAMES_HUB = "games_hub"
+    const val PLUGINS_HUB = "plugins_hub"
     const val USER_GUIDE = "user_guide"
 }
 
@@ -383,13 +384,22 @@ fun rememberGamesHubSpotlightSteps(
     ) {
         listOf(
             SpotlightStep(
+                id = "games_studio",
+                targetId = "games_studio_bar",
+                title = studioTitle,
+                description = studioDesc,
+                cutoutPadding = 6.dp,
+                cutoutCornerRadius = 20.dp,
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(0) } }
+            ),
+            SpotlightStep(
                 id = "games_chuzan",
                 targetId = "builtin_chuzan_card",
                 title = chuzanTitle,
                 description = chuzanDesc,
                 cutoutPadding = 6.dp,
                 cutoutCornerRadius = 24.dp,
-                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(0) } }
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(1) } }
             ),
             SpotlightStep(
                 id = "games_chess",
@@ -398,7 +408,7 @@ fun rememberGamesHubSpotlightSteps(
                 description = chessDesc,
                 cutoutPadding = 6.dp,
                 cutoutCornerRadius = 24.dp,
-                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(1) } }
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(2) } }
             ),
             SpotlightStep(
                 id = "games_ttt",
@@ -407,15 +417,6 @@ fun rememberGamesHubSpotlightSteps(
                 description = tttDesc,
                 cutoutPadding = 6.dp,
                 cutoutCornerRadius = 24.dp,
-                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(2) } }
-            ),
-            SpotlightStep(
-                id = "games_studio",
-                targetId = "games_studio_bar",
-                title = studioTitle,
-                description = studioDesc,
-                cutoutPadding = 6.dp,
-                cutoutCornerRadius = 20.dp,
                 onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(3) } }
             ),
             SpotlightStep(
@@ -473,6 +474,77 @@ fun rememberUserGuideSpotlightSteps(): List<SpotlightStep> {
                 description = nearbyDesc,
                 cutoutPadding = 6.dp,
                 cutoutCornerRadius = 18.dp
+            )
+        )
+    }
+}
+
+@Composable
+fun rememberPluginsHubSpotlightSteps(
+    onScrollToItem: (suspend (Int) -> Unit)? = null
+): List<SpotlightStep> {
+    val installTitle = stringResource(R.string.spotlight_plugins_install_title)
+    val installDesc = stringResource(R.string.spotlight_plugins_install_desc)
+    val aiTitle = stringResource(R.string.spotlight_plugins_ai_title)
+    val aiDesc = stringResource(R.string.spotlight_plugins_ai_desc)
+    val listTitle = stringResource(R.string.spotlight_plugins_list_title)
+    val listDesc = stringResource(R.string.spotlight_plugins_list_desc)
+    val guideTitle = stringResource(R.string.spotlight_plugins_guide_title)
+    val guideDesc = stringResource(R.string.spotlight_plugins_guide_desc)
+    val tourTitle = stringResource(R.string.spotlight_plugins_tour_title)
+    val tourDesc = stringResource(R.string.spotlight_plugins_tour_desc)
+
+    return remember(
+        onScrollToItem,
+        installTitle, installDesc,
+        aiTitle, aiDesc,
+        listTitle, listDesc,
+        guideTitle, guideDesc,
+        tourTitle, tourDesc
+    ) {
+        listOf(
+            SpotlightStep(
+                id = "plugins_install",
+                targetId = "plugins_install_button",
+                title = installTitle,
+                description = installDesc,
+                cutoutPadding = 6.dp,
+                cutoutCornerRadius = 18.dp,
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(0) } }
+            ),
+            SpotlightStep(
+                id = "plugins_ai_prompt",
+                targetId = "plugins_ai_prompt_button",
+                title = aiTitle,
+                description = aiDesc,
+                cutoutPadding = 6.dp,
+                cutoutCornerRadius = 18.dp,
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(0) } }
+            ),
+            SpotlightStep(
+                id = "plugins_list",
+                targetId = "plugins_list_section",
+                title = listTitle,
+                description = listDesc,
+                cutoutPadding = 6.dp,
+                cutoutCornerRadius = 18.dp,
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(1) } }
+            ),
+            SpotlightStep(
+                id = "plugins_guide",
+                targetId = "plugins_dev_guide_button",
+                title = guideTitle,
+                description = guideDesc,
+                cutoutPadding = 6.dp,
+                cutoutCornerRadius = 24.dp
+            ),
+            SpotlightStep(
+                id = "plugins_tour",
+                targetId = "plugins_spotlight_button",
+                title = tourTitle,
+                description = tourDesc,
+                cutoutPadding = 6.dp,
+                cutoutCornerRadius = 24.dp
             )
         )
     }

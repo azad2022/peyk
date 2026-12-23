@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>قالب نمونه افزونه پیک</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="wrap">
+    <section class="card">
+      <h1 id="pluginTitle">قالب نمونه افزونه پیک</h1>
+      <p id="pluginMeta" class="muted">در حال اتصال به API امن پیک...</p>
+    </section>
+
+    <section class="card">
+      <h2>آزمایش فضای ذخیره‌سازی اختصاصی</h2>
+      <div class="row">
+        <input id="noteInput" type="text" placeholder="یک یادداشت تستی بنویسید...">
+        <button id="saveBtn" type="button">ذخیره</button>
+      </div>
+      <ul id="noteList" class="list"></ul>
+    </section>
+
+    <section class="card">
+      <h2>پشتیبان‌گیری</h2>
+      <button id="exportBtn" type="button" class="secondary">خروجی JSON</button>
+      <p id="statusText" class="muted"></p>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -38,6 +38,9 @@ object UserGuideRoute
 data class GamesHubRoute(val chatId: String? = null)
 
 @Serializable
+data class BotsHubRoute(val chatId: String? = null)
+
+@Serializable
 data class GamePlayRoute(val sessionId: String)
 
 @Serializable
@@ -45,4 +48,11 @@ object SettingsRoute
 
 @Serializable
 object QrScannerRoute
+
+@Serializable
+object PluginsHubRoute
+
+@Serializable
+data class PluginRuntimeRoute(val pluginId: String)
+
 

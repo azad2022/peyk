@@ -120,6 +120,9 @@ class SettingsScreenUiTest {
         list.performScrollToNode(hasTestTag("settings_sound_effects_switch"))
         composeRule.onNodeWithTag("settings_sound_effects_switch").assertIsDisplayed()
 
+        list.performScrollToNode(hasTestTag("settings_bots_hub_button"))
+        composeRule.onNodeWithTag("settings_bots_hub_button").assertIsDisplayed()
+
         list.performScrollToNode(hasTestTag("settings_clear_cache_button"))
         composeRule.onNodeWithTag("settings_clear_cache_button").assertIsDisplayed()
 

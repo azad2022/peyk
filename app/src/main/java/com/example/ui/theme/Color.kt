@@ -39,6 +39,10 @@ val OnlineGreen = Color(0xFF2ECC71)
 val CallAcceptGreen = Color(0xFF25D366)
 val CallRejectRed = Color(0xFFE53935)
 val ReplyAccentBlue = Color(0xFF2AABEE)
+val WarningContainerLight = Color(0xFFFFF4DC)
+val WarningContentLight = Color(0xFF8A4F00)
+val WarningContainerDark = Color(0xFF3E2D12)
+val WarningContentDark = Color(0xFFFFC96B)
 
 val AvatarPalette = listOf(
     Color(0xFFE17076),

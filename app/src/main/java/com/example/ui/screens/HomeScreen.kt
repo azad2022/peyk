@@ -10,11 +10,19 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -32,8 +40,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import com.example.R
 import com.example.data.local.CallLogEntity
+import com.example.data.local.ChatType
+import com.example.data.local.PeerChatEntity
+import com.example.data.local.PeykDatabase
 import com.example.p2p.ScanReadinessState
 import com.example.rating.CafeBazaarRatingHelper
 import com.example.ui.components.AvatarCropInput
@@ -60,6 +73,7 @@ import java.io.File
 fun HomeScreen(
     uiState: HomeUiState,
     onOpenChat: (String) -> Unit,
+    onDeleteChat: (String) -> Unit = {},
     onCreateGroup: () -> Unit,
     onCreateChannel: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -84,6 +98,7 @@ fun HomeScreen(
     onClearCallLogs: () -> Unit,
     onOpenUserGuide: () -> Unit = {},
     onOpenGamesHub: () -> Unit = {},
+    onOpenPluginsHub: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onClearFeedback: () -> Unit = {},
     onCompleteSpotlightTour: () -> Unit = {},
@@ -109,6 +124,7 @@ fun HomeScreen(
     var dialogState by remember { mutableStateOf<HomeDialogState>(HomeDialogState.None) }
     var hasAttemptedPermissionPrompt by remember { mutableStateOf(false) }
     var pendingAvatarCropInput by remember { mutableStateOf<AvatarCropInput?>(null) }
+    var pendingDeleteChat by remember { mutableStateOf<PeerChatEntity?>(null) }
     var hasAutoPromptedRatingThisSession by rememberSaveable { mutableStateOf(false) }
 
     val activeSectionId = when (uiState.selectedTab) {
@@ -256,8 +272,8 @@ fun HomeScreen(
                     onOpenChat = onOpenChat,
                     onSelectTab = onSelectTab,
                     onOpenSettings = onOpenSettings,
-                    onOpenStyleDialog = { dialogState = HomeDialogState.VisualStyle },
                     onOpenGamesHub = onOpenGamesHub,
+                    onOpenPluginsHub = onOpenPluginsHub,
                     onOpenUserGuide = onOpenUserGuide,
                     onRestartSpotlightTour = onRestartSpotlightTour,
                     onRateOnCafeBazaar = openCafeBazaarAndNotify,
@@ -324,6 +340,13 @@ fun HomeScreen(
                             activePeerId = if (uiState.activeConnection.isSocketConnected) uiState.activeConnection.peerId else null,
                             peerReachability = uiState.peerReachability,
                             onOpenChat = onOpenChat,
+                            onChatLongClick = { chat ->
+                                if (chat.peerId == PeykDatabase.SAVED_MESSAGES_ID) {
+                                    showSnackbar("گفتگوی پیام‌های ذخیره‌شده قابل حذف نیست")
+                                } else {
+                                    pendingDeleteChat = chat
+                                }
+                            },
                             onJumpToNearby = { onSelectTab(1) },
                             spotlightState = spotlightState
                         )
@@ -412,4 +435,56 @@ fun HomeScreen(
         onNeverShowRating = onNeverShowRatingPrompt,
         onShowMessage = showSnackbar
     )
+
+    pendingDeleteChat?.let { target ->
+        val (titleText, bodyText) = when (target.chatType) {
+            ChatType.GROUP -> "حذف گروه" to "آیا می‌خواهید گروه «${target.displayName}» و تمام پیام‌های آن از بخش چت‌ها حذف شود؟"
+            ChatType.CHANNEL -> "حذف کانال" to "آیا می‌خواهید کانال «${target.displayName}» و تمام پیام‌های آن از بخش چت‌ها حذف شود؟"
+            else -> "حذف گفتگو" to "آیا می‌خواهید گفتگوی «${target.displayName}» و تمام پیام‌های آن از بخش چت‌ها حذف شود؟"
+        }
+        AlertDialog(
+            onDismissRequest = { pendingDeleteChat = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = {
+                Text(
+                    text = titleText,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(text = bodyText)
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteChat(target.peerId)
+                        pendingDeleteChat = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    modifier = Modifier.testTag("confirm_delete_chat_button")
+                ) {
+                    Text("حذف", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingDeleteChat = null },
+                    modifier = Modifier.testTag("cancel_delete_chat_button")
+                ) {
+                    Text("انصراف")
+                }
+            }
+        )
+    }
 }

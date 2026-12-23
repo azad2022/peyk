@@ -17,6 +17,7 @@ import com.example.p2p.P2pPacket
 import com.example.p2p.P2pTransportEngine
 import com.example.p2p.PeykQrCodec
 import com.example.ui.components.PeykQrCardModel
+import com.example.ui.screens.BotsHubScreen
 import com.example.ui.screens.CallScreen
 import com.example.ui.screens.ChatInfoScreen
 import com.example.ui.screens.ChatScreen
@@ -25,9 +26,12 @@ import com.example.ui.screens.GamePlayScreen
 import com.example.ui.screens.GamesHubScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MediaViewerScreen
+import com.example.ui.screens.PluginRuntimeScreen
+import com.example.ui.screens.PluginsHubScreen
 import com.example.ui.screens.QrScannerScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.UserGuideScreen
+import com.example.ui.viewmodel.BotsViewModel
 import com.example.ui.viewmodel.CallStage
 import com.example.ui.viewmodel.CallViewModel
 import com.example.ui.viewmodel.ChatInfoViewModel
@@ -35,6 +39,7 @@ import com.example.ui.viewmodel.ChatViewModel
 import com.example.ui.viewmodel.CreateRoomViewModel
 import com.example.ui.viewmodel.GamesViewModel
 import com.example.ui.viewmodel.HomeViewModel
+import com.example.ui.viewmodel.PluginsViewModel
 import com.example.ui.viewmodel.SettingsViewModel
 import java.util.UUID
 
@@ -133,7 +138,9 @@ fun PeykNavGraph(
         isVideo: Boolean,
         isIncoming: Boolean,
         autoAccept: Boolean
-    ) -> Unit
+    ) -> Unit,
+    incomingPluginPackageUri: android.net.Uri? = null,
+    onConsumeIncomingPluginPackageUri: () -> Unit = {}
 ) {
     val visualStyle = settings.chatVisualStyle
     val completedSpotlightSections = settings.completedSpotlightSections
@@ -151,6 +158,7 @@ fun PeykNavGraph(
                 onOpenChat = { chatId ->
                     navController.navigate(ChatRoute(chatId))
                 },
+                onDeleteChat = vm::deleteChat,
                 onCreateGroup = {
                     navController.navigate(CreateRoomRoute(isChannel = false))
                 },
@@ -213,6 +221,9 @@ fun PeykNavGraph(
                 onOpenGamesHub = {
                     navController.navigate(GamesHubRoute())
                 },
+                onOpenPluginsHub = {
+                    navController.navigate(PluginsHubRoute)
+                },
                 onOpenSettings = {
                     navController.navigate(SettingsRoute)
                 },
@@ -273,6 +284,14 @@ fun PeykNavGraph(
                 onOpenGames = {
                     navController.navigate(GamesHubRoute(route.chatId))
                 },
+                onOpenBots = {
+                    navController.navigate(BotsHubRoute(route.chatId))
+                },
+                onOpenChat = { targetChatId ->
+                    if (targetChatId != route.chatId) {
+                        navController.navigate(ChatRoute(targetChatId))
+                    }
+                },
                 completedSpotlightSections = completedSpotlightSections,
                 isPreferencesHydrated = isPreferencesHydrated,
                 onCompleteSpotlightSection = onCompleteSpotlightSection
@@ -328,6 +347,9 @@ fun PeykNavGraph(
                 },
                 onRoomDeleted = {
                     navController.popBackStack(HomeRoute, inclusive = false)
+                },
+                onOpenBotsHub = {
+                    navController.navigate(BotsHubRoute(route.chatId))
                 },
                 completedSpotlightSections = completedSpotlightSections,
                 isPreferencesHydrated = isPreferencesHydrated,
@@ -440,6 +462,26 @@ fun PeykNavGraph(
             )
         }
 
+        composable<BotsHubRoute> { entry ->
+            val route = entry.toRoute<BotsHubRoute>()
+            val vm: BotsViewModel = viewModel(
+                key = "bots_${route.chatId ?: "global"}",
+                factory = BotsViewModel.Factory(route.chatId, container)
+            )
+            val state by vm.uiState.collectAsStateWithLifecycle()
+            BotsHubScreen(
+                uiState = state,
+                onBack = { navController.popBackStack() },
+                onImportPackageUri = vm::importPackage,
+                onInstallSampleBot = vm::installSampleBot,
+                onShareSampleTemplate = vm::shareSampleTemplatePackage,
+                onShareInstalledBot = vm::shareInstalledBot,
+                onAttachBotToGroup = vm::attachBotToGroup,
+                onUninstallBot = vm::uninstallBot,
+                onClearFeedback = vm::clearFeedback
+            )
+        }
+
         composable<GamePlayRoute> {
             GamePlayScreen(
                 sessionManager = container.gameSessionManager,
@@ -455,6 +497,7 @@ fun PeykNavGraph(
                 viewModel = vm,
                 onBack = { navController.popBackStack() },
                 onOpenUserGuide = { navController.navigate(UserGuideRoute) },
+                onOpenBotsHub = { navController.navigate(BotsHubRoute()) },
                 onOpenQrScanner = { navController.navigate(QrScannerRoute) },
                 onBuildMyQrCardModel = {
                     buildLocalAccountQrCardModel(
@@ -495,9 +538,45 @@ fun PeykNavGraph(
                 },
                 onFindInviteSlug = { slug ->
                     container.chatRepository.getRooms()
-                        .firstOrNull { it.inviteLink.equals(slug, ignoreCase = true) }
+                        .firstOrNull { com.example.p2p.PeykInviteLinkParser.matchesInviteLink(it.inviteLink, slug) }
                         ?.peerId
                 }
+            )
+        }
+
+        composable<PluginsHubRoute> {
+            val vm: PluginsViewModel = viewModel(factory = PluginsViewModel.Factory(container))
+            val state by vm.uiState.collectAsStateWithLifecycle()
+            PluginsHubScreen(
+                uiState = state,
+                incomingPackageUri = incomingPluginPackageUri,
+                onConsumeIncomingPackageUri = onConsumeIncomingPluginPackageUri,
+                onBack = { navController.popBackStack() },
+                onInspectPackageUri = vm::inspectPackageUri,
+                onConfirmPendingInstall = vm::confirmPendingInstall,
+                onDismissPendingPreview = vm::dismissPendingPreview,
+                onLaunchPlugin = { pluginId ->
+                    navController.navigate(PluginRuntimeRoute(pluginId))
+                },
+                onUninstallPlugin = vm::uninstallPlugin,
+                onSharePlugin = vm::shareInstalledPlugin,
+                onShareStarterTemplate = vm::shareStarterTemplate,
+                onEnsureOfficialPlugin = vm::ensureOfficialPlugin,
+                onRefreshMetrics = vm::refreshStorageMetrics,
+                onClearFeedback = vm::clearFeedback,
+                completedSpotlightSections = completedSpotlightSections,
+                isPreferencesHydrated = isPreferencesHydrated,
+                onCompleteSpotlightSection = onCompleteSpotlightSection
+            )
+        }
+
+        composable<PluginRuntimeRoute> { entry ->
+            val route = entry.toRoute<PluginRuntimeRoute>()
+            PluginRuntimeScreen(
+                pluginId = route.pluginId,
+                container = container,
+                darkMode = settings.darkMode,
+                onBack = { navController.popBackStack() }
             )
         }
     }

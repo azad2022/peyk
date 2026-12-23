@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SettingsSuggest
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.StarRate
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.TipsAndUpdates
@@ -588,6 +589,30 @@ internal fun SettingsCallsAudioSection(
                 checked = settings.soundEffectsEnabled,
                 onCheckedChange = onToggleSoundEffects,
                 testTag = "settings_sound_effects_switch"
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SettingsBotsSection(
+    onOpenBotsHub: () -> Unit
+) {
+    val palette = LocalChatPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroupTitle(
+            title = "ربات‌های گروهی",
+            icon = Icons.Filled.SmartToy,
+            accentColor = palette.accent
+        )
+        SettingsGroupCard {
+            SettingsActionRow(
+                icon = Icons.Filled.SmartToy,
+                title = "مرکز ربات‌های گروهی",
+                subtitle = "نصب، ساخت و مدیریت ربات‌های آفلاین گروه‌ها",
+                trailingBadge = "\u200E.peykbot\u200E",
+                onClick = onOpenBotsHub,
+                modifier = Modifier.testTag("settings_bots_hub_button")
             )
         }
     }

@@ -206,3 +206,76 @@ data class MeshKnownPeerEntity(
     val lastSeenAt: Long = System.currentTimeMillis()
 )
 
+@Serializable
+@Entity(tableName = "installed_bots")
+data class InstalledBotEntity(
+    @PrimaryKey val botId: String,
+    val name: String,
+    val description: String = "",
+    val author: String = "کاربر پیک",
+    val version: String = "1.0.0",
+    val category: String = "custom",
+    val entryPoint: String = "bot.js",
+    val iconPath: String? = null,
+    val extractDir: String,
+    val packagePath: String,
+    val checksumSha256: String,
+    val requestedPermissionsCsv: String = "",
+    val commandsJson: String = "[]",
+    val triggersJson: String = "{}",
+    val installedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(
+    tableName = "group_bots",
+    primaryKeys = ["chatId", "botId"]
+)
+data class GroupBotEntity(
+    val chatId: String,
+    val botId: String,
+    val isEnabled: Boolean = true,
+    val grantedPermissionsCsv: String = "",
+    val storageJson: String = "{}",
+    val lastError: String? = null,
+    val lastRunAt: Long = 0L,
+    val runCount: Int = 0,
+    val addedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(tableName = "installed_plugins")
+data class InstalledPluginEntity(
+    @PrimaryKey val pluginId: String,
+    val name: String,
+    val description: String = "",
+    val version: String = "1.0.0",
+    val author: String = "",
+    val minPeykApiVersion: Int = 1,
+    val schemaVersion: Int = 1,
+    val runtime: String = "web",
+    val entryPoint: String = "index.html",
+    val iconPath: String? = null,
+    val extractDir: String,
+    val packagePath: String,
+    val checksumSha256: String,
+    val capabilitiesCsv: String = "",
+    val isOfficial: Boolean = false,
+    val isTrusted: Boolean = false,
+    val installedAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(
+    tableName = "plugin_storage",
+    primaryKeys = ["pluginId", "collection", "recordId"]
+)
+data class PluginStorageEntity(
+    val pluginId: String,
+    val collection: String,
+    val recordId: String,
+    val jsonPayload: String,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+

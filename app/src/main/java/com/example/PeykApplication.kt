@@ -1,6 +1,9 @@
 package com.example
 
 import android.app.Application
+import com.example.bots.HeadlessWebViewBotEvaluator
+import com.example.bots.PeykBotPackageManager
+import com.example.bots.PeykBotRuntimeEngine
 import com.example.data.local.PeykDatabase
 import com.example.data.prefs.UserPreferencesRepository
 import com.example.data.repository.ChatRepository
@@ -13,6 +16,9 @@ import com.example.media.VoiceRecorderPlayer
 import com.example.p2p.AuthSignalingEvent
 import com.example.p2p.P2pTransportEngine
 import com.example.p2p.WifiDirectManager
+import com.example.plugins.PluginPackageManager
+import com.example.plugins.PluginPermissionManager
+import com.example.plugins.PluginStorageRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,7 +33,8 @@ class AppContainer(application: Application) {
         chatDao = database.chatDao(),
         groupMemberDao = database.groupMemberDao(),
         messageDao = database.messageDao(),
-        callLogDao = database.callLogDao()
+        callLogDao = database.callLogDao(),
+        groupBotDao = database.groupBotDao()
     )
     val wifiDirectManager = WifiDirectManager(application)
     val transportEngine = P2pTransportEngine(
@@ -58,6 +65,28 @@ class AppContainer(application: Application) {
         packageManager = gamePackageManager,
         soundEngine = soundEngine
     )
+    val botPackageManager = PeykBotPackageManager(
+        context = application,
+        installedBotDao = database.installedBotDao(),
+        groupBotDao = database.groupBotDao()
+    )
+    val botRuntimeEngine = PeykBotRuntimeEngine(
+        chatRepository = chatRepository,
+        packageManager = botPackageManager,
+        groupBotDao = database.groupBotDao(),
+        evaluator = HeadlessWebViewBotEvaluator(application),
+        transportEngineProvider = { transportEngine }
+    )
+    val pluginStorageRepository = PluginStorageRepository(
+        dao = database.pluginStorageDao()
+    )
+    val pluginPermissionManager = PluginPermissionManager()
+    val pluginPackageManager = PluginPackageManager(
+        context = application,
+        installedPluginDao = database.installedPluginDao(),
+        storageRepository = pluginStorageRepository,
+        permissionManager = pluginPermissionManager
+    )
     val storageManager = com.example.data.repository.PeykStorageManager(
         context = application,
         database = database,
@@ -81,10 +110,35 @@ class PeykApplication : Application() {
         container.wifiDirectManager.onConnectionRequested = {
             container.soundEngine.playConnectionRequest()
         }
+        container.transportEngine.onGroupMessageReceivedForBots = { chatId, msg ->
+            container.botRuntimeEngine.onIncomingGroupMessageAsync(chatId, msg)
+        }
+        container.transportEngine.onGroupMemberChangedForBots = { chatId, memberId, memberName, joined ->
+            container.botRuntimeEngine.onMemberEventAsync(
+                chatId = chatId,
+                targetMemberId = memberId,
+                targetMemberName = memberName,
+                joined = joined,
+                isRemoteEvent = true
+            )
+        }
+        container.transportEngine.onGroupPollVoteForBots = { chatId, messageId, voterId, voterName, optionIndex ->
+            container.botRuntimeEngine.onPollVoteAsync(
+                chatId = chatId,
+                messageId = messageId,
+                voterId = voterId,
+                voterName = voterName,
+                optionIndex = optionIndex,
+                isRemoteEvent = true
+            )
+        }
         container.wifiDirectManager.initialize()
 
         appScope.launch {
             container.chatRepository.ensureSavedMessagesExists()
+        }
+        appScope.launch {
+            container.pluginPackageManager.ensureOfficialBuildingPluginInstalled()
         }
         appScope.launch {
             var wasConnected = container.transportEngine.connection.value.isSocketConnected

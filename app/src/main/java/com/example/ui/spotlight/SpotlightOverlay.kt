@@ -179,10 +179,12 @@ fun SpotlightTourOverlay(
     if (!state.isActive || step == null) return
 
     // If a step's target vanished dynamically while active (conditional render), skip cleanly
-    LaunchedEffect(state.isActive, step.id, targetInfo == null) {
-        if (state.isActive && (targetInfo == null || targetInfo.boundsInOverlay.isEmpty)) {
-            delay(64L)
-            if (state.currentTargetInfo == null || state.currentTargetInfo?.boundsInOverlay?.isEmpty == true) {
+    LaunchedEffect(state.isActive, state.isTransitioning, step.id, targetInfo == null) {
+        if (state.isActive && !state.isTransitioning && (targetInfo == null || targetInfo.boundsInOverlay.isEmpty)) {
+            delay(220L)
+            if (!state.isTransitioning &&
+                (state.currentTargetInfo == null || state.currentTargetInfo?.boundsInOverlay?.isEmpty == true)
+            ) {
                 state.next()
             }
         }
@@ -603,7 +605,7 @@ fun SpotlightTourOverlay(
                                     if (state.canGoPrevious) {
                                         OutlinedButton(
                                             onClick = { scope.launch { state.previous() } },
-                                            enabled = isCardRevealed,
+                                            enabled = isCardRevealed && !state.isTransitioning,
                                             shape = RoundedCornerShape(14.dp),
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                             modifier = Modifier
@@ -621,7 +623,7 @@ fun SpotlightTourOverlay(
                                     if (state.isLastStep) {
                                         Button(
                                             onClick = { state.finish() },
-                                            enabled = isCardRevealed,
+                                            enabled = isCardRevealed && !state.isTransitioning,
                                             shape = RoundedCornerShape(14.dp),
                                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                                             colors = ButtonDefaults.buttonColors(
@@ -641,7 +643,7 @@ fun SpotlightTourOverlay(
                                     } else {
                                         Button(
                                             onClick = { scope.launch { state.next() } },
-                                            enabled = isCardRevealed,
+                                            enabled = isCardRevealed && !state.isTransitioning,
                                             shape = RoundedCornerShape(14.dp),
                                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                                             colors = ButtonDefaults.buttonColors(

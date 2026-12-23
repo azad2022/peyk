@@ -61,6 +61,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
     onOpenUserGuide: () -> Unit,
+    onOpenBotsHub: () -> Unit = {},
     onOpenQrScanner: (() -> Unit)? = null,
     onBuildMyQrCardModel: (() -> PeykQrCardModel)? = null
 ) {
@@ -229,6 +230,12 @@ fun SettingsScreen(
                             onToggleKeepScreenOn = onToggleKeepScreenOn,
                             onToggleCallRingtone = onToggleCallRingtone,
                             onToggleSoundEffects = onToggleSoundEffects
+                        )
+                    }
+
+                    item(key = "bots_section") {
+                        SettingsBotsSection(
+                            onOpenBotsHub = onOpenBotsHub
                         )
                     }
 
