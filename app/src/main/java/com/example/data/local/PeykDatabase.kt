@@ -72,9 +72,10 @@ class PeykTypeConverters {
         ChatPluginConfigEntity::class,
         PluginSessionEntity::class,
         PluginErrorLogEntity::class,
-        PluginTaskEntity::class
+        PluginTaskEntity::class,
+        PluginPendingActionEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 @TypeConverters(PeykTypeConverters::class)
@@ -93,6 +94,7 @@ abstract class PeykDatabase : RoomDatabase() {
     abstract fun pluginScopeGrantDao(): PluginScopeGrantDao
     abstract fun chatPluginConfigDao(): ChatPluginConfigDao
     abstract fun pluginSessionDao(): PluginSessionDao
+    abstract fun pluginPendingActionDao(): PluginPendingActionDao
     abstract fun pluginErrorLogDao(): PluginErrorLogDao
     abstract fun pluginTaskDao(): PluginTaskDao
 
@@ -373,6 +375,36 @@ abstract class PeykDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `chat_plugin_configs` ADD COLUMN `configVersion` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `plugin_sessions` ADD COLUMN `maxParticipants` INTEGER NOT NULL DEFAULT 32")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `plugin_pending_actions` (
+                        `sessionId` TEXT NOT NULL,
+                        `actionId` TEXT NOT NULL,
+                        `pluginId` TEXT NOT NULL,
+                        `senderPeerId` TEXT NOT NULL,
+                        `senderName` TEXT NOT NULL,
+                        `seq` INTEGER NOT NULL,
+                        `actionType` TEXT NOT NULL,
+                        `payloadJson` TEXT NOT NULL,
+                        `timestamp` INTEGER NOT NULL,
+                        PRIMARY KEY(`sessionId`, `actionId`)
+                    )
+                    """.trimIndent()
+                )
+                // Preserve existing installed plugins' personal grants during transition to explicit-grant model
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `plugin_scope_grants` (`pluginId`, `scopeKey`, `grantedCapabilitiesCsv`, `isRevoked`, `updatedAt`)
+                    SELECT `pluginId`, 'personal', `capabilitiesCsv`, 0, `updatedAt` FROM `installed_plugins`
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun build(context: Context): PeykDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -385,9 +417,9 @@ abstract class PeykDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
-                    MIGRATION_8_9
+                    MIGRATION_8_9,
+                    MIGRATION_9_10
                 )
-                .fallbackToDestructiveMigration(true)
                 .build()
         }
     }

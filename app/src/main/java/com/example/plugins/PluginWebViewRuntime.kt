@@ -291,7 +291,7 @@ class PluginWebViewRuntime(
                 return@addWebMessageListener
             }
             val raw = message.data ?: return@addWebMessageListener
-            if (raw.length > PeykPluginConstants.MAX_RECORD_PAYLOAD_BYTES * 2) {
+            if (PluginUtf8.exceedsLimit(raw, PeykPluginConstants.MAX_SINGLE_BRIDGE_MESSAGE_BYTES)) {
                 runCatching {
                     replyProxy.postMessage(
                         """{"id":"unknown","ok":false,"error":{"code":"PAYLOAD_TOO_LARGE","message":"حجم درخواست بیش از حد مجاز است."}}"""
@@ -342,6 +342,7 @@ class PluginWebViewRuntime(
     fun destroy() {
         if (isDestroyed) return
         isDestroyed = true
+        dispatcher.clearPendingTransfers()
         runtimeScope.cancel()
         val view = webView
         webView = null

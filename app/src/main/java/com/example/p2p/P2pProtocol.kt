@@ -319,9 +319,20 @@ sealed interface P2pPacket {
         val senderPeerId: String,
         val senderName: String,
         val seq: Int,
+        val actionId: String = "",
         val actionType: String = "action",
         val payloadJson: String = "{}",
         val timestamp: Long = 0L
+    ) : P2pPacket
+
+    @Serializable
+    data class PluginSessionActionAck(
+        val sessionId: String,
+        val pluginId: String,
+        val actionId: String,
+        val seq: Int,
+        val accepted: Boolean,
+        val reason: String = ""
     ) : P2pPacket
 
     @Serializable
@@ -341,7 +352,8 @@ sealed interface P2pPacket {
         val pluginId: String,
         val hostPeerId: String,
         val resultSummary: String = "",
-        val finalStateJson: String = "{}",
+        val finalStateJson: String = "",
+        val version: Int = 0,
         val timestamp: Long = 0L
     ) : P2pPacket
 
@@ -351,6 +363,16 @@ sealed interface P2pPacket {
         val pluginId: String,
         val requesterPeerId: String,
         val knownVersion: Int = 0
+    ) : P2pPacket
+
+    @Serializable
+    data class ChatPluginConfigSync(
+        val chatId: String,
+        val pluginId: String,
+        val isEnabled: Boolean,
+        val configVersion: Int,
+        val updatedByPeerId: String,
+        val updatedAt: Long = 0L
     ) : P2pPacket
 
     @Serializable

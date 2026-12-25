@@ -120,7 +120,7 @@ class PluginEcosystemTest {
 
         val signedEval = PluginTrustVerifier.evaluate(signedManifest, checksum, isOfficialVerified = false)
         assertEquals(PluginTrustTier.SIGNED, signedEval.tier)
-        assertTrue(signedEval.isTrusted)
+        assertFalse(signedEval.isTrusted)
         assertTrue(signedEval.isSignatureValid)
 
         val tamperedEval = PluginTrustVerifier.evaluate(signedManifest, "f".repeat(64), isOfficialVerified = false)
@@ -382,18 +382,28 @@ class PluginEcosystemTest {
                 PluginEventEnvelope(eventType = PluginStandardEventTypes.SESSION_ENDED, chatId = "chat_a")
             )
         )
-        repeat(3) { i ->
-            assertTrue(
-                eventBus.publishToPlugin(
-                    "p1", subs, "chat_a",
-                    PluginEventEnvelope(eventType = PluginStandardEventTypes.CHAT_MESSAGE_RECEIVED, chatId = "chat_a", payloadJson = """{"i":$i}""")
-                )
+        assertTrue(
+            eventBus.publishToPlugin(
+                "p1", subs, "chat_a",
+                PluginEventEnvelope(eventType = PluginStandardEventTypes.CHAT_MESSAGE_RECEIVED, chatId = "chat_a", payloadJson = """{"i":0}""")
             )
-        }
+        )
+        assertTrue(
+            eventBus.publishToPlugin(
+                "p1", subs, "chat_a",
+                PluginEventEnvelope(eventType = PluginStandardEventTypes.CHAT_MESSAGE_RECEIVED, chatId = "chat_a", payloadJson = """{"i":1}""")
+            )
+        )
+        assertFalse(
+            eventBus.publishToPlugin(
+                "p1", subs, "chat_a",
+                PluginEventEnvelope(eventType = PluginStandardEventTypes.CHAT_MESSAGE_RECEIVED, chatId = "chat_a", payloadJson = """{"i":2}""")
+            )
+        )
         val drained = eventBus.drainEvents("p1", "chat_a", limit = 10)
         assertEquals(2, drained.size)
-        assertEquals("""{"i":1}""", drained[0].payloadJson)
-        assertEquals("""{"i":2}""", drained[1].payloadJson)
+        assertEquals("""{"i":0}""", drained[0].payloadJson)
+        assertEquals("""{"i":1}""", drained[1].payloadJson)
 
         // 2. IntentBus schema validation & confirmation gate
         val intentBus = PluginIntentBus()
@@ -408,9 +418,9 @@ class PluginEcosystemTest {
             title = "لیست خرید",
             payloadJson = """{"items":["نان","شیر"]}"""
         )
-        assertTrue(intentBus.requestUserConfirmation(validIntent).isSuccess)
+        val intentId = intentBus.requestUserConfirmation(validIntent).getOrThrow()
         assertTrue(intentBus.consumeInboxForPlugin("p2").isEmpty())
-        assertNotNull(intentBus.approvePendingIntent("p2"))
+        assertNotNull(intentBus.approvePendingIntent(intentId, "p2"))
         assertEquals(1, intentBus.consumeInboxForPlugin("p2").size)
 
         // 3. TaskScheduler dedup, max pending limit, backoff & FAILED status

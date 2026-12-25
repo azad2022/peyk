@@ -142,7 +142,7 @@ fun PluginsHubScreen(
     onConsumeIncomingPackageUri: () -> Unit,
     onBack: () -> Unit,
     onInspectPackageUri: (Uri) -> Unit,
-    onConfirmPendingInstall: () -> Unit,
+    onConfirmPendingInstall: (Set<com.example.plugins.PluginCapability>) -> Unit,
     onDismissPendingPreview: () -> Unit,
     onLaunchPlugin: (String) -> Unit,
     onLaunchPluginSession: (pluginId: String, chatId: String, sessionId: String) -> Unit = { pid, _, _ -> onLaunchPlugin(pid) },
@@ -737,8 +737,12 @@ fun PluginsHubScreen(
     }
 
     uiState.pendingPreview?.let { preview ->
+        val existingGranted = remember(preview.validated.manifest.pluginId, uiState.plugins) {
+            uiState.plugins.firstOrNull { it.entity.pluginId == preview.validated.manifest.pluginId }?.effectiveCapabilities
+        }
         PendingPluginInstallDialog(
             preview = preview,
+            existingGrantedCapabilities = existingGranted,
             isBusy = uiState.isBusy,
             onConfirm = onConfirmPendingInstall,
             onDismiss = onDismissPendingPreview
@@ -894,16 +898,24 @@ private fun InstalledPluginCard(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         val trustTier = com.example.plugins.PluginTrustTier.fromId(plugin.trustTier)
-                        val isTrustedTier = trustTier == com.example.plugins.PluginTrustTier.OFFICIAL ||
-                            trustTier == com.example.plugins.PluginTrustTier.SIGNED
+                        val badgeBg = when (trustTier) {
+                            com.example.plugins.PluginTrustTier.OFFICIAL -> palette.accent.copy(alpha = 0.14f)
+                            com.example.plugins.PluginTrustTier.SIGNED -> MaterialTheme.colorScheme.secondaryContainer
+                            com.example.plugins.PluginTrustTier.UNVERIFIED -> cautionBg
+                        }
+                        val badgeFg = when (trustTier) {
+                            com.example.plugins.PluginTrustTier.OFFICIAL -> palette.accent
+                            com.example.plugins.PluginTrustTier.SIGNED -> MaterialTheme.colorScheme.onSecondaryContainer
+                            com.example.plugins.PluginTrustTier.UNVERIFIED -> cautionFg
+                        }
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = if (isTrustedTier) palette.accent.copy(alpha = 0.14f) else cautionBg
+                            color = badgeBg
                         ) {
                             Text(
                                 text = trustTier.titleFa,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isTrustedTier) palette.accent else cautionFg,
+                                color = badgeFg,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -1011,8 +1023,9 @@ private fun InstalledPluginCard(
 @Composable
 private fun PendingPluginInstallDialog(
     preview: PendingPluginPreview,
+    existingGrantedCapabilities: Set<com.example.plugins.PluginCapability>?,
     isBusy: Boolean,
-    onConfirm: () -> Unit,
+    onConfirm: (Set<com.example.plugins.PluginCapability>) -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = LocalChatPalette.current
@@ -1020,16 +1033,47 @@ private fun PendingPluginInstallDialog(
     val cautionFg = if (palette.isDark) WarningContentDark else WarningContentLight
     val manifest = preview.validated.manifest
     val trustEval = preview.trustEvaluation
-    val isTrusted = trustEval.tier == com.example.plugins.PluginTrustTier.OFFICIAL ||
-        trustEval.tier == com.example.plugins.PluginTrustTier.SIGNED
+    val isOfficial = trustEval.tier == com.example.plugins.PluginTrustTier.OFFICIAL
+    val isSigned = trustEval.tier == com.example.plugins.PluginTrustTier.SIGNED
+    val requestedCaps = preview.validated.grantedCapabilities
+
+    // Fresh installs start with only non-sensitive permissions checked; upgrades keep prior grants only
+    var selectedCaps by remember(preview.validated.checksumSha256, preview.isUpdate, existingGrantedCapabilities) {
+        val initial = when {
+            isOfficial -> requestedCaps.toSet()
+            preview.isUpdate && existingGrantedCapabilities != null ->
+                existingGrantedCapabilities.intersect(requestedCaps.toSet())
+            else -> PluginPermissionManager.defaultSuggestedCapabilities(requestedCaps)
+        }
+        mutableStateOf(initial)
+    }
+    var acknowledgedKeyChange by remember(preview.validated.checksumSha256, preview.isPublisherKeyChanged) {
+        mutableStateOf(!preview.isPublisherKeyChanged)
+    }
+
+    val trustBg = when {
+        isOfficial -> palette.accent.copy(alpha = 0.14f)
+        isSigned -> MaterialTheme.colorScheme.secondaryContainer
+        else -> cautionBg
+    }
+    val trustFg = when {
+        isOfficial -> palette.accent
+        isSigned -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> cautionFg
+    }
+    val trustIcon = when {
+        isOfficial -> Icons.Filled.Verified
+        isSigned -> Icons.Filled.Info
+        else -> Icons.Filled.WarningAmber
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
-                imageVector = if (isTrusted) Icons.Filled.Verified else Icons.Filled.WarningAmber,
+                imageVector = trustIcon,
                 contentDescription = null,
-                tint = if (isTrusted) palette.accent else cautionFg
+                tint = trustFg
             )
         },
         title = {
@@ -1055,14 +1099,14 @@ private fun PendingPluginInstallDialog(
                 )
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (isTrusted) palette.accent.copy(alpha = 0.14f) else cautionBg
+                    color = trustBg
                 ) {
                     Text(
                         text = "سطح اعتماد: ${trustEval.tier.titleFa}" +
                             (trustEval.publisherName?.let { " • $it" } ?: ""),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isTrusted) palette.accent else cautionFg,
+                        color = trustFg,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
@@ -1078,13 +1122,40 @@ private fun PendingPluginInstallDialog(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
                     ) {
-                        Text(
-                            text = "توجه مهم: کلید امضای توسعه‌دهنده نسبت به نسخه نصب‌شده تغییر کرده است. فقط در صورتی که به منبع این بسته اطمینان کامل دارید به‌روزرسانی کنید.",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(10.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "توجه مهم: کلید امضای توسعه‌دهنده نسبت به نسخه نصب‌شده تغییر کرده است. فقط در صورتی که به منبع این بسته اطمینان کامل دارید به‌روزرسانی کنید.",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .toggleable(
+                                        value = acknowledgedKeyChange,
+                                        role = Role.Checkbox,
+                                        onValueChange = { acknowledgedKeyChange = it }
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = acknowledgedKeyChange,
+                                    onCheckedChange = null,
+                                    modifier = Modifier.testTag("plugin_ack_key_change_checkbox")
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "تغییر کلید امضا را بررسی کردم و می‌پذیرم",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
                     }
                 }
                 if (trustEval.tier == com.example.plugins.PluginTrustTier.UNVERIFIED) {
@@ -1099,7 +1170,7 @@ private fun PendingPluginInstallDialog(
                             modifier = Modifier.padding(10.dp)
                         )
                     }
-                } else if (trustEval.tier == com.example.plugins.PluginTrustTier.SIGNED) {
+                } else if (isSigned) {
                     Text(
                         text = trustEval.reasonFa,
                         style = MaterialTheme.typography.bodySmall,
@@ -1107,18 +1178,45 @@ private fun PendingPluginInstallDialog(
                     )
                 }
                 Text(
-                    text = "مجوزهای درخواستی:",
+                    text = "انتخاب مجوزهای اعطاشده:",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
-                if (preview.validated.grantedCapabilities.isEmpty()) {
+                if (requestedCaps.isEmpty()) {
                     Text("هیچ مجوز خاصی درخواست نشده است.", style = MaterialTheme.typography.bodySmall)
                 } else {
-                    preview.validated.grantedCapabilities.forEach { cap ->
-                        Text(
-                            text = "• ${cap.titleFa}: ${cap.descriptionFa}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                    requestedCaps.forEach { cap ->
+                        val checked = cap in selectedCaps
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .toggleable(
+                                    value = checked,
+                                    role = Role.Checkbox,
+                                    onValueChange = { allow ->
+                                        selectedCaps = if (allow) selectedCaps + cap else selectedCaps - cap
+                                    }
+                                )
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(checked = checked, onCheckedChange = null)
+                            Spacer(Modifier.width(6.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = cap.titleFa + if (cap.isSensitive) " (حساس)" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (cap.isSensitive) cautionFg else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = cap.descriptionFa,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
                 LtrMetaLine(
@@ -1130,8 +1228,8 @@ private fun PendingPluginInstallDialog(
         },
         confirmButton = {
             Button(
-                onClick = onConfirm,
-                enabled = !isBusy,
+                onClick = { onConfirm(selectedCaps) },
+                enabled = !isBusy && acknowledgedKeyChange,
                 modifier = Modifier.testTag("plugin_confirm_install_button")
             ) {
                 Text(if (preview.isUpdate) "به‌روزرسانی" else "تأیید و نصب")

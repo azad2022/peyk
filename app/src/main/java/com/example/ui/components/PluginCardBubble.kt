@@ -39,9 +39,16 @@ import kotlinx.serialization.json.Json
 
 private val pluginCardJsonCodec = Json { ignoreUnknownKeys = true }
 
-fun decodePluginCard(raw: String?): PluginCardPayload? =
-    if (raw.isNullOrBlank()) null
-    else runCatching { pluginCardJsonCodec.decodeFromString<PluginCardPayload>(raw) }.getOrNull()
+fun decodePluginCard(raw: String?): PluginCardPayload? {
+    if (raw.isNullOrBlank()) return null
+    if (com.example.plugins.PluginUtf8.exceedsLimit(raw, com.example.plugins.PeykPluginConstants.MAX_CARD_JSON_BYTES)) {
+        return null
+    }
+    return runCatching {
+        val decoded = pluginCardJsonCodec.decodeFromString<PluginCardPayload>(raw)
+        com.example.plugins.PluginCardValidator.sanitizeAndValidate(decoded)
+    }.getOrNull()
+}
 
 /**
  * Native interactive card bubble for `MessageType.PLUGIN_CARD`.

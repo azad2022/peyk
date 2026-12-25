@@ -322,6 +322,7 @@ data class ChatPluginConfigEntity(
     val pluginId: String,
     val isEnabled: Boolean = true,
     val enabledByPeerId: String = "me",
+    val configVersion: Int = 1,
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -334,15 +335,33 @@ data class PluginSessionEntity(
     val title: String = "",
     val hostPeerId: String,
     val hostName: String = "",
-    val status: String = "ACTIVE", // ACTIVE, ENDED, ERROR
+    val status: String = "ACTIVE", // INVITED, ACTIVE, ENDED, DECLINED, ERROR
     val stateJson: String = "{}",
     val stateVersion: Int = 0,
     val lastSeqByPeerJson: String = "{}",
     val participantsJson: String = "[]",
+    val maxParticipants: Int = 32,
     val resultSummary: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val endedAt: Long? = null
+)
+
+@Serializable
+@Entity(
+    tableName = "plugin_pending_actions",
+    primaryKeys = ["sessionId", "actionId"]
+)
+data class PluginPendingActionEntity(
+    val sessionId: String,
+    val actionId: String,
+    val pluginId: String,
+    val senderPeerId: String,
+    val senderName: String,
+    val seq: Int,
+    val actionType: String,
+    val payloadJson: String,
+    val timestamp: Long = System.currentTimeMillis()
 )
 
 @Serializable

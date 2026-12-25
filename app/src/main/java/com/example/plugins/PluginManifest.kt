@@ -40,11 +40,72 @@ object PeykPluginConstants {
     const val MAX_SESSION_ACTION_BYTES = 16 * 1024
     const val MAX_CARD_JSON_BYTES = 16 * 1024
     const val MAX_INTENT_PAYLOAD_BYTES = 32 * 1024
+    const val MAX_EVENT_PAYLOAD_BYTES = 8 * 1024
     const val MAX_PENDING_TASKS_PER_PLUGIN = 32
     const val MAX_ERROR_LOGS_PER_PLUGIN = 50
+    const val MAX_FILE_TRANSFER_BYTES = 15 * 1024 * 1024
+    const val BRIDGE_CHUNK_BYTES = 256 * 1024
+    const val MAX_SINGLE_BRIDGE_MESSAGE_BYTES = MAX_RECORD_PAYLOAD_BYTES * 2
+
+    val ALLOWED_CARD_ACTION_TYPES = setOf("open_plugin", "open_session")
 
     const val PERSONAL_SCOPE_KEY = "personal"
     fun chatScopeKey(chatId: String): String = "chat:$chatId"
+}
+
+object PluginUtf8 {
+    fun byteLength(value: String): Int = value.toByteArray(Charsets.UTF_8).size
+
+    fun exceedsLimit(value: String, maxBytes: Int): Boolean = byteLength(value) > maxBytes
+
+    fun requireWithinLimit(value: String, maxBytes: Int, fieldLabel: String) {
+        require(byteLength(value) <= maxBytes) {
+            "حجم «$fieldLabel» بیش از سقف مجاز ($maxBytes بایت) است."
+        }
+    }
+}
+
+object PluginCardValidator {
+    private val safePluginIdRegex = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{2,63}$")
+    private val safeActionIdRegex = Regex("^[a-zA-Z0-9._:-]{1,40}$")
+
+    fun sanitizeAndValidate(raw: PluginCardPayload): PluginCardPayload? {
+        val pid = raw.pluginId.trim()
+        if (!safePluginIdRegex.matches(pid)) return null
+        val title = raw.title.trim().take(100)
+        if (title.isEmpty()) return null
+        val pluginName = raw.pluginName.trim().ifEmpty { pid }.take(64)
+        val description = raw.description.trim().take(300)
+        val badge = raw.badge?.trim()?.take(24)?.takeIf { it.isNotEmpty() }
+        val cardType = raw.cardType.trim().replace(Regex("[^a-zA-Z0-9._-]"), "_").ifEmpty { "generic" }.take(32)
+        val details = raw.details.take(8).mapNotNull { d ->
+            val k = d.label.trim().take(40)
+            val v = d.value.trim().take(80)
+            if (k.isEmpty() || v.isEmpty()) null else PluginCardDetail(k, v)
+        }
+        val actions = raw.actions.take(3).mapNotNull { a ->
+            val id = a.id.trim().take(32)
+            val label = a.label.trim().take(32)
+            val actionType = a.actionType.trim().lowercase()
+            if (id.isEmpty() || !safeActionIdRegex.matches(id) || label.isEmpty()) return@mapNotNull null
+            if (actionType !in PeykPluginConstants.ALLOWED_CARD_ACTION_TYPES) return@mapNotNull null
+            val sid = a.sessionId?.trim()?.take(64)?.takeIf { it.isNotEmpty() }
+            PluginCardAction(id = id, label = label, actionType = actionType, sessionId = sid)
+        }
+        val sessionId = raw.sessionId?.trim()?.take(64)?.takeIf { it.isNotEmpty() }
+        return PluginCardPayload(
+            pluginId = pid,
+            pluginName = pluginName,
+            cardType = cardType,
+            title = title,
+            description = description,
+            badge = badge,
+            details = details,
+            actions = actions,
+            sessionId = sessionId,
+            createdAt = raw.createdAt
+        )
+    }
 }
 
 enum class PluginTrustTier(
@@ -89,8 +150,8 @@ enum class PluginCapability(
     ),
     STORAGE_SHARED(
         id = "storage.shared",
-        titleFa = "ذخیره‌سازی مشترک گفتگو",
-        descriptionFa = "خواندن و نوشتن داده‌های مشترک مربوط به گروه یا کانال فعال",
+        titleFa = "ذخیره‌سازی محلی محدود به گفتگو",
+        descriptionFa = "ذخیره محلی و ایزوله داده‌های مرتبط با یک گفتگو فقط روی همین دستگاه (همگام‌سازی چنددستگاهی از طریق جلسات انجام می‌شود)",
         isSensitive = true,
         isRoomScoped = true
     ),
@@ -277,6 +338,8 @@ data class PluginRuntimeEnvironment(
     val chatTitle: String? = null,
     val myRole: String? = null,
     val sessionId: String? = null,
+    val cardActionId: String? = null,
+    val sharedStorageMode: String = "local_chat_scoped",
     val canPublishCard: Boolean = false
 )
 
@@ -397,5 +460,6 @@ data class ValidatedPluginPackage(
     val checksumSha256: String,
     val entryCount: Int,
     val totalUncompressedBytes: Long,
-    val isSignatureValid: Boolean = false
+    val isSignatureValid: Boolean = false,
+    val signingDigestSha256: String = checksumSha256
 )

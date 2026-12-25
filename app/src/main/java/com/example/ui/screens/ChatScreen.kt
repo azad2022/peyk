@@ -158,7 +158,7 @@ fun ChatScreen(
     onOpenGames: () -> Unit = {},
     onOpenBots: () -> Unit = {},
     onOpenPluginsHub: () -> Unit = {},
-    onLaunchPlugin: (pluginId: String, chatId: String?, sessionId: String?) -> Unit = { _, _, _ -> },
+    onLaunchPlugin: (pluginId: String, chatId: String?, sessionId: String?, cardActionId: String?) -> Unit = { _, _, _, _ -> },
     installedPlugins: List<com.example.data.local.InstalledPluginEntity> = emptyList(),
     enabledPluginIdsInChat: Set<String> = emptySet(),
     onTogglePluginInChat: (pluginId: String, enabled: Boolean) -> Unit = { _, _ -> },
@@ -885,7 +885,7 @@ fun ChatScreen(
                                     onOpenPluginsHub()
                                 } else {
                                     val sid = action?.sessionId ?: card.sessionId
-                                    onLaunchPlugin(card.pluginId, uiState.chat?.peerId, sid)
+                                    onLaunchPlugin(card.pluginId, uiState.chat?.peerId, sid, action?.id)
                                 }
                             }
                         )
@@ -1526,7 +1526,8 @@ fun ChatScreen(
     }
 
     if (showPluginToolsSheet) {
-        val canManage = if (uiState.isChannel || uiState.chat?.onlyAdminsCanPost == true) {
+        val isRoom = uiState.isChannel || uiState.chat?.chatType == com.example.data.local.ChatType.GROUP
+        val canManage = if (isRoom) {
             uiState.chat?.myRole == com.example.data.local.MemberRole.OWNER ||
                 uiState.chat?.myRole == com.example.data.local.MemberRole.ADMIN
         } else true
@@ -1536,7 +1537,7 @@ fun ChatScreen(
             installedPlugins = installedPlugins,
             enabledPluginIds = enabledPluginIdsInChat,
             onTogglePluginForChat = onTogglePluginInChat,
-            onLaunchPlugin = { pid -> onLaunchPlugin(pid, uiState.chat?.peerId, null) },
+            onLaunchPlugin = { pid -> onLaunchPlugin(pid, uiState.chat?.peerId, null, null) },
             onOpenPluginsHub = onOpenPluginsHub,
             onDismiss = { showPluginToolsSheet = false }
         )

@@ -56,7 +56,8 @@ object PluginsHubRoute
 data class PluginRuntimeRoute(
     val pluginId: String,
     val chatId: String? = null,
-    val sessionId: String? = null
+    val sessionId: String? = null,
+    val cardActionId: String? = null
 )
 
 

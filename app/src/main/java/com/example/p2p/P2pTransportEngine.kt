@@ -117,6 +117,12 @@ class P2pTransportEngine(
     var onPluginSessionPacket: ((senderPeerId: String, packet: P2pPacket) -> Unit)? = null
 
     @Volatile
+    var onChatPluginConfigSync: (suspend (senderPeerId: String, packet: P2pPacket.ChatPluginConfigSync) -> Boolean)? = null
+
+    @Volatile
+    var getChatPluginConfigsForSync: (suspend (chatId: String) -> List<com.example.data.local.ChatPluginConfigEntity>)? = null
+
+    @Volatile
     var onPluginMessageEvent: ((eventType: String, chatId: String, message: MessageEntity) -> Unit)? = null
 
     @Volatile
@@ -650,9 +656,11 @@ class P2pTransportEngine(
             is P2pPacket.PluginSessionJoin,
             is P2pPacket.PluginSessionLeave,
             is P2pPacket.PluginSessionAction,
+            is P2pPacket.PluginSessionActionAck,
             is P2pPacket.PluginSessionState,
             is P2pPacket.PluginSessionEnd,
             is P2pPacket.PluginSessionSyncRequest -> {
+                // Direct authenticated peer sockets ONLY — never relay unauthenticated PluginSession packets
                 val senderPeerId = session.peerId ?: return
                 if (packet is P2pPacket.PluginSessionInvite &&
                     packet.chatId.isNotBlank() &&
@@ -661,7 +669,13 @@ class P2pTransportEngine(
                     return
                 }
                 onPluginSessionPacket?.invoke(senderPeerId, packet)
-                relayToOtherSessions(session.sessionId, packet)
+            }
+            is P2pPacket.ChatPluginConfigSync -> {
+                // Direct authenticated Owner/Admin peer sockets ONLY — never relay unauthenticated config changes
+                val senderPeerId = session.peerId ?: return
+                if (packet.chatId.isBlank() || chatRepository.isRoomDismissed(packet.chatId)) return
+                if (!chatRepository.isRemoteMemberAdminOrOwner(packet.chatId, senderPeerId)) return
+                onChatPluginConfigSync?.invoke(senderPeerId, packet)
             }
             is P2pPacket.FileOffer -> handleFileOfferPacket(session, packet)
             is P2pPacket.FileDownloadRequest -> handleFileDownloadRequestPacket(session, packet)
@@ -772,7 +786,8 @@ class P2pTransportEngine(
         } else {
             MessageStatus.DELIVERED
         }
-        val hasCard = !packet.pluginCardJson.isNullOrBlank()
+        val sanitizedCardJson = sanitizeIncomingPluginCard(packet.pluginCardJson)
+        val hasCard = sanitizedCardJson != null
         val msg = MessageEntity(
             id = packet.messageId,
             chatId = peerId,
@@ -780,7 +795,7 @@ class P2pTransportEngine(
             senderName = packet.senderName,
             type = if (hasCard) MessageType.PLUGIN_CARD else MessageType.TEXT,
             content = packet.content,
-            pluginCardJson = if (hasCard) packet.pluginCardJson?.take(32_768) else null,
+            pluginCardJson = sanitizedCardJson,
             replyToMessageId = packet.replyToMessageId,
             replyToSenderName = packet.replyToSenderName,
             replyToSnippet = packet.replyToSnippet,
@@ -838,24 +853,46 @@ class P2pTransportEngine(
         _syncedRoomIds.tryEmit(packet.chatId)
     }
 
+    private fun sanitizeIncomingPluginCard(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        if (com.example.plugins.PluginUtf8.exceedsLimit(raw, com.example.plugins.PeykPluginConstants.MAX_CARD_JSON_BYTES)) {
+            return null
+        }
+        return runCatching {
+            val codec = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = true }
+            val decoded = codec.decodeFromString(com.example.plugins.PluginCardPayload.serializer(), raw)
+            val clean = com.example.plugins.PluginCardValidator.sanitizeAndValidate(decoded) ?: return null
+            val reencoded = codec.encodeToString(com.example.plugins.PluginCardPayload.serializer(), clean)
+            if (com.example.plugins.PluginUtf8.exceedsLimit(reencoded, com.example.plugins.PeykPluginConstants.MAX_CARD_JSON_BYTES)) null else reencoded
+        }.getOrNull()
+    }
+
     private suspend fun handleGroupMessagePacket(session: ClientSession, packet: P2pPacket.GroupMessage) {
         if (chatRepository.isRoomDismissed(packet.chatId)) {
             return
         }
-        val remoteSenderId = packet.senderId.ifBlank { session.peerId ?: return }
+        val socketPeerId = session.peerId ?: return
+        val remoteSenderId = packet.senderId.ifBlank { socketPeerId }
         val isBotSender = remoteSenderId.startsWith(com.example.bots.BOT_SENDER_PREFIX)
         if (isBotSender) {
-            val socketPeerId = session.peerId ?: return
             if (packet.messageId.isBlank() || remoteSenderId.length > 80) return
             val targetChat = chatRepository.getChat(packet.chatId) ?: return
             if (targetChat.chatType != ChatType.GROUP) return
             if (!chatRepository.isRemoteMemberAdminOrOwner(packet.chatId, socketPeerId)) return
-        } else if (!chatRepository.canRemoteSenderPostInRoom(packet.chatId, remoteSenderId)) {
-            return
+        } else {
+            // Prevent sender impersonation across direct socket: non-bot packets must match authenticated peerId
+            if (packet.senderId.isNotBlank() && packet.senderId != socketPeerId) return
+            if (!chatRepository.canRemoteSenderPostInRoom(packet.chatId, socketPeerId)) return
         }
         val isChatCurrentlyOpen = activeOpenChatId == packet.chatId
-        val msgType = runCatching { MessageType.valueOf(packet.typeName) }.getOrDefault(MessageType.TEXT)
-        if (isBotSender && msgType != MessageType.TEXT && msgType != MessageType.POLL) return
+        val rawMsgType = runCatching { MessageType.valueOf(packet.typeName) }.getOrDefault(MessageType.TEXT)
+        if (isBotSender && rawMsgType != MessageType.TEXT && rawMsgType != MessageType.POLL) return
+        val sanitizedCardJson = if (rawMsgType == MessageType.PLUGIN_CARD) {
+            sanitizeIncomingPluginCard(packet.pluginCardJson)
+        } else null
+        val msgType = if (rawMsgType == MessageType.PLUGIN_CARD && sanitizedCardJson == null) {
+            MessageType.TEXT
+        } else rawMsgType
         val safeSenderName = if (isBotSender) packet.senderName.trim().take(60) else packet.senderName
         val safeContent = if (isBotSender) packet.content.take(com.example.bots.BOT_MAX_MESSAGE_LENGTH) else packet.content
         val safeReplySender = if (isBotSender) packet.replyToSenderName?.take(60) else packet.replyToSenderName
@@ -868,7 +905,7 @@ class P2pTransportEngine(
             type = msgType,
             content = safeContent,
             pollJson = packet.pollJson,
-            pluginCardJson = if (msgType == MessageType.PLUGIN_CARD) packet.pluginCardJson?.take(32_768) else null,
+            pluginCardJson = sanitizedCardJson,
             isSilent = packet.isSilent,
             authorSignature = packet.authorSignature,
             forwardedFromName = packet.forwardedFromName,
@@ -1092,8 +1129,38 @@ class P2pTransportEngine(
             if (room.isPublic || isMember) {
                 val avatarB64 = chatRepository.encodeAvatarThumbnailBase64(room.avatarPath)
                 sendPacketToSession(session, P2pWireIo.buildGroupSyncPacket(room, members, localDeviceId, avatarB64))
+                val canSyncConfigs = room.myRole == MemberRole.OWNER || room.myRole == MemberRole.ADMIN
+                if (canSyncConfigs) {
+                    val configs = runCatching { getChatPluginConfigsForSync?.invoke(room.peerId) }.getOrNull().orEmpty()
+                    for (cfg in configs) {
+                        sendPacketToSession(
+                            session,
+                            P2pPacket.ChatPluginConfigSync(
+                                chatId = cfg.chatId,
+                                pluginId = cfg.pluginId,
+                                isEnabled = cfg.isEnabled,
+                                configVersion = cfg.configVersion,
+                                updatedByPeerId = localDeviceId,
+                                updatedAt = cfg.updatedAt
+                            )
+                        )
+                    }
+                }
             }
         }
+    }
+
+    fun broadcastChatPluginConfigSync(config: com.example.data.local.ChatPluginConfigEntity) {
+        sendPacket(
+            P2pPacket.ChatPluginConfigSync(
+                chatId = config.chatId,
+                pluginId = config.pluginId,
+                isEnabled = config.isEnabled,
+                configVersion = config.configVersion,
+                updatedByPeerId = localDeviceId,
+                updatedAt = config.updatedAt
+            )
+        )
     }
 
     fun getPeerIp(peerId: String): String? {

@@ -102,7 +102,8 @@ class PluginPackageManager(
                 val existing = installedPluginDao.getPluginById(validated.manifest.pluginId)
                 val trustEval = permissionManager.resolveTrustEvaluation(
                     manifest = validated.manifest,
-                    checksumSha256 = validated.checksumSha256,
+                    archiveChecksumSha256 = validated.checksumSha256,
+                    canonicalSigningDigestSha256 = validated.signingDigestSha256,
                     installedFromBundledOfficial = false
                 )
                 val oldKey = existing?.publicKeyBase64?.trim().orEmpty()
@@ -133,7 +134,8 @@ class PluginPackageManager(
 
     suspend fun installFromArchiveFile(
         archiveFile: File,
-        installedFromBundledOfficial: Boolean = false
+        installedFromBundledOfficial: Boolean = false,
+        selectedCapabilities: Set<PluginCapability>? = null
     ): Result<PluginInstallResult> = withContext(Dispatchers.IO) {
         packageMutex.withLock {
         runCatching {
@@ -205,7 +207,8 @@ class PluginPackageManager(
 
                 val trustEval = permissionManager.resolveTrustEvaluation(
                     manifest = validated.manifest,
-                    checksumSha256 = validated.checksumSha256,
+                    archiveChecksumSha256 = validated.checksumSha256,
+                    canonicalSigningDigestSha256 = validated.signingDigestSha256,
                     installedFromBundledOfficial = installedFromBundledOfficial
                 )
 
@@ -247,6 +250,13 @@ class PluginPackageManager(
                 )
                 // Existing plugin_storage records are strictly preserved across upgrades!
                 installedPluginDao.upsertPlugin(entity)
+                permissionManager.recordInstallOrUpgradeGrants(
+                    pluginId = pluginId,
+                    requestedCapabilities = validated.grantedCapabilities,
+                    isUpdate = existing != null,
+                    selectedCapabilities = selectedCapabilities,
+                    grantAllForBundledOfficial = installedFromBundledOfficial
+                )
 
                 if (movedOldToBackup) {
                     runCatching { backupDir.deleteRecursively() }
@@ -345,21 +355,62 @@ class PluginPackageManager(
         chatPluginConfigDao?.getEnabledForChat(chatId)?.map { it.pluginId }?.toSet().orEmpty()
     }
 
+    suspend fun getChatConfigsForChat(chatId: String): List<ChatPluginConfigEntity> =
+        withContext(Dispatchers.IO) {
+            chatPluginConfigDao?.getConfigsForChat(chatId).orEmpty()
+        }
+
+    suspend fun isPluginEnabledInChat(chatId: String, pluginId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            chatPluginConfigDao?.getConfig(chatId, pluginId)?.isEnabled == true
+        }
+
     suspend fun setPluginEnabledForChat(
         chatId: String,
         pluginId: String,
         enabled: Boolean,
         enabledByPeerId: String = "me"
-    ) = withContext(Dispatchers.IO) {
-        chatPluginConfigDao?.upsertConfig(
+    ): ChatPluginConfigEntity? = withContext(Dispatchers.IO) {
+        val dao = chatPluginConfigDao ?: return@withContext null
+        val existing = dao.getConfig(chatId, pluginId)
+        val nextVersion = (existing?.configVersion ?: 0) + 1
+        val entity = ChatPluginConfigEntity(
+            chatId = chatId,
+            pluginId = pluginId,
+            isEnabled = enabled,
+            configVersion = nextVersion,
+            enabledByPeerId = enabledByPeerId,
+            updatedAt = System.currentTimeMillis()
+        )
+        dao.upsertConfig(entity)
+        entity
+    }
+
+    suspend fun applyRemoteChatPluginConfig(
+        chatId: String,
+        pluginId: String,
+        isEnabled: Boolean,
+        configVersion: Int,
+        updatedByPeerId: String,
+        updatedAt: Long
+    ): Boolean = withContext(Dispatchers.IO) {
+        val dao = chatPluginConfigDao ?: return@withContext false
+        if (chatId.isBlank() || pluginId.isBlank() || configVersion <= 0) return@withContext false
+        val existing = dao.getConfig(chatId, pluginId)
+        if (existing != null && configVersion <= existing.configVersion) {
+            return@withContext false
+        }
+        dao.upsertConfig(
             ChatPluginConfigEntity(
                 chatId = chatId,
                 pluginId = pluginId,
-                isEnabled = enabled,
-                enabledByPeerId = enabledByPeerId,
-                updatedAt = System.currentTimeMillis()
+                isEnabled = isEnabled,
+                configVersion = configVersion,
+                enabledByPeerId = updatedByPeerId,
+                updatedAt = if (updatedAt > 0L) updatedAt else System.currentTimeMillis()
             )
         )
+        true
     }
 
     suspend fun getChatConfigsForPlugin(pluginId: String): List<ChatPluginConfigEntity> =

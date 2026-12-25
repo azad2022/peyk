@@ -303,19 +303,39 @@ fun PeykNavGraph(
                 onOpenPluginsHub = {
                     navController.navigate(PluginsHubRoute)
                 },
-                onLaunchPlugin = { pluginId, chatId, sessionId ->
-                    navController.navigate(PluginRuntimeRoute(pluginId = pluginId, chatId = chatId, sessionId = sessionId))
+                onLaunchPlugin = { pluginId, chatId, sessionId, cardActionId ->
+                    navController.navigate(
+                        PluginRuntimeRoute(
+                            pluginId = pluginId,
+                            chatId = chatId,
+                            sessionId = sessionId,
+                            cardActionId = cardActionId
+                        )
+                    )
                 },
                 installedPlugins = installedPlugins,
                 enabledPluginIdsInChat = enabledPluginIdsInChat,
                 onTogglePluginInChat = { pluginId, enabled ->
                     scope.launch {
-                        container.pluginPackageManager.setPluginEnabledForChat(
+                        val targetChat = container.chatRepository.getChat(route.chatId)
+                        val isRoom = targetChat?.chatType == ChatType.GROUP || targetChat?.chatType == ChatType.CHANNEL
+                        if (isRoom) {
+                            val role = targetChat?.myRole
+                            if (role != com.example.data.local.MemberRole.OWNER &&
+                                role != com.example.data.local.MemberRole.ADMIN
+                            ) {
+                                return@launch
+                            }
+                        }
+                        val saved = container.pluginPackageManager.setPluginEnabledForChat(
                             chatId = route.chatId,
                             pluginId = pluginId,
                             enabled = enabled,
                             enabledByPeerId = container.transportEngine.localDeviceId
                         )
+                        if (isRoom && saved != null) {
+                            container.transportEngine.broadcastChatPluginConfigSync(saved)
+                        }
                     }
                 },
                 onOpenChat = { targetChatId ->
@@ -621,6 +641,7 @@ fun PeykNavGraph(
                 darkMode = settings.darkMode,
                 chatId = route.chatId,
                 sessionId = route.sessionId,
+                cardActionId = route.cardActionId,
                 onBack = { navController.popBackStack() }
             )
         }

@@ -8,15 +8,22 @@ import kotlinx.coroutines.flow.flowOf
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Controls and enforces plugin capability permissions, scoped grants (`personal` vs `chat:<id>`),
- * user revocations, and the 3-tier trust model.
- * Official status is determined strictly by host bundled verification, never by manifest self-claim.
+ * Controls and enforces explicit capability permissions, independent scoped grants
+ * (`personal` ceiling vs `chat:<id>` scope), immediate revocation, non-escalating upgrades,
+ * and the 3-tier trust model.
+ *
+ * Security invariants:
+ * - Manifest `capabilities` represents the *requested* ceiling, NOT auto-granted permissions.
+ * - Fail-closed: if no explicit `personal` grant row exists, effective capabilities are EMPTY.
+ * - Enabling a plugin in a group/channel NEVER expands personal permissions.
+ * - Upgrades NEVER silently grant newly added capabilities.
  */
 class PluginPermissionManager(
     initialTrustedOfficialChecksums: Map<String, String> = emptyMap(),
     private val scopeGrantDao: PluginScopeGrantDao? = null
 ) {
     private val trustedOfficialChecksums = ConcurrentHashMap<String, String>(initialTrustedOfficialChecksums)
+    private val inMemoryGrants = ConcurrentHashMap<Pair<String, String>, PluginScopeGrantEntity>()
 
     fun registerOfficialChecksum(pluginId: String, checksumSha256: String) {
         if (pluginId.isNotBlank() && checksumSha256.isNotBlank()) {
@@ -50,13 +57,26 @@ class PluginPermissionManager(
 
         fun toCsv(capabilities: Collection<PluginCapability>): String =
             capabilities.joinToString(",") { it.id }
+
+        /**
+         * Default pre-selected capabilities for a fresh third-party install preview:
+         * non-sensitive capabilities only. Sensitive capabilities ALWAYS require explicit user consent.
+         */
+        fun defaultSuggestedCapabilities(requested: Collection<PluginCapability>): Set<PluginCapability> =
+            requested.filterNot { it.isSensitive }.toSet()
     }
 
     fun observeScopeGrants(pluginId: String): Flow<List<PluginScopeGrantEntity>> =
-        scopeGrantDao?.observeGrantsForPlugin(pluginId) ?: flowOf(emptyList())
+        scopeGrantDao?.observeGrantsForPlugin(pluginId) ?: flowOf(
+            inMemoryGrants.entries.filter { it.key.first == pluginId }.map { it.value }
+        )
 
     suspend fun getScopeGrants(pluginId: String): List<PluginScopeGrantEntity> =
-        scopeGrantDao?.getGrantsForPlugin(pluginId).orEmpty()
+        scopeGrantDao?.getGrantsForPlugin(pluginId)
+            ?: inMemoryGrants.entries.filter { it.key.first == pluginId }.map { it.value }
+
+    private suspend fun readGrant(pluginId: String, scopeKey: String): PluginScopeGrantEntity? =
+        scopeGrantDao?.getGrant(pluginId, scopeKey) ?: inMemoryGrants[pluginId to scopeKey]
 
     suspend fun setScopeGrant(
         pluginId: String,
@@ -64,15 +84,67 @@ class PluginPermissionManager(
         grantedCapabilities: Set<PluginCapability>,
         isRevoked: Boolean = false
     ) {
-        scopeGrantDao?.upsertGrant(
-            PluginScopeGrantEntity(
-                pluginId = pluginId,
-                scopeKey = scopeKey,
-                grantedCapabilitiesCsv = toCsv(grantedCapabilities),
-                isRevoked = isRevoked,
-                updatedAt = System.currentTimeMillis()
-            )
+        val entity = PluginScopeGrantEntity(
+            pluginId = pluginId,
+            scopeKey = scopeKey,
+            grantedCapabilitiesCsv = toCsv(grantedCapabilities),
+            isRevoked = isRevoked,
+            updatedAt = System.currentTimeMillis()
         )
+        inMemoryGrants[pluginId to scopeKey] = entity
+        scopeGrantDao?.upsertGrant(entity)
+    }
+
+    /**
+     * Persists explicit user-chosen permissions during install or upgrade.
+     * - Fresh install: strictly grants only `selectedCapabilities ∩ requestedCapabilities`.
+     * - Upgrade: never silently expands permissions beyond previous grants unless explicitly
+     *   approved in `explicitlyAddedOnUpgrade`.
+     */
+    suspend fun recordInstallOrUpgradeGrants(
+        pluginId: String,
+        requestedCapabilities: Collection<PluginCapability>,
+        isUpdate: Boolean,
+        selectedCapabilities: Set<PluginCapability>?,
+        grantAllForBundledOfficial: Boolean = false
+    ): Set<PluginCapability> {
+        val requestedSet = requestedCapabilities.toSet()
+        val existingPersonal = readGrant(pluginId, PeykPluginConstants.PERSONAL_SCOPE_KEY)
+
+        val finalGrants: Set<PluginCapability> = when {
+            grantAllForBundledOfficial -> requestedSet
+            !isUpdate -> {
+                // Fresh install: grant strictly what the user selected (or non-sensitive only if null)
+                (selectedCapabilities ?: defaultSuggestedCapabilities(requestedSet))
+                    .intersect(requestedSet)
+            }
+            existingPersonal == null -> {
+                // Upgrade with no prior explicit record: fail-closed to selected or non-sensitive
+                (selectedCapabilities ?: defaultSuggestedCapabilities(requestedSet))
+                    .intersect(requestedSet)
+            }
+            existingPersonal.isRevoked -> {
+                if (selectedCapabilities != null) selectedCapabilities.intersect(requestedSet) else emptySet()
+            }
+            else -> {
+                val previousGranted = parseGrantedCsv(existingPersonal.grantedCapabilitiesCsv)
+                if (selectedCapabilities != null) {
+                    // User reviewed checkboxes during update; grant exactly their selection capped by manifest
+                    selectedCapabilities.intersect(requestedSet)
+                } else {
+                    // Non-interactive upgrade: NEVER escalate — intersect with previously granted set
+                    previousGranted.intersect(requestedSet)
+                }
+            }
+        }
+
+        setScopeGrant(
+            pluginId = pluginId,
+            scopeKey = PeykPluginConstants.PERSONAL_SCOPE_KEY,
+            grantedCapabilities = finalGrants,
+            isRevoked = false
+        )
+        return finalGrants
     }
 
     suspend fun revokeCapabilityInScope(
@@ -92,6 +164,13 @@ class PluginPermissionManager(
     ) {
         val declared = parseGrantedCsv(plugin.capabilitiesCsv)
         if (capability !in declared) return
+        if (scopeKey != PeykPluginConstants.PERSONAL_SCOPE_KEY) {
+            // A chat scope grant can NEVER exceed the user's personal approval ceiling
+            val personal = readGrant(plugin.pluginId, PeykPluginConstants.PERSONAL_SCOPE_KEY) ?: return
+            if (personal.isRevoked) return
+            val personalSet = parseGrantedCsv(personal.grantedCapabilitiesCsv)
+            if (capability !in personalSet) return
+        }
         val current = getEffectiveCapabilities(plugin, scopeKey).toMutableSet()
         current.add(capability)
         setScopeGrant(plugin.pluginId, scopeKey, current, isRevoked = false)
@@ -102,37 +181,32 @@ class PluginPermissionManager(
     }
 
     suspend fun clearGrantsForPlugin(pluginId: String) {
+        inMemoryGrants.keys.removeAll { it.first == pluginId }
         scopeGrantDao?.clearGrantsForPlugin(pluginId)
     }
 
     /**
-     * Effective capabilities = declared capabilities intersected with any explicit user scope override.
-     * Note: Room admin enablement NEVER expands personal sensitive permissions automatically.
+     * Effective capabilities = declared ceiling ∩ explicit personal grant ∩ optional chat scope grant.
+     * Fails CLOSED (returns empty set) if no explicit `personal` grant row exists.
      */
     suspend fun getEffectiveCapabilities(
         plugin: InstalledPluginEntity,
         scopeKey: String = PeykPluginConstants.PERSONAL_SCOPE_KEY
     ): Set<PluginCapability> {
         val declared = parseGrantedCsv(plugin.capabilitiesCsv)
-        val dao = scopeGrantDao ?: return declared
-        val personalOverride = dao.getGrant(plugin.pluginId, PeykPluginConstants.PERSONAL_SCOPE_KEY)
-        val scopeOverride = if (scopeKey != PeykPluginConstants.PERSONAL_SCOPE_KEY) {
-            dao.getGrant(plugin.pluginId, scopeKey)
-        } else null
+        val personalGrant = readGrant(plugin.pluginId, PeykPluginConstants.PERSONAL_SCOPE_KEY)
+            ?: return emptySet()
+        if (personalGrant.isRevoked) return emptySet()
 
-        var effective = declared
-        if (personalOverride != null) {
-            effective = if (personalOverride.isRevoked) {
-                emptySet()
-            } else {
-                effective.intersect(parseGrantedCsv(personalOverride.grantedCapabilitiesCsv))
-            }
-        }
-        if (scopeOverride != null) {
-            effective = if (scopeOverride.isRevoked) {
-                emptySet()
-            } else {
-                effective.intersect(parseGrantedCsv(scopeOverride.grantedCapabilitiesCsv))
+        var effective = declared.intersect(parseGrantedCsv(personalGrant.grantedCapabilitiesCsv))
+        if (scopeKey != PeykPluginConstants.PERSONAL_SCOPE_KEY) {
+            val scopeGrant = readGrant(plugin.pluginId, scopeKey)
+            if (scopeGrant != null) {
+                effective = if (scopeGrant.isRevoked) {
+                    emptySet()
+                } else {
+                    effective.intersect(parseGrantedCsv(scopeGrant.grantedCapabilitiesCsv))
+                }
             }
         }
         return effective
@@ -166,10 +240,17 @@ class PluginPermissionManager(
         }
     }
 
+    /**
+     * Synchronous check routed through explicit cached personal grant (never bypasses revocation!).
+     * Prefer [hasCapabilityInScope] in suspending contexts.
+     */
     fun hasCapability(plugin: InstalledPluginEntity, required: PluginCapability): Boolean {
         if (!plugin.isEnabled) return false
-        val granted = parseGrantedCsv(plugin.capabilitiesCsv)
-        return required in granted
+        val personal = inMemoryGrants[plugin.pluginId to PeykPluginConstants.PERSONAL_SCOPE_KEY]
+            ?: return false
+        if (personal.isRevoked) return false
+        val declared = parseGrantedCsv(plugin.capabilitiesCsv)
+        return required in declared && required in parseGrantedCsv(personal.grantedCapabilitiesCsv)
     }
 
     fun requireCapability(plugin: InstalledPluginEntity, required: PluginCapability) {
@@ -203,10 +284,11 @@ class PluginPermissionManager(
 
     fun resolveTrustEvaluation(
         manifest: PeykPluginManifest,
-        checksumSha256: String,
+        archiveChecksumSha256: String,
+        canonicalSigningDigestSha256: String,
         installedFromBundledOfficial: Boolean
     ): PluginTrustEvaluation {
-        val official = installedFromBundledOfficial || isVerifiedOfficial(manifest.pluginId, checksumSha256)
-        return PluginTrustVerifier.evaluate(manifest, checksumSha256, official)
+        val official = installedFromBundledOfficial || isVerifiedOfficial(manifest.pluginId, archiveChecksumSha256)
+        return PluginTrustVerifier.evaluate(manifest, canonicalSigningDigestSha256, official)
     }
 }

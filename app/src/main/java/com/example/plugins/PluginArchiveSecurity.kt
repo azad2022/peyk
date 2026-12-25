@@ -328,7 +328,8 @@ object PluginArchiveSecurity {
         }
 
         val grantedCaps = PluginPermissionManager.parseAndValidateCapabilities(manifest.capabilities)
-        val sigValid = PluginTrustVerifier.verifyManifestSignature(manifest, checksum)
+        val signingDigest = PluginTrustVerifier.computeCanonicalPackageDigest(targetDir, manifest)
+        val sigValid = PluginTrustVerifier.verifyManifestSignature(manifest, signingDigest)
 
         return ValidatedPluginPackage(
             manifest = manifest,
@@ -338,7 +339,8 @@ object PluginArchiveSecurity {
             checksumSha256 = checksum,
             entryCount = entryCount,
             totalUncompressedBytes = totalUncompressed,
-            isSignatureValid = sigValid
+            isSignatureValid = sigValid,
+            signingDigestSha256 = signingDigest
         )
     }
 

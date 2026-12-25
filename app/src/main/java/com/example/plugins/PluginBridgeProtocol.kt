@@ -9,12 +9,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import java.io.ByteArrayOutputStream
 import java.util.ArrayDeque
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Host-side bridge delegate for interactive native capabilities and messenger features.
@@ -72,6 +76,37 @@ class PluginBridgeDispatcher(
         encodeDefaults = true
     }
     private val callTimestamps = ArrayDeque<Long>()
+
+    private class PendingExportTransfer(
+        val fileName: String,
+        val mimeType: String,
+        val expectedBytes: Int?,
+        val expectedSha256: String?,
+        val createdAtMs: Long = System.currentTimeMillis(),
+        val buffer: ByteArrayOutputStream = ByteArrayOutputStream(),
+        var nextIndex: Int = 0
+    )
+
+    private class PendingImportTransfer(
+        val utf8Bytes: ByteArray,
+        val sha256: String,
+        val createdAtMs: Long = System.currentTimeMillis()
+    )
+
+    private val pendingExports = ConcurrentHashMap<String, PendingExportTransfer>()
+    private val pendingImports = ConcurrentHashMap<String, PendingImportTransfer>()
+    private val transferTtlMs = 5L * 60L * 1000L
+
+    fun clearPendingTransfers() {
+        pendingExports.clear()
+        pendingImports.clear()
+    }
+
+    private fun pruneExpiredTransfers() {
+        val now = System.currentTimeMillis()
+        pendingExports.entries.removeIf { now - it.value.createdAtMs > transferTtlMs }
+        pendingImports.entries.removeIf { now - it.value.createdAtMs > transferTtlMs }
+    }
 
     private fun checkRateLimit() {
         val maxCalls = runCatching {
@@ -149,27 +184,32 @@ class PluginBridgeDispatcher(
     private suspend fun dispatchMethod(method: String, params: JsonObject): JsonElement {
         return when (method) {
             "getInfo" -> {
-                val effective = permissionManager.getEffectiveCapabilities(plugin, scopeKey)
+                val current = activePlugin()
+                val effective = permissionManager.getEffectiveCapabilities(current, scopeKey)
                 val info = PluginPublicInfo(
-                    pluginId = plugin.pluginId,
-                    name = plugin.name,
-                    description = plugin.description,
-                    version = plugin.version,
-                    author = plugin.author,
+                    pluginId = current.pluginId,
+                    name = current.name,
+                    description = current.description,
+                    version = current.version,
+                    author = current.author,
                     apiVersion = PeykPluginConstants.PEYK_PLUGIN_API_VERSION,
-                    minPeykApiVersion = plugin.minPeykApiVersion,
-                    schemaVersion = plugin.schemaVersion,
-                    runtime = plugin.runtime,
+                    minPeykApiVersion = current.minPeykApiVersion,
+                    schemaVersion = current.schemaVersion,
+                    runtime = current.runtime,
                     capabilities = effective.map { it.id },
-                    isOfficial = plugin.isOfficial,
-                    isTrusted = plugin.isTrusted,
-                    trustTier = plugin.trustTier,
-                    publisherName = plugin.publisherName,
+                    isOfficial = current.isOfficial,
+                    isTrusted = current.isTrusted,
+                    trustTier = current.trustTier,
+                    publisherName = current.publisherName,
                     scopeKey = scopeKey,
                     chatId = chatId,
                     sessionId = sessionId
                 )
-                json.encodeToJsonElement(PluginPublicInfo.serializer(), info)
+                val encoded = json.encodeToJsonElement(PluginPublicInfo.serializer(), info).jsonObject
+                buildJsonObject {
+                    encoded.forEach { (k, v) -> put(k, v) }
+                    put("sharedStorageMode", "local_chat_scoped")
+                }
             }
 
             "getEnvironment" -> {
@@ -278,17 +318,98 @@ class PluginBridgeDispatcher(
                 buildJsonObject { put("deleted", true) }
             }
 
-            // --- v1 files / media / lifecycle ---
+            // --- v1 files / media / lifecycle (with chunked transfer support) ---
             "files.export" -> {
                 requireCap(PluginCapability.FILES_EXPORT)
                 val fileName = params.requireString("fileName")
                 val rawMime = params["mimeType"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                 val mimeType = if (safeMimeRegex.matches(rawMime)) rawMime else "text/plain"
                 val content = params.requireString("content")
-                require(content.toByteArray(Charsets.UTF_8).size <= 15 * 1024 * 1024) {
-                    "حجم فایل خروجی بیش از حد مجاز است."
-                }
+                PluginUtf8.requireWithinLimit(content, PeykPluginConstants.MAX_FILE_TRANSFER_BYTES, "فایل خروجی")
                 hostDelegate.exportFile(sanitizeSuggestedName(fileName), mimeType, content)
+            }
+            "files.exportBegin" -> {
+                requireCap(PluginCapability.FILES_EXPORT)
+                pruneExpiredTransfers()
+                if (pendingExports.size >= 4) {
+                    throw IllegalStateException("تعداد انتقال‌های هم‌زمان فایل بیش از سقف مجاز است.")
+                }
+                val fileName = sanitizeSuggestedName(params.requireString("fileName"))
+                val rawMime = params["mimeType"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val mimeType = if (safeMimeRegex.matches(rawMime)) rawMime else "text/plain"
+                val expectedBytes = params["totalBytes"]?.jsonPrimitive?.intOrNull
+                if (expectedBytes != null) {
+                    require(expectedBytes in 0..PeykPluginConstants.MAX_FILE_TRANSFER_BYTES) {
+                        "حجم فایل خروجی بیش از سقف مجاز (${PeykPluginConstants.MAX_FILE_TRANSFER_BYTES} بایت) است."
+                    }
+                }
+                val expectedSha = params["sha256"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()?.takeIf { it.length == 64 }
+                val transferId = "exp_${UUID.randomUUID().toString().take(12)}"
+                pendingExports[transferId] = PendingExportTransfer(
+                    fileName = fileName,
+                    mimeType = mimeType,
+                    expectedBytes = expectedBytes,
+                    expectedSha256 = expectedSha
+                )
+                buildJsonObject {
+                    put("transferId", transferId)
+                    put("chunkBytes", PeykPluginConstants.BRIDGE_CHUNK_BYTES)
+                }
+            }
+            "files.exportChunk" -> {
+                requireCap(PluginCapability.FILES_EXPORT)
+                pruneExpiredTransfers()
+                val transferId = params.requireString("transferId")
+                val transfer = pendingExports[transferId]
+                    ?: throw IllegalArgumentException("شناسه انتقال خروجی نامعتبر یا منقضی است.")
+                val index = params["index"]?.jsonPrimitive?.intOrNull
+                    ?: throw IllegalArgumentException("شماره قطعه (index) نامعتبر است.")
+                val chunk = params["chunk"]?.jsonPrimitive?.contentOrNull
+                    ?: throw IllegalArgumentException("محتوای قطعه نامعتبر است.")
+                val chunkBytes = chunk.toByteArray(Charsets.UTF_8)
+                require(chunkBytes.size <= PeykPluginConstants.BRIDGE_CHUNK_BYTES) {
+                    "حجم هر قطعه بیش از سقف مجاز (${PeykPluginConstants.BRIDGE_CHUNK_BYTES} بایت) است."
+                }
+                synchronized(transfer) {
+                    require(index == transfer.nextIndex) {
+                        "ترتیب قطعات فایل نامعتبر است (انتظار: ${transfer.nextIndex})."
+                    }
+                    require(transfer.buffer.size() + chunkBytes.size <= PeykPluginConstants.MAX_FILE_TRANSFER_BYTES) {
+                        pendingExports.remove(transferId)
+                        "حجم کل فایل خروجی بیش از سقف مجاز است."
+                    }
+                    transfer.buffer.write(chunkBytes)
+                    transfer.nextIndex += 1
+                    buildJsonObject {
+                        put("receivedBytes", transfer.buffer.size())
+                        put("chunkIndex", index)
+                    }
+                }
+            }
+            "files.exportCommit" -> {
+                requireCap(PluginCapability.FILES_EXPORT)
+                pruneExpiredTransfers()
+                val transferId = params.requireString("transferId")
+                val transfer = pendingExports.remove(transferId)
+                    ?: throw IllegalArgumentException("شناسه انتقال خروجی نامعتبر یا منقضی است.")
+                val allBytes = synchronized(transfer) { transfer.buffer.toByteArray() }
+                if (transfer.expectedBytes != null && allBytes.size != transfer.expectedBytes) {
+                    throw IllegalArgumentException("اندازه نهایی فایل با مقدار اعلام‌شده مطابقت ندارد.")
+                }
+                if (transfer.expectedSha256 != null) {
+                    val actualSha = PluginArchiveSecurity.sha256Hex(allBytes).lowercase()
+                    require(actualSha == transfer.expectedSha256) {
+                        "مجموعه کنترلی SHA-256 فایل با مقدار اعلام‌شده مطابقت ندارد."
+                    }
+                }
+                val content = String(allBytes, Charsets.UTF_8)
+                hostDelegate.exportFile(transfer.fileName, transfer.mimeType, content)
+            }
+            "files.exportAbort" -> {
+                requireCap(PluginCapability.FILES_EXPORT)
+                val transferId = params.requireString("transferId")
+                pendingExports.remove(transferId)
+                buildJsonObject { put("aborted", true) }
             }
             "files.import" -> {
                 requireCap(PluginCapability.FILES_IMPORT)
@@ -297,13 +418,97 @@ class PluginBridgeDispatcher(
                     ?.filter { it.isNotBlank() }
                     ?.ifEmpty { listOf("application/json", "text/plain", "text/csv", "*/*") }
                     ?: listOf("application/json", "text/plain", "text/csv", "*/*")
-                hostDelegate.importFile(mimeTypes)
+                val raw = hostDelegate.importFile(mimeTypes)
+                val obj = raw as? JsonObject
+                val content = obj?.get("content")?.jsonPrimitive?.contentOrNull
+                if (content != null && PluginUtf8.byteLength(content) > PeykPluginConstants.BRIDGE_CHUNK_BYTES * 2) {
+                    throw IllegalStateException("حجم فایل واردشده برای ارسال یکجا بیش از سقف مجاز است؛ از importBegin/importChunk استفاده کنید.")
+                }
+                raw
+            }
+            "files.importBegin" -> {
+                requireCap(PluginCapability.FILES_IMPORT)
+                pruneExpiredTransfers()
+                if (pendingImports.size >= 4) {
+                    throw IllegalStateException("تعداد انتقال‌های هم‌زمان ورود فایل بیش از سقف مجاز است.")
+                }
+                val mimeTypes = params["mimeTypes"]?.jsonArray
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                    ?.filter { it.isNotBlank() }
+                    ?.ifEmpty { listOf("application/json", "text/plain", "text/csv", "*/*") }
+                    ?: listOf("application/json", "text/plain", "text/csv", "*/*")
+                val res = hostDelegate.importFile(mimeTypes)
+                val obj = res as? JsonObject
+                val selected = obj?.get("selected")?.jsonPrimitive?.contentOrNull == "true"
+                if (!selected) {
+                    buildJsonObject { put("selected", false) }
+                } else {
+                    val content = obj?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val bytes = content.toByteArray(Charsets.UTF_8)
+                    require(bytes.size <= PeykPluginConstants.MAX_FILE_TRANSFER_BYTES) {
+                        "حجم فایل انتخاب‌شده بیش از سقف مجاز است."
+                    }
+                    val sha = PluginArchiveSecurity.sha256Hex(bytes)
+                    val transferId = "imp_${UUID.randomUUID().toString().take(12)}"
+                    pendingImports[transferId] = PendingImportTransfer(utf8Bytes = bytes, sha256 = sha)
+                    buildJsonObject {
+                        put("selected", true)
+                        put("transferId", transferId)
+                        put("totalBytes", bytes.size)
+                        put("chunkBytes", PeykPluginConstants.BRIDGE_CHUNK_BYTES)
+                        put("sha256", sha)
+                    }
+                }
+            }
+            "files.importChunk" -> {
+                requireCap(PluginCapability.FILES_IMPORT)
+                pruneExpiredTransfers()
+                val transferId = params.requireString("transferId")
+                val transfer = pendingImports[transferId]
+                    ?: throw IllegalArgumentException("شناسه انتقال ورود فایل نامعتبر یا منقضی است.")
+                val offset = (params["offset"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
+                val requestedLen = (params["length"]?.jsonPrimitive?.intOrNull ?: PeykPluginConstants.BRIDGE_CHUNK_BYTES)
+                    .coerceIn(1, PeykPluginConstants.BRIDGE_CHUNK_BYTES)
+                val bytes = transfer.utf8Bytes
+                if (offset >= bytes.size) {
+                    buildJsonObject {
+                        put("chunk", "")
+                        put("offset", offset)
+                        put("nextOffset", bytes.size)
+                        put("eof", true)
+                    }
+                } else {
+                    var end = minOf(offset + requestedLen, bytes.size)
+                    // Back off if cutting in the middle of a UTF-8 continuation byte (0b10xxxxxx)
+                    if (end < bytes.size) {
+                        while (end > offset && (bytes[end].toInt() and 0xC0) == 0x80) {
+                            end -= 1
+                        }
+                        if (end == offset) {
+                            end = minOf(offset + requestedLen, bytes.size)
+                        }
+                    }
+                    val chunkStr = String(bytes, offset, end - offset, Charsets.UTF_8)
+                    buildJsonObject {
+                        put("chunk", chunkStr)
+                        put("offset", offset)
+                        put("nextOffset", end)
+                        put("eof", end >= bytes.size)
+                    }
+                }
+            }
+            "files.importClose" -> {
+                requireCap(PluginCapability.FILES_IMPORT)
+                val transferId = params.requireString("transferId")
+                pendingImports.remove(transferId)
+                buildJsonObject { put("closed", true) }
             }
             "media.pick" -> {
                 requireCap(PluginCapability.MEDIA_PICK)
                 hostDelegate.pickImage()
             }
             "lifecycle.close" -> {
+                clearPendingTransfers()
                 hostDelegate.closePlugin()
                 buildJsonObject { put("closing", true) }
             }
@@ -311,6 +516,7 @@ class PluginBridgeDispatcher(
             // --- v2 collaborative plugin sessions ---
             "sessions.create" -> {
                 requireCap(PluginCapability.SESSION_COLLABORATE)
+                val current = activePlugin()
                 val mgr = sessionManager ?: throw IllegalStateException("سرویس جلسات مشارکتی فعال نیست.")
                 val requestedChat = params["chatId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                 if (!chatId.isNullOrBlank() && requestedChat != null && requestedChat != chatId) {
@@ -327,75 +533,104 @@ class PluginBridgeDispatcher(
                         )
                     } else ""
                 val sessionCfg = runCatching {
-                    json.decodeFromString(PluginSessionConfig.serializer(), plugin.sessionConfigJson)
+                    json.decodeFromString(PluginSessionConfig.serializer(), current.sessionConfigJson)
                 }.getOrNull()
                 val created = mgr.createSession(
-                    pluginId = plugin.pluginId,
-                    pluginName = plugin.name,
+                    pluginId = current.pluginId,
+                    pluginName = current.name,
                     chatId = scopedChatId,
-                    title = params["title"]?.jsonPrimitive?.contentOrNull ?: plugin.name,
+                    title = params["title"]?.jsonPrimitive?.contentOrNull ?: current.name,
                     initialStateJson = params["initialState"]?.toString() ?: "{}",
                     minParticipants = sessionCfg?.minParticipants ?: 1,
                     maxParticipants = sessionCfg?.maxParticipants ?: 32,
-                    checksumSha256 = plugin.checksumSha256
+                    checksumSha256 = current.checksumSha256
                 )
                 json.encodeToJsonElement(com.example.data.local.PluginSessionEntity.serializer(), created)
             }
-            "sessions.join" -> {
+            "sessions.acceptInvite" -> {
                 requireCap(PluginCapability.SESSION_COLLABORATE)
+                val current = activePlugin()
                 val mgr = sessionManager ?: throw IllegalStateException("سرویس جلسات مشارکتی فعال نیست.")
                 val targetId = params["sessionId"]?.jsonPrimitive?.contentOrNull ?: sessionId
                     ?: throw IllegalArgumentException("شناسه جلسه مشخص نیست.")
-                val joined = mgr.joinSession(targetId, plugin.pluginId)
-                    ?: throw IllegalArgumentException("جلسه موردنظر پیدا نشد.")
+                val accepted = mgr.acceptInvite(targetId, current.pluginId, expectedChatId = chatId)
+                    ?: throw IllegalArgumentException("دعوت‌نامه معتبر برای این جلسه در این گفتگو پیدا نشد.")
+                json.encodeToJsonElement(com.example.data.local.PluginSessionEntity.serializer(), accepted)
+            }
+            "sessions.declineInvite" -> {
+                requireCap(PluginCapability.SESSION_COLLABORATE)
+                val current = activePlugin()
+                val mgr = sessionManager ?: throw IllegalStateException("سرویس جلسات مشارکتی فعال نیست.")
+                val targetId = params["sessionId"]?.jsonPrimitive?.contentOrNull ?: sessionId
+                    ?: throw IllegalArgumentException("شناسه جلسه مشخص نیست.")
+                val ok = mgr.declineInvite(targetId, current.pluginId, expectedChatId = chatId)
+                buildJsonObject { put("declined", ok) }
+            }
+            "sessions.join" -> {
+                requireCap(PluginCapability.SESSION_COLLABORATE)
+                val current = activePlugin()
+                val mgr = sessionManager ?: throw IllegalStateException("سرویس جلسات مشارکتی فعال نیست.")
+                val targetId = params["sessionId"]?.jsonPrimitive?.contentOrNull ?: sessionId
+                    ?: throw IllegalArgumentException("شناسه جلسه مشخص نیست.")
+                val joined = mgr.joinSession(targetId, current.pluginId, expectedChatId = chatId)
+                    ?: throw IllegalArgumentException("جلسه موردنظر در این گفتگو پیدا نشد یا مجاز نیست.")
                 json.encodeToJsonElement(com.example.data.local.PluginSessionEntity.serializer(), joined)
             }
             "sessions.leave" -> {
                 requireCap(PluginCapability.SESSION_COLLABORATE)
+                val current = activePlugin()
                 val mgr = sessionManager ?: throw IllegalStateException("سرویس جلسات مشارکتی فعال نیست.")
                 val targetId = params["sessionId"]?.jsonPrimitive?.contentOrNull ?: sessionId
                     ?: throw IllegalArgumentException("شناسه جلسه مشخص نیست.")
-                mgr.leaveSession(targetId)
+                mgr.leaveSession(targetId, pluginId = current.pluginId, expectedChatId = chatId)
                 buildJsonObject { put("left", true) }
             }
             "sessions.get" -> {
                 requireCap(PluginCapability.SESSION_COLLABORATE)
+                val current = activePlugin()
                 val mgr = sessionManager ?: throw IllegalStateException("سرویس جلسات مشارکتی فعال نیست.")
                 val targetId = params["sessionId"]?.jsonPrimitive?.contentOrNull ?: sessionId
                     ?: return JsonNull
-                val entity = mgr.getSession(targetId) ?: return JsonNull
-                if (entity.pluginId != plugin.pluginId) return JsonNull
+                val entity = mgr.getSessionForScope(targetId, current.pluginId, expectedChatId = chatId) ?: return JsonNull
                 json.encodeToJsonElement(com.example.data.local.PluginSessionEntity.serializer(), entity)
             }
             "sessions.submitAction" -> {
                 requireCap(PluginCapability.SESSION_COLLABORATE)
+                val current = activePlugin()
                 val mgr = sessionManager ?: throw IllegalStateException("سرویس جلسات مشارکتی فعال نیست.")
                 val targetId = params["sessionId"]?.jsonPrimitive?.contentOrNull ?: sessionId
                     ?: throw IllegalArgumentException("شناسه جلسه مشخص نیست.")
                 val ok = mgr.submitAction(
                     sessionId = targetId,
-                    pluginId = plugin.pluginId,
+                    pluginId = current.pluginId,
                     actionType = params["actionType"]?.jsonPrimitive?.contentOrNull ?: "action",
-                    payloadJson = params["payload"]?.toString() ?: "{}"
+                    payloadJson = params["payload"]?.toString() ?: "{}",
+                    expectedChatId = chatId
                 )
                 buildJsonObject { put("sent", ok) }
             }
             "sessions.commitState" -> {
                 requireCap(PluginCapability.SESSION_COLLABORATE)
+                val current = activePlugin()
                 val mgr = sessionManager ?: throw IllegalStateException("سرویس جلسات مشارکتی فعال نیست.")
                 val targetId = params["sessionId"]?.jsonPrimitive?.contentOrNull ?: sessionId
                     ?: throw IllegalArgumentException("شناسه جلسه مشخص نیست.")
-                val updated = mgr.commitHostState(targetId, plugin.pluginId, params["state"]?.toString() ?: "{}")
-                    ?: throw IllegalStateException("به‌روزرسانی وضعیت فقط توسط میزبان جلسه فعال مجاز است.")
+                val updated = mgr.commitHostState(
+                    sessionId = targetId,
+                    pluginId = current.pluginId,
+                    newStateJson = params["state"]?.toString() ?: "{}",
+                    expectedChatId = chatId
+                ) ?: throw IllegalStateException("به‌روزرسانی وضعیت فقط توسط میزبان جلسه فعال در این گفتگو مجاز است.")
                 json.encodeToJsonElement(com.example.data.local.PluginSessionEntity.serializer(), updated)
             }
             "sessions.drainActions" -> {
                 requireCap(PluginCapability.SESSION_COLLABORATE)
+                val current = activePlugin()
                 val mgr = sessionManager ?: throw IllegalStateException("سرویس جلسات مشارکتی فعال نیست.")
                 val targetId = params["sessionId"]?.jsonPrimitive?.contentOrNull ?: sessionId
                     ?: throw IllegalArgumentException("شناسه جلسه مشخص نیست.")
                 val limit = (params["limit"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 50).coerceIn(1, 100)
-                val actions = mgr.drainPendingActions(targetId, plugin.pluginId, limit)
+                val actions = mgr.drainPendingActions(targetId, current.pluginId, limit, expectedChatId = chatId)
                 buildJsonArray {
                     actions.forEach {
                         add(json.encodeToJsonElement(PluginSessionActionEnvelope.serializer(), it))
@@ -404,14 +639,16 @@ class PluginBridgeDispatcher(
             }
             "sessions.end" -> {
                 requireCap(PluginCapability.SESSION_COLLABORATE)
+                val current = activePlugin()
                 val mgr = sessionManager ?: throw IllegalStateException("سرویس جلسات مشارکتی فعال نیست.")
                 val targetId = params["sessionId"]?.jsonPrimitive?.contentOrNull ?: sessionId
                     ?: throw IllegalArgumentException("شناسه جلسه مشخص نیست.")
                 val ended = mgr.endSession(
                     sessionId = targetId,
-                    pluginId = plugin.pluginId,
+                    pluginId = current.pluginId,
                     resultSummary = params["summary"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    finalStateJson = params["finalState"]?.toString()
+                    finalStateJson = params["finalState"]?.toString(),
+                    expectedChatId = chatId
                 ) ?: throw IllegalStateException("پایان دادن به جلسه فقط توسط میزبان مجاز است.")
                 json.encodeToJsonElement(com.example.data.local.PluginSessionEntity.serializer(), ended)
             }
@@ -419,7 +656,8 @@ class PluginBridgeDispatcher(
             // --- v2 opt-in scoped event bus ---
             "events.drain" -> {
                 requireCap(PluginCapability.EVENTS_SUBSCRIBE)
-                val events = eventBus?.drainEvents(plugin.pluginId, chatId, limit = 20).orEmpty()
+                val current = activePlugin()
+                val events = eventBus?.drainEvents(current.pluginId, chatId, limit = 20).orEmpty()
                 buildJsonArray {
                     events.forEach { add(json.encodeToJsonElement(PluginEventEnvelope.serializer(), it)) }
                 }
@@ -428,6 +666,7 @@ class PluginBridgeDispatcher(
             // --- v2 native interactive plugin card ---
             "cards.publish" -> {
                 requireCap(PluginCapability.CARDS_PUBLISH)
+                val current = activePlugin()
                 val env = hostDelegate.getEnvironment()
                 if (!env.canPublishCard) {
                     throw PluginPermissionException(
@@ -435,32 +674,36 @@ class PluginBridgeDispatcher(
                         "در این کانال یا گروه اجازه ارسال کارت افزونه ندارید."
                     )
                 }
-                val title = params.requireString("title").take(100)
+                val title = params.requireString("title")
                 val details = params["details"]?.jsonArray?.take(8)?.mapNotNull { el ->
                     val obj = el as? JsonObject ?: return@mapNotNull null
-                    val k = obj["label"]?.jsonPrimitive?.contentOrNull?.take(40) ?: return@mapNotNull null
-                    val v = obj["value"]?.jsonPrimitive?.contentOrNull?.take(80) ?: return@mapNotNull null
+                    val k = obj["label"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val v = obj["value"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                     PluginCardDetail(k, v)
                 }.orEmpty()
                 val actions = params["actions"]?.jsonArray?.take(3)?.mapNotNull { el ->
                     val obj = el as? JsonObject ?: return@mapNotNull null
-                    val id = obj["id"]?.jsonPrimitive?.contentOrNull?.take(32) ?: return@mapNotNull null
-                    val label = obj["label"]?.jsonPrimitive?.contentOrNull?.take(32) ?: return@mapNotNull null
+                    val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val label = obj["label"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                     val type = obj["actionType"]?.jsonPrimitive?.contentOrNull ?: "open_plugin"
                     val sid = obj["sessionId"]?.jsonPrimitive?.contentOrNull
                     PluginCardAction(id, label, type, sid)
                 }.orEmpty()
-                val card = PluginCardPayload(
-                    pluginId = plugin.pluginId,
-                    pluginName = plugin.name,
-                    cardType = params["cardType"]?.jsonPrimitive?.contentOrNull?.take(32) ?: "generic",
+                val rawCard = PluginCardPayload(
+                    pluginId = current.pluginId,
+                    pluginName = current.name,
+                    cardType = params["cardType"]?.jsonPrimitive?.contentOrNull ?: "generic",
                     title = title,
-                    description = params["description"]?.jsonPrimitive?.contentOrNull?.take(300).orEmpty(),
-                    badge = params["badge"]?.jsonPrimitive?.contentOrNull?.take(24),
+                    description = params["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    badge = params["badge"]?.jsonPrimitive?.contentOrNull,
                     details = details,
                     actions = actions,
                     sessionId = params["sessionId"]?.jsonPrimitive?.contentOrNull ?: sessionId
                 )
+                val card = PluginCardValidator.sanitizeAndValidate(rawCard)
+                    ?: throw IllegalArgumentException("اطلاعات کارت افزونه نامعتبر است.")
+                val encodedCard = json.encodeToString(PluginCardPayload.serializer(), card)
+                PluginUtf8.requireWithinLimit(encodedCard, PeykPluginConstants.MAX_CARD_JSON_BYTES, "کارت افزونه")
                 hostDelegate.publishCard(card)
             }
 
@@ -701,6 +944,8 @@ object PeykPluginSdkScript {
             },
             sessions: {
               create: function (opts) { return invoke('sessions.create', opts || {}); },
+              acceptInvite: function (sessionId) { return invoke('sessions.acceptInvite', { sessionId: sessionId }); },
+              declineInvite: function (sessionId) { return invoke('sessions.declineInvite', { sessionId: sessionId }); },
               join: function (sessionId) { return invoke('sessions.join', { sessionId: sessionId }); },
               leave: function (sessionId) { return invoke('sessions.leave', { sessionId: sessionId }); },
               get: function (sessionId) { return invoke('sessions.get', { sessionId: sessionId }); },
@@ -742,11 +987,67 @@ object PeykPluginSdkScript {
               cancel: function (taskId) { return invoke('tasks.cancel', { taskId: taskId }); }
             },
             files: {
-              exportText: function (fileName, content, mimeType) {
-                return invoke('files.export', { fileName: fileName, content: content, mimeType: mimeType || 'text/plain' }, 120000);
+              exportText: async function (fileName, content, mimeType) {
+                var text = String(content == null ? '' : content);
+                var mime = mimeType || 'text/plain';
+                var maxInlineChars = 80000;
+                if (text.length <= maxInlineChars) {
+                  return invoke('files.export', { fileName: fileName, content: text, mimeType: mime }, 120000);
+                }
+                var enc = (typeof TextEncoder !== 'undefined') ? new TextEncoder() : null;
+                var totalBytes = enc ? enc.encode(text).length : null;
+                var beginOpts = { fileName: fileName, mimeType: mime };
+                if (totalBytes !== null) beginOpts.totalBytes = totalBytes;
+                var session = await invoke('files.exportBegin', beginOpts, 60000);
+                var tid = session.transferId;
+                var maxChunkBytes = session.chunkBytes || 262144;
+                var maxChars = Math.max(4096, Math.floor(maxChunkBytes / 4));
+                var pos = 0;
+                var idx = 0;
+                try {
+                  while (pos < text.length) {
+                    var end = Math.min(pos + maxChars, text.length);
+                    if (end < text.length) {
+                      var code = text.charCodeAt(end - 1);
+                      if (code >= 0xD800 && code <= 0xDBFF) end -= 1;
+                    }
+                    if (end <= pos) end = Math.min(pos + 2, text.length);
+                    await invoke('files.exportChunk', {
+                      transferId: tid,
+                      index: idx,
+                      chunk: text.slice(pos, end)
+                    }, 60000);
+                    pos = end;
+                    idx += 1;
+                  }
+                  return await invoke('files.exportCommit', { transferId: tid }, 120000);
+                } catch (e) {
+                  try { await invoke('files.exportAbort', { transferId: tid }); } catch (_) {}
+                  throw e;
+                }
               },
-              importText: function (mimeTypes) {
-                return invoke('files.import', { mimeTypes: mimeTypes || ['application/json', 'text/plain', 'text/csv'] }, 120000);
+              importText: async function (mimeTypes) {
+                var types = mimeTypes || ['application/json', 'text/plain', 'text/csv'];
+                var meta = await invoke('files.importBegin', { mimeTypes: types }, 120000);
+                if (!meta || !meta.selected) return { selected: false };
+                var tid = meta.transferId;
+                var parts = [];
+                var offset = 0;
+                try {
+                  while (true) {
+                    var res = await invoke('files.importChunk', {
+                      transferId: tid,
+                      offset: offset,
+                      length: meta.chunkBytes || 262144
+                    }, 60000);
+                    parts.push(res.chunk || '');
+                    offset = res.nextOffset || 0;
+                    if (res.eof) break;
+                  }
+                  return { selected: true, content: parts.join(''), sha256: meta.sha256 };
+                } finally {
+                  try { await invoke('files.importClose', { transferId: tid }); } catch (_) {}
+                }
               }
             },
             media: {

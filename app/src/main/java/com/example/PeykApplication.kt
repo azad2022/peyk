@@ -105,7 +105,13 @@ class AppContainer(application: Application) {
     val pluginIntentBus = PluginIntentBus()
     val pluginTaskScheduler = PluginTaskScheduler(
         dao = database.pluginTaskDao(),
-        errorLogRepository = pluginErrorLogRepository
+        errorLogRepository = pluginErrorLogRepository,
+        onTaskScheduled = { task ->
+            com.example.plugins.PluginLocalAlarmHelper.schedule(application, task)
+        },
+        onTaskCancelled = { taskId ->
+            com.example.plugins.PluginLocalAlarmHelper.cancel(application, taskId)
+        }
     )
     @Volatile
     private var cachedLocalDisplayName: String = "کاربر پیک"
@@ -115,13 +121,18 @@ class AppContainer(application: Application) {
     }
 
     var sessionEventDispatcher: ((eventType: String, chatId: String?, payloadJson: String) -> Unit)? = null
+    lateinit var pluginPackageManager: PluginPackageManager
 
     val pluginSessionManager = PluginSessionManager(
         sessionDao = database.pluginSessionDao(),
+        pendingActionDao = database.pluginPendingActionDao(),
         errorLogRepository = pluginErrorLogRepository,
         localPeerIdProvider = { transportEngine.localDeviceId },
         localDisplayNameProvider = { cachedLocalDisplayName },
         sendPacket = { packet -> transportEngine.sendPacket(packet) },
+        sendDirectPacket = { targetPeerId, packet ->
+            transportEngine.sendDirectPacketOnly(targetPeerId, packet)
+        },
         onSessionEvent = { eventType, chatId, session ->
             val payload = buildJsonObject {
                 put("sessionId", session.sessionId)
@@ -132,21 +143,86 @@ class AppContainer(application: Application) {
             }.toString()
             sessionEventDispatcher?.invoke(eventType, chatId.takeIf { it.isNotBlank() }, payload)
         },
-        isRoomDismissed = { chatId -> chatRepository.isRoomDismissed(chatId) }
+        isRoomDismissed = { chatId -> chatRepository.isRoomDismissed(chatId) },
+        canUsePluginInSession = { pluginId, chatId ->
+            runCatching {
+                val plugin = pluginPackageManager.getPluginById(pluginId)
+                    ?: throw IllegalStateException("افزونه این جلسه نصب نیست.")
+                if (!plugin.isEnabled) {
+                    throw IllegalStateException("افزونه «${plugin.name}» غیرفعال است.")
+                }
+                val sessionCfg = runCatching {
+                    kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                        .decodeFromString(com.example.plugins.PluginSessionConfig.serializer(), plugin.sessionConfigJson)
+                }.getOrNull()
+                if (sessionCfg != null && !sessionCfg.supported) {
+                    throw IllegalStateException("این افزونه از جلسات مشارکتی پشتیبانی نمی‌کند.")
+                }
+                if (chatId.isNotBlank()) {
+                    val chat = chatRepository.getChat(chatId)
+                    val isRoom = chat?.chatType == com.example.data.local.ChatType.GROUP ||
+                        chat?.chatType == com.example.data.local.ChatType.CHANNEL
+                    if (isRoom && !pluginPackageManager.isPluginEnabledInChat(chatId, pluginId)) {
+                        throw IllegalStateException("این افزونه در این گروه/کانال فعال نشده است.")
+                    }
+                }
+                val scopeKey = if (chatId.isNotBlank()) {
+                    com.example.plugins.PeykPluginConstants.chatScopeKey(chatId)
+                } else {
+                    com.example.plugins.PeykPluginConstants.PERSONAL_SCOPE_KEY
+                }
+                pluginPermissionManager.requireCapabilityInScope(
+                    plugin,
+                    com.example.plugins.PluginCapability.SESSION_COLLABORATE,
+                    scopeKey
+                )
+            }
+        }
     )
-    val pluginPackageManager = PluginPackageManager(
-        context = application,
-        installedPluginDao = database.installedPluginDao(),
-        storageRepository = pluginStorageRepository,
-        permissionManager = pluginPermissionManager,
-        chatPluginConfigDao = database.chatPluginConfigDao(),
-        errorLogRepository = pluginErrorLogRepository,
-        taskScheduler = pluginTaskScheduler,
-        eventBus = pluginEventBus,
-        sessionDao = database.pluginSessionDao(),
-        sessionManager = pluginSessionManager,
-        intentBus = pluginIntentBus
-    )
+    init {
+        pluginPackageManager = PluginPackageManager(
+            context = application,
+            installedPluginDao = database.installedPluginDao(),
+            storageRepository = pluginStorageRepository,
+            permissionManager = pluginPermissionManager,
+            chatPluginConfigDao = database.chatPluginConfigDao(),
+            errorLogRepository = pluginErrorLogRepository,
+            taskScheduler = pluginTaskScheduler,
+            eventBus = pluginEventBus,
+            sessionDao = database.pluginSessionDao(),
+            sessionManager = pluginSessionManager,
+            intentBus = pluginIntentBus
+        )
+        pluginIntentBus.deliveryValidator = { sourcePluginId, targetPluginId, kind ->
+            runCatching {
+                val src = pluginPackageManager.getPluginById(sourcePluginId)
+                    ?: throw IllegalStateException("افزونه مبدأ نصب نیست.")
+                if (!src.isEnabled) throw IllegalStateException("افزونه مبدأ غیرفعال است.")
+                pluginPermissionManager.requireCapabilityInScope(
+                    src,
+                    com.example.plugins.PluginCapability.INTENTS_SEND,
+                    com.example.plugins.PeykPluginConstants.PERSONAL_SCOPE_KEY
+                )
+                if (!targetPluginId.isNullOrBlank()) {
+                    val dst = pluginPackageManager.getPluginById(targetPluginId)
+                        ?: throw IllegalStateException("افزونه مقصد نصب نیست.")
+                    if (!dst.isEnabled) throw IllegalStateException("افزونه مقصد غیرفعال است.")
+                    pluginPermissionManager.requireCapabilityInScope(
+                        dst,
+                        com.example.plugins.PluginCapability.INTENTS_RECEIVE,
+                        com.example.plugins.PeykPluginConstants.PERSONAL_SCOPE_KEY
+                    )
+                    val contributions = runCatching {
+                        kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                            .decodeFromString(com.example.plugins.PluginContributions.serializer(), dst.contributionsJson)
+                    }.getOrNull()
+                    if (contributions != null && contributions.intentKinds.isNotEmpty() && kind !in contributions.intentKinds) {
+                        throw IllegalStateException("افزونه مقصد نوع داده «$kind» را نمی‌پذیرد.")
+                    }
+                }
+            }
+        }
+    }
 
     val storageManager = com.example.data.repository.PeykStorageManager(
         context = application,
@@ -204,6 +280,19 @@ class PeykApplication : Application() {
             appScope.launch {
                 container.pluginSessionManager.handleIncomingPacket(senderPeerId, packet)
             }
+        }
+        container.transportEngine.onChatPluginConfigSync = { senderPeerId, packet ->
+            container.pluginPackageManager.applyRemoteChatPluginConfig(
+                chatId = packet.chatId,
+                pluginId = packet.pluginId,
+                isEnabled = packet.isEnabled,
+                configVersion = packet.configVersion,
+                updatedByPeerId = senderPeerId,
+                updatedAt = packet.updatedAt
+            )
+        }
+        container.transportEngine.getChatPluginConfigsForSync = { chatId ->
+            container.pluginPackageManager.getChatConfigsForChat(chatId)
         }
         container.transportEngine.onPluginMessageEvent = { eventType, chatId, message ->
             appScope.launch {
@@ -274,7 +363,11 @@ class PeykApplication : Application() {
                 if (!wasConnected && conn.isSocketConnected) {
                     container.soundEngine.playPeerConnected()
                     container.pluginSessionManager.requestReconnectResync()
-                    container.pluginTaskScheduler.processDueTasks { task ->
+                    container.pluginTaskScheduler.processDueTasks(
+                        isPluginActive = { pid ->
+                            container.pluginPackageManager.getPluginById(pid)?.isEnabled == true
+                        }
+                    ) { task ->
                         runCatching {
                             val plugin = container.pluginPackageManager.getPluginById(task.pluginId)
                                 ?: return@runCatching Unit

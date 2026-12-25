@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 import java.util.ArrayDeque
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 @Serializable
 data class PluginEventEnvelope(
@@ -20,20 +21,38 @@ data class PluginEventEnvelope(
 )
 
 /**
- * Typed, versioned, scoped, opt-in native Event Bus for PEYK plugins.
- * Does NOT execute background JavaScript; instead queues bounded events per authorized plugin
- * for delivery when the plugin runtime is active.
+ * Typed, versioned, strictly scoped, opt-in native Event Bus for PEYK plugins.
+ * Does NOT execute background JavaScript; queues bounded metadata-only events per
+ * authorized plugin with explicit backpressure and rate/loop protection.
  */
 class PluginEventBus(
-    private val maxBufferedEventsPerPlugin: Int = 50
+    private val maxBufferedEventsPerPlugin: Int = 50,
+    private val maxEventsPerMinutePerPlugin: Int = 120
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val pluginBuffers = ConcurrentHashMap<String, ArrayDeque<PluginEventEnvelope>>()
+    private val pluginRateWindows = ConcurrentHashMap<String, ArrayDeque<Long>>()
+    private val droppedCounters = ConcurrentHashMap<String, AtomicInteger>()
     private val _liveEvents = MutableSharedFlow<Pair<String, PluginEventEnvelope>>(extraBufferCapacity = 64)
     val liveEvents: SharedFlow<Pair<String, PluginEventEnvelope>> = _liveEvents.asSharedFlow()
 
+    val implementedEventTypes: Set<String> = setOf(
+        PluginStandardEventTypes.CHAT_MESSAGE_RECEIVED,
+        PluginStandardEventTypes.CHAT_MESSAGE_SENT,
+        PluginStandardEventTypes.CHAT_MEMBER_JOINED,
+        PluginStandardEventTypes.CHAT_MEMBER_LEFT,
+        PluginStandardEventTypes.PEER_CONNECTED,
+        PluginStandardEventTypes.PEER_DISCONNECTED,
+        PluginStandardEventTypes.SESSION_CREATED,
+        PluginStandardEventTypes.SESSION_UPDATED,
+        PluginStandardEventTypes.SESSION_ENDED
+    )
+
     fun isSupportedEventType(eventType: String): Boolean =
-        eventType in PluginStandardEventTypes.all
+        eventType in implementedEventTypes
+
+    fun getDroppedEventCount(pluginId: String): Int =
+        droppedCounters[pluginId]?.get() ?: 0
 
     fun publishToPlugin(
         pluginId: String,
@@ -43,14 +62,39 @@ class PluginEventBus(
     ): Boolean {
         if (!isSupportedEventType(envelope.eventType)) return false
         if (envelope.eventType !in subscribedEvents) return false
-        // Strict scope enforcement: chat-scoped events are never leaked to plugins outside that chat
-        if (!allowedChatId.isNullOrBlank() && !envelope.chatId.isNullOrBlank() && envelope.chatId != allowedChatId) {
+        if (PluginUtf8.exceedsLimit(envelope.payloadJson, PeykPluginConstants.MAX_EVENT_PAYLOAD_BYTES)) {
+            droppedCounters.getOrPut(pluginId) { AtomicInteger(0) }.incrementAndGet()
             return false
         }
+
+        // Strict scope enforcement:
+        // - Personal scope (allowedChatId blank) NEVER receives chat-scoped events.
+        // - Chat scope only receives events for that exact chatId or global non-chat events.
+        val allowed = allowedChatId?.trim().orEmpty()
+        val eventChat = envelope.chatId?.trim().orEmpty()
+        if (allowed.isEmpty() && eventChat.isNotEmpty()) return false
+        if (allowed.isNotEmpty() && eventChat.isNotEmpty() && eventChat != allowed) return false
+
+        // Per-plugin sliding-window rate/loop protection
+        val now = System.currentTimeMillis()
+        val rateWindow = pluginRateWindows.getOrPut(pluginId) { ArrayDeque() }
+        synchronized(rateWindow) {
+            while (rateWindow.isNotEmpty() && now - rateWindow.peekFirst()!! > 60_000L) {
+                rateWindow.pollFirst()
+            }
+            if (rateWindow.size >= maxEventsPerMinutePerPlugin) {
+                droppedCounters.getOrPut(pluginId) { AtomicInteger(0) }.incrementAndGet()
+                return false
+            }
+            rateWindow.addLast(now)
+        }
+
+        // Explicit backpressure — reject new event when full rather than silently losing older ones
         val queue = pluginBuffers.getOrPut(pluginId) { ArrayDeque() }
         synchronized(queue) {
-            while (queue.size >= maxBufferedEventsPerPlugin) {
-                queue.pollFirst()
+            if (queue.size >= maxBufferedEventsPerPlugin) {
+                droppedCounters.getOrPut(pluginId) { AtomicInteger(0) }.incrementAndGet()
+                return false
             }
             queue.addLast(envelope)
         }
@@ -66,14 +110,15 @@ class PluginEventBus(
         val queue = pluginBuffers[pluginId] ?: return emptyList()
         val result = mutableListOf<PluginEventEnvelope>()
         val skipped = mutableListOf<PluginEventEnvelope>()
+        val cleanScope = scopeChatId?.trim().orEmpty()
         synchronized(queue) {
-            while (queue.isNotEmpty() && result.size < limit) {
+            while (queue.isNotEmpty() && result.size < limit.coerceIn(1, maxBufferedEventsPerPlugin)) {
                 val item = queue.pollFirst() ?: break
-                val inScope = if (scopeChatId.isNullOrBlank()) {
-                    // Personal mode must NEVER drain chat-scoped events from groups/channels
-                    item.chatId.isNullOrBlank()
+                val itemChat = item.chatId?.trim().orEmpty()
+                val inScope = if (cleanScope.isEmpty()) {
+                    itemChat.isEmpty()
                 } else {
-                    item.chatId.isNullOrBlank() || item.chatId == scopeChatId
+                    itemChat.isEmpty() || itemChat == cleanScope
                 }
                 if (inScope) {
                     result.add(item)
@@ -88,6 +133,8 @@ class PluginEventBus(
 
     fun clearPlugin(pluginId: String) {
         pluginBuffers.remove(pluginId)
+        pluginRateWindows.remove(pluginId)
+        droppedCounters.remove(pluginId)
     }
 
     fun encodeSubscriptions(events: List<String>): String =

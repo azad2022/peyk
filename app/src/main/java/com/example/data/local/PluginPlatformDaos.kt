@@ -56,6 +56,9 @@ interface ChatPluginConfigDao {
     @Query("SELECT * FROM chat_plugin_configs WHERE chatId = :chatId AND isEnabled = 1 ORDER BY updatedAt DESC")
     suspend fun getEnabledForChat(chatId: String): List<ChatPluginConfigEntity>
 
+    @Query("SELECT * FROM chat_plugin_configs WHERE chatId = :chatId ORDER BY updatedAt DESC")
+    suspend fun getConfigsForChat(chatId: String): List<ChatPluginConfigEntity>
+
     @Query("SELECT * FROM chat_plugin_configs WHERE chatId = :chatId AND pluginId = :pluginId LIMIT 1")
     suspend fun getConfig(chatId: String, pluginId: String): ChatPluginConfigEntity?
 
@@ -86,7 +89,7 @@ interface PluginSessionDao {
     @Query("SELECT * FROM plugin_sessions ORDER BY updatedAt DESC")
     fun observeAllSessions(): Flow<List<PluginSessionEntity>>
 
-    @Query("SELECT * FROM plugin_sessions WHERE status = 'ACTIVE' ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM plugin_sessions WHERE status IN ('ACTIVE', 'INVITED') ORDER BY updatedAt DESC")
     fun observeActiveSessions(): Flow<List<PluginSessionEntity>>
 
     @Query("SELECT * FROM plugin_sessions WHERE status = 'ACTIVE' ORDER BY updatedAt DESC")
@@ -117,6 +120,30 @@ interface PluginSessionDao {
     suspend fun clearForChat(chatId: String)
 
     @Query("DELETE FROM plugin_sessions")
+    suspend fun clearAll()
+}
+
+@Dao
+interface PluginPendingActionDao {
+    @Query("SELECT * FROM plugin_pending_actions WHERE sessionId = :sessionId ORDER BY timestamp ASC, seq ASC LIMIT :limit")
+    suspend fun getOldestForSession(sessionId: String, limit: Int): List<PluginPendingActionEntity>
+
+    @Query("SELECT COUNT(*) FROM plugin_pending_actions WHERE sessionId = :sessionId")
+    suspend fun countForSession(sessionId: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(action: PluginPendingActionEntity): Long
+
+    @Query("DELETE FROM plugin_pending_actions WHERE sessionId = :sessionId AND actionId = :actionId")
+    suspend fun deleteAction(sessionId: String, actionId: String)
+
+    @Query("DELETE FROM plugin_pending_actions WHERE sessionId = :sessionId")
+    suspend fun clearForSession(sessionId: String)
+
+    @Query("DELETE FROM plugin_pending_actions WHERE pluginId = :pluginId")
+    suspend fun clearForPlugin(pluginId: String)
+
+    @Query("DELETE FROM plugin_pending_actions")
     suspend fun clearAll()
 }
 

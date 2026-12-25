@@ -163,6 +163,8 @@ class PluginEngineCoreUnitTest {
 
         val guest = PluginSessionManager(localPeerIdProvider = { "peer_2" }, localDisplayNameProvider = { "مهمان" }, sendPacket = {})
         guest.handleIncomingPacket("host_1", P2pPacket.PluginSessionInvite("ps_g", "ir.test.poll", "نظرسنجی", "grp_100", "رای‌گیری", "host_1", "میزبان", initialStateJson = """{"votes":0}"""))
+        assertEquals("INVITED", guest.getSession("ps_g")!!.status)
+        assertNotNull(guest.acceptInvite("ps_g", "ir.test.poll", expectedChatId = "grp_100"))
         guest.handleIncomingPacket("host_1", P2pPacket.PluginSessionState("ps_g", "ir.test.poll", 4, "host_1", """{"votes":4}""", "[]"))
         guest.handleIncomingPacket("host_1", P2pPacket.PluginSessionState("ps_g", "ir.test.poll", 2, "host_1", """{"votes":2}""", "[]"))
         assertEquals(4, guest.getSession("ps_g")!!.stateVersion)
@@ -177,17 +179,19 @@ class PluginEngineCoreUnitTest {
         val subs = setOf(PluginStandardEventTypes.CHAT_MESSAGE_RECEIVED)
         assertFalse(bus.publishToPlugin("p1", subs, "chat_a", PluginEventEnvelope(eventType = PluginStandardEventTypes.CHAT_MESSAGE_RECEIVED, chatId = "chat_b")))
         assertFalse(bus.publishToPlugin("p1", subs, "chat_a", PluginEventEnvelope(eventType = PluginStandardEventTypes.SESSION_ENDED, chatId = "chat_a")))
-        repeat(3) { i ->
-            assertTrue(bus.publishToPlugin("p1", subs, "chat_a", PluginEventEnvelope(eventType = PluginStandardEventTypes.CHAT_MESSAGE_RECEIVED, chatId = "chat_a", payloadJson = """{"i":$i}""")))
-        }
+        // Explicit backpressure: first 2 succeed, 3rd is explicitly rejected instead of silently evicting
+        assertTrue(bus.publishToPlugin("p1", subs, "chat_a", PluginEventEnvelope(eventType = PluginStandardEventTypes.CHAT_MESSAGE_RECEIVED, chatId = "chat_a", payloadJson = """{"i":0}""")))
+        assertTrue(bus.publishToPlugin("p1", subs, "chat_a", PluginEventEnvelope(eventType = PluginStandardEventTypes.CHAT_MESSAGE_RECEIVED, chatId = "chat_a", payloadJson = """{"i":1}""")))
+        assertFalse(bus.publishToPlugin("p1", subs, "chat_a", PluginEventEnvelope(eventType = PluginStandardEventTypes.CHAT_MESSAGE_RECEIVED, chatId = "chat_a", payloadJson = """{"i":2}""")))
         val drained = bus.drainEvents("p1", "chat_a", 10)
-        assertEquals(listOf("""{"i":1}""", """{"i":2}"""), drained.map { it.payloadJson })
+        assertEquals(listOf("""{"i":0}""", """{"i":1}"""), drained.map { it.payloadJson })
+        assertEquals(1, bus.getDroppedEventCount("p1"))
 
         val intentBus = PluginIntentBus()
         assertTrue(intentBus.requestUserConfirmation(PluginIntentEnvelope(kind = "bad", sourcePluginId = "p1", payloadJson = "{}")).isFailure)
-        assertTrue(intentBus.requestUserConfirmation(PluginIntentEnvelope(kind = PluginStandardIntentKinds.TASK, sourcePluginId = "p1", payloadJson = """{"t":"x"}""")).isSuccess)
+        val intentId = intentBus.requestUserConfirmation(PluginIntentEnvelope(kind = PluginStandardIntentKinds.TASK, sourcePluginId = "p1", payloadJson = """{"t":"x"}""")).getOrThrow()
         assertTrue(intentBus.consumeInboxForPlugin("p2").isEmpty())
-        assertNotNull(intentBus.approvePendingIntent("p2"))
+        assertNotNull(intentBus.approvePendingIntent(intentId, "p2"))
         assertEquals(1, intentBus.consumeInboxForPlugin("p2").size)
 
         val labelA = PluginWebViewRuntime.buildIsolatedOriginLabel("ir.peyk.building")
@@ -301,6 +305,8 @@ class PluginEngineCoreUnitTest {
                 initialStateJson = """{"v":1}"""
             )
         )
+        assertEquals("INVITED", guest.getSession("ps_live")!!.status)
+        assertNotNull(guest.acceptInvite("ps_live", "ir.test.board", expectedChatId = "grp_sec"))
         guest.handleIncomingPacket(
             senderPeerId = "attacker",
             packet = P2pPacket.PluginSessionState("ps_live", "ir.test.board", 99, "host_auth", """{"v":99}""", "[]")
@@ -309,7 +315,7 @@ class PluginEngineCoreUnitTest {
 
         guest.handleIncomingPacket(
             senderPeerId = "attacker",
-            packet = P2pPacket.PluginSessionEnd("ps_live", "ir.test.board", "host_auth", "fake")
+            packet = P2pPacket.PluginSessionEnd("ps_live", "ir.test.board", "host_auth", "fake", version = 100)
         )
         assertEquals("ACTIVE", guest.getSession("ps_live")!!.status)
 
@@ -357,20 +363,21 @@ class PluginEngineCoreUnitTest {
             packet = P2pPacket.PluginSessionEnd("ps_live", "ir.test.board", "host_auth", "تمام")
         )
         assertEquals("ENDED", guest.getSession("ps_live")!!.status)
-        // Ended session ignores further state updates
+        // Ended session bumps version monotonically and ignores further state updates
         guest.handleIncomingPacket(
             senderPeerId = "host_auth",
             packet = P2pPacket.PluginSessionState("ps_live", "ir.test.board", 3, "host_auth", """{"v":3}""", "[]")
         )
-        assertEquals(2, guest.getSession("ps_live")!!.stateVersion)
+        assertEquals(3, guest.getSession("ps_live")!!.stateVersion)
+        assertEquals("""{"v":2}""", guest.getSession("ps_live")!!.stateJson)
     }
 
     @Test
     fun auditSafeguards_personalEventIsolationSelfIntentBlockAndCardPacket() {
-        // Personal scope must never drain chat-scoped events
+        // Personal scope must reject chat-scoped events completely
         val bus = PluginEventBus()
         val subs = setOf(PluginStandardEventTypes.CHAT_MESSAGE_RECEIVED, PluginStandardEventTypes.PEER_CONNECTED)
-        assertTrue(bus.publishToPlugin("p1", subs, null, PluginEventEnvelope(eventType = PluginStandardEventTypes.CHAT_MESSAGE_RECEIVED, chatId = "grp_private", payloadJson = """{"secret":true}""")))
+        assertFalse(bus.publishToPlugin("p1", subs, null, PluginEventEnvelope(eventType = PluginStandardEventTypes.CHAT_MESSAGE_RECEIVED, chatId = "grp_private", payloadJson = """{"secret":true}""")))
         assertTrue(bus.publishToPlugin("p1", subs, null, PluginEventEnvelope(eventType = PluginStandardEventTypes.PEER_CONNECTED, chatId = null, payloadJson = """{"ok":true}""")))
         val personalEvents = bus.drainEvents("p1", scopeChatId = null, limit = 10)
         assertEquals(1, personalEvents.size)
@@ -388,17 +395,15 @@ class PluginEngineCoreUnitTest {
                 )
             ).isFailure
         )
-        assertTrue(
-            intentBus.requestUserConfirmation(
-                PluginIntentEnvelope(
-                    kind = PluginStandardIntentKinds.TASK,
-                    sourcePluginId = "p1",
-                    payloadJson = "{}"
-                )
-            ).isSuccess
-        )
-        assertEquals(null, intentBus.approvePendingIntent("p1"))
-        assertNotNull(intentBus.approvePendingIntent("p2"))
+        val intentId = intentBus.requestUserConfirmation(
+            PluginIntentEnvelope(
+                kind = PluginStandardIntentKinds.TASK,
+                sourcePluginId = "p1",
+                payloadJson = "{}"
+            )
+        ).getOrThrow()
+        assertEquals(null, intentBus.approvePendingIntent(intentId, "p1"))
+        assertNotNull(intentBus.approvePendingIntent(intentId, "p2"))
         intentBus.clearForPlugin("p2")
         assertTrue(intentBus.consumeInboxForPlugin("p2").isEmpty())
 

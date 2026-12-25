@@ -97,7 +97,7 @@ class PluginsViewModel(
                     entity,
                     PeykPluginConstants.PERSONAL_SCOPE_KEY
                 )
-            }.getOrDefault(PluginPermissionManager.parseGrantedCsv(entity.capabilitiesCsv))
+            }.getOrDefault(emptySet())
             PluginUiItem(
                 entity = entity,
                 storageRecordCount = runCatching { storageRepository.countRecords(entity.pluginId) }.getOrDefault(0),
@@ -131,7 +131,7 @@ class PluginsViewModel(
         }
     }
 
-    fun confirmPendingInstall() {
+    fun confirmPendingInstall(selectedCapabilities: Set<PluginCapability>) {
         var previewToInstall: PendingPluginPreview? = null
         _uiState.update { current ->
             if (current.isBusy || current.pendingPreview == null) {
@@ -145,7 +145,8 @@ class PluginsViewModel(
         viewModelScope.launch {
             val result = packageManager.installFromArchiveFile(
                 archiveFile = preview.archiveFile,
-                installedFromBundledOfficial = false
+                installedFromBundledOfficial = false,
+                selectedCapabilities = selectedCapabilities
             )
             packageManager.discardPendingPreview(preview)
             result.fold(

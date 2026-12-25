@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WarningAmber
@@ -153,6 +154,7 @@ fun PluginRuntimeScreen(
     darkMode: AppDarkMode,
     chatId: String? = null,
     sessionId: String? = null,
+    cardActionId: String? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -291,7 +293,7 @@ fun PluginRuntimeScreen(
     val runtimeState by lifecycleController.state.collectAsStateWithLifecycle()
     val latestOnBack by rememberUpdatedState(onBack)
 
-    val hostDelegate = remember(pluginId, chatId, sessionId, canPublishCard) {
+    val hostDelegate = remember(pluginId, chatId, sessionId, cardActionId, canPublishCard) {
         object : PluginHostCapabilityDelegate {
             override suspend fun exportFile(suggestedName: String, mimeType: String, content: String): JsonElement {
                 val deferred = CompletableDeferred<JsonElement>()
@@ -334,18 +336,40 @@ fun PluginRuntimeScreen(
                 chatTitle = chatContext?.displayName,
                 myRole = chatContext?.myRole?.name,
                 sessionId = sessionId,
-                canPublishCard = canPublishCard
+                cardActionId = cardActionId,
+                canPublishCard = canPublishCard,
+                sharedStorageMode = "local_chat_scoped"
             )
 
             override suspend fun publishCard(card: PluginCardPayload): JsonElement {
                 val targetChatId = chatId?.takeIf { it.isNotBlank() }
                     ?: return buildJsonObject { put("ok", false); put("error", "گفتگوی فعالی انتخاب نشده است.") }
+                val activePlugin = container.pluginPackageManager.getPluginById(pluginId)
+                    ?: return buildJsonObject { put("ok", false); put("error", "افزونه نصب نیست.") }
+                if (!activePlugin.isEnabled) {
+                    return buildJsonObject { put("ok", false); put("error", "افزونه غیرفعال شده است.") }
+                }
+                val targetChatCheck = container.chatRepository.getChat(targetChatId)
+                val isRoomCheck = targetChatCheck?.chatType == ChatType.GROUP || targetChatCheck?.chatType == ChatType.CHANNEL
+                if (isRoomCheck && !container.pluginPackageManager.isPluginEnabledInChat(targetChatId, pluginId)) {
+                    return buildJsonObject { put("ok", false); put("error", "این افزونه در این گروه/کانال فعال نیست.") }
+                }
+                val hasCardGrant = container.pluginPermissionManager.hasCapabilityInScope(
+                    activePlugin,
+                    com.example.plugins.PluginCapability.CARDS_PUBLISH,
+                    scopeKey
+                )
+                if (!hasCardGrant) {
+                    return buildJsonObject { put("ok", false); put("error", "مجوز ارسال کارت برای این افزونه فعال نیست.") }
+                }
                 if (!container.chatRepository.canLocalUserPostInChat(targetChatId)) {
                     return buildJsonObject { put("ok", false); put("error", "اجازه ارسال پیام یا کارت در این کانال/گروه ندارید.") }
                 }
+                val cleanCard = com.example.plugins.PluginCardValidator.sanitizeAndValidate(card)
+                    ?: return buildJsonObject { put("ok", false); put("error", "ساختار کارت افزونه نامعتبر است.") }
                 val settings = container.prefsRepository.settingsFlow.first()
-                val encodedCard = jsonCodec.encodeToString(card)
-                if (encodedCard.toByteArray(Charsets.UTF_8).size > PeykPluginConstants.MAX_CARD_JSON_BYTES) {
+                val encodedCard = jsonCodec.encodeToString(cleanCard)
+                if (com.example.plugins.PluginUtf8.exceedsLimit(encodedCard, PeykPluginConstants.MAX_CARD_JSON_BYTES)) {
                     return buildJsonObject { put("ok", false); put("error", "حجم اطلاعات کارت بیش از سقف مجاز است.") }
                 }
                 val now = System.currentTimeMillis()
@@ -394,9 +418,13 @@ fun PluginRuntimeScreen(
             }
 
             override suspend fun sendIntent(intent: PluginIntentEnvelope): JsonElement {
-                val res = container.pluginIntentBus.requestUserConfirmation(intent)
+                val res = container.pluginIntentBus.requestUserConfirmationChecked(intent)
                 return if (res.isSuccess) {
-                    buildJsonObject { put("ok", true); put("awaitingUserConfirmation", true) }
+                    buildJsonObject {
+                        put("ok", true)
+                        put("intentId", res.getOrNull().orEmpty())
+                        put("awaitingUserConfirmation", true)
+                    }
                 } else {
                     buildJsonObject {
                         put("ok", false)
@@ -556,25 +584,30 @@ fun PluginRuntimeScreen(
         }
     }
 
-    // Host-mediated cross-plugin intent confirmation dialog
-    pendingIntent?.let { envelope ->
+    // Host-mediated cross-plugin intent confirmation dialog (bound to exact intentId)
+    pendingIntent?.let { queued ->
+        val envelope = queued.envelope
         val validTargets = remember(installedPluginsForIntent, envelope.sourcePluginId) {
             installedPluginsForIntent.filter { it.isEnabled && it.pluginId != envelope.sourcePluginId }
         }
         val initialTarget = envelope.targetPluginId?.takeIf { tid -> validTargets.any { it.pluginId == tid } }
             ?: validTargets.firstOrNull()?.pluginId
-        var selectedTargetId by remember(envelope.sourcePluginId, envelope.createdAt, initialTarget) {
+        var selectedTargetId by remember(queued.intentId, initialTarget) {
             mutableStateOf(initialTarget)
         }
+        var intentErrorText by remember(queued.intentId) { mutableStateOf<String?>(null) }
 
         AlertDialog(
-            onDismissRequest = { container.pluginIntentBus.dismissPendingIntent() },
+            onDismissRequest = { container.pluginIntentBus.dismissPendingIntent(queued.intentId) },
             title = { Text("تأیید ارسال داده بین افزونه‌ها") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("افزونه «${envelope.sourcePluginName.ifBlank { envelope.sourcePluginId }}» قصد دارد داده‌ای از نوع «${envelope.kind}» ارسال کند.")
                     if (envelope.title.isNotBlank()) {
                         Text(envelope.title, fontWeight = FontWeight.Bold)
+                    }
+                    intentErrorText?.let { err ->
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     if (validTargets.isEmpty()) {
                         Text(
@@ -589,7 +622,10 @@ fun PluginRuntimeScreen(
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = if (isSelected) palette.accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                onClick = { selectedTargetId = target.pluginId },
+                                onClick = {
+                                    selectedTargetId = target.pluginId
+                                    intentErrorText = null
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
@@ -615,12 +651,17 @@ fun PluginRuntimeScreen(
                     enabled = !selectedTargetId.isNullOrBlank(),
                     onClick = {
                         val target = selectedTargetId ?: return@Button
-                        container.pluginIntentBus.approvePendingIntent(target)
+                        ioScope.launch {
+                            val approved = container.pluginIntentBus.approvePendingIntentChecked(queued.intentId, target)
+                            if (approved.isFailure) {
+                                intentErrorText = approved.exceptionOrNull()?.message ?: "تحویل داده مجاز نیست."
+                            }
+                        }
                     }
                 ) { Text("تأیید") }
             },
             dismissButton = {
-                TextButton(onClick = { container.pluginIntentBus.dismissPendingIntent() }) { Text("لغو") }
+                TextButton(onClick = { container.pluginIntentBus.dismissPendingIntent(queued.intentId) }) { Text("لغو") }
             }
         )
     }
@@ -705,10 +746,16 @@ fun PluginRuntimeScreen(
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             when (trustTier) {
-                                PluginTrustTier.OFFICIAL, PluginTrustTier.SIGNED -> Icon(
+                                PluginTrustTier.OFFICIAL -> Icon(
                                     imageVector = Icons.Filled.Verified,
                                     contentDescription = trustTier.titleFa,
                                     tint = palette.topBarContent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                PluginTrustTier.SIGNED -> Icon(
+                                    imageVector = Icons.Filled.Info,
+                                    contentDescription = trustTier.titleFa,
+                                    tint = palette.topBarContent.copy(alpha = 0.9f),
                                     modifier = Modifier.size(16.dp)
                                 )
                                 PluginTrustTier.UNVERIFIED -> if (pluginEntity != null) {
