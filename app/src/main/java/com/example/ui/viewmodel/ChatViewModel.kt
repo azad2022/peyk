@@ -1086,6 +1086,7 @@ class ChatViewModel(
         MessageType.FILE -> "📎 ${msg.fileName ?: "فایل"}"
         MessageType.POLL -> "📊 ${msg.content.take(50)}"
         MessageType.CALL_EVENT -> msg.content
+        MessageType.PLUGIN_CARD -> "🧩 ${msg.content.ifBlank { "کارت افزونه" }.take(50)}"
     }
 
     override fun onCleared() {

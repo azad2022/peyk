@@ -1,14 +1,19 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -28,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +44,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +56,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -65,38 +74,57 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.NotificationCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.AppContainer
+import com.example.data.local.ChatType
 import com.example.data.local.InstalledPluginEntity
+import com.example.data.local.MessageEntity
+import com.example.data.local.MessageStatus
+import com.example.data.local.MessageType
+import com.example.p2p.P2pPacket
+import com.example.plugins.PeykPluginConstants
+import com.example.plugins.PluginCardPayload
 import com.example.plugins.PluginHostCapabilityDelegate
+import com.example.plugins.PluginIntentEnvelope
 import com.example.plugins.PluginLifecycleController
 import com.example.plugins.PluginLifecyclePhase
 import com.example.plugins.PluginRuntimeEnvironment
+import com.example.plugins.PluginTrustTier
 import com.example.plugins.PluginWebViewRuntime
 import com.example.ui.theme.AppDarkMode
 import com.example.ui.theme.LocalChatPalette
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.util.UUID
 import kotlin.math.max
 
 private const val MAX_IMPORT_BYTES = 12 * 1024 * 1024
 private const val MAX_RECEIPT_IMAGE_BYTES = 10 * 1024 * 1024
+private const val PLUGIN_NOTIFICATION_CHANNEL = "peyk_plugin_notifications"
 
 private data class CreateDocumentRequest(
     val suggestedName: String,
@@ -123,9 +151,12 @@ fun PluginRuntimeScreen(
     pluginId: String,
     container: AppContainer,
     darkMode: AppDarkMode,
+    chatId: String? = null,
+    sessionId: String? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val hostView = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val palette = LocalChatPalette.current
     val ioScope = rememberCoroutineScope()
@@ -136,8 +167,11 @@ fun PluginRuntimeScreen(
         AppDarkMode.SYSTEM -> systemDark
     }
     val latestIsDark by rememberUpdatedState(isDarkResolved)
+    val jsonCodec = remember { Json { ignoreUnknownKeys = true; encodeDefaults = true } }
 
     var pluginEntity by remember(pluginId) { mutableStateOf<InstalledPluginEntity?>(null) }
+    var chatContext by remember(chatId) { mutableStateOf<com.example.data.local.PeerChatEntity?>(null) }
+    var canPublishCard by remember(chatId) { mutableStateOf(false) }
     var loadFinished by remember(pluginId) { mutableStateOf(false) }
     var retryNonce by remember(pluginId) { mutableIntStateOf(0) }
     var renderCrashCount by remember(pluginId) { mutableIntStateOf(0) }
@@ -152,6 +186,11 @@ fun PluginRuntimeScreen(
     var pendingExportDeferred by remember { mutableStateOf<Pair<String, CompletableDeferred<JsonElement>>?>(null) }
     var pendingImportDeferred by remember { mutableStateOf<CompletableDeferred<JsonElement>?>(null) }
     var pendingImageDeferred by remember { mutableStateOf<CompletableDeferred<JsonElement>?>(null) }
+
+    // Host-mediated Intent confirmation dialog
+    val pendingIntent by container.pluginIntentBus.pendingIntent.collectAsStateWithLifecycle()
+    val installedPluginsForIntent by container.pluginPackageManager.installedPluginsFlow
+        .collectAsStateWithLifecycle(initialValue = emptyList())
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = DynamicCreateDocumentContract()
@@ -189,27 +228,19 @@ fun PluginRuntimeScreen(
         ioScope.launch(Dispatchers.IO) {
             val contentResult = runCatching {
                 context.contentResolver.openInputStream(uri)?.use { input ->
-                    val bytes = readBytesWithLimit(input, MAX_IMPORT_BYTES, "حجم فایل انتخاب‌شده بیش از ۱۲ مگابایت است.")
-                    bytes.toString(Charsets.UTF_8)
+                    readBytesWithLimit(input, MAX_IMPORT_BYTES, "حجم فایل انتخاب‌شده بیش از ۱۲ مگابایت است.")
+                        .toString(Charsets.UTF_8)
                 } ?: ""
             }
             contentResult.fold(
                 onSuccess = { text ->
-                    deferred.complete(
-                        buildJsonObject {
-                            put("selected", true)
-                            put("content", text)
-                        }
-                    )
+                    deferred.complete(buildJsonObject { put("selected", true); put("content", text) })
                 },
-                onFailure = { err ->
-                    deferred.completeExceptionally(err)
-                }
+                onFailure = { err -> deferred.completeExceptionally(err) }
             )
         }
     }
 
-    // Zero-permission Android Photo Picker for expense receipts
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
@@ -232,29 +263,37 @@ fun PluginRuntimeScreen(
                         }
                     )
                 },
-                onFailure = { err ->
-                    deferred.completeExceptionally(err)
-                }
+                onFailure = { err -> deferred.completeExceptionally(err) }
             )
         }
     }
 
-    LaunchedEffect(pluginId) {
+    LaunchedEffect(pluginId, chatId) {
+        if (pluginId == PeykPluginConstants.OFFICIAL_BUILDING_PLUGIN_ID) {
+            container.pluginPackageManager.ensureOfficialBuildingPluginInstalled()
+        }
         pluginEntity = container.pluginPackageManager.getPluginById(pluginId)
+        if (!chatId.isNullOrBlank()) {
+            chatContext = container.chatRepository.getChat(chatId)
+            canPublishCard = container.chatRepository.canLocalUserPostInChat(chatId)
+        } else {
+            chatContext = null
+            canPublishCard = false
+        }
         loadFinished = true
     }
 
+    val scopeKey = remember(chatId) {
+        if (!chatId.isNullOrBlank()) PeykPluginConstants.chatScopeKey(chatId)
+        else PeykPluginConstants.PERSONAL_SCOPE_KEY
+    }
     val lifecycleController = remember(pluginId) { PluginLifecycleController() }
     val runtimeState by lifecycleController.state.collectAsStateWithLifecycle()
     val latestOnBack by rememberUpdatedState(onBack)
 
-    val hostDelegate = remember(pluginId) {
+    val hostDelegate = remember(pluginId, chatId, sessionId, canPublishCard) {
         object : PluginHostCapabilityDelegate {
-            override suspend fun exportFile(
-                suggestedName: String,
-                mimeType: String,
-                content: String
-            ): JsonElement {
+            override suspend fun exportFile(suggestedName: String, mimeType: String, content: String): JsonElement {
                 val deferred = CompletableDeferred<JsonElement>()
                 pendingExportDeferred?.second?.complete(buildJsonObject { put("saved", false); put("cancelled", true) })
                 pendingExportDeferred = content to deferred
@@ -279,26 +318,197 @@ fun PluginRuntimeScreen(
                 pendingImageDeferred?.complete(buildJsonObject { put("selected", false) })
                 pendingImageDeferred = deferred
                 withContext(Dispatchers.Main) {
-                    photoPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
+                    photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
                 return deferred.await()
             }
 
             override suspend fun closePlugin() {
-                withContext(Dispatchers.Main) {
-                    latestOnBack()
-                }
+                withContext(Dispatchers.Main) { latestOnBack() }
             }
 
             override fun getEnvironment(): PluginRuntimeEnvironment = PluginRuntimeEnvironment(
-                isDarkTheme = latestIsDark
+                isDarkTheme = latestIsDark,
+                chatId = chatId,
+                chatType = chatContext?.chatType?.name,
+                chatTitle = chatContext?.displayName,
+                myRole = chatContext?.myRole?.name,
+                sessionId = sessionId,
+                canPublishCard = canPublishCard
             )
+
+            override suspend fun publishCard(card: PluginCardPayload): JsonElement {
+                val targetChatId = chatId?.takeIf { it.isNotBlank() }
+                    ?: return buildJsonObject { put("ok", false); put("error", "گفتگوی فعالی انتخاب نشده است.") }
+                if (!container.chatRepository.canLocalUserPostInChat(targetChatId)) {
+                    return buildJsonObject { put("ok", false); put("error", "اجازه ارسال پیام یا کارت در این کانال/گروه ندارید.") }
+                }
+                val settings = container.prefsRepository.settingsFlow.first()
+                val encodedCard = jsonCodec.encodeToString(card)
+                if (encodedCard.toByteArray(Charsets.UTF_8).size > PeykPluginConstants.MAX_CARD_JSON_BYTES) {
+                    return buildJsonObject { put("ok", false); put("error", "حجم اطلاعات کارت بیش از سقف مجاز است.") }
+                }
+                val now = System.currentTimeMillis()
+                val messageId = UUID.randomUUID().toString()
+                val entity = MessageEntity(
+                    id = messageId,
+                    chatId = targetChatId,
+                    senderId = "me",
+                    senderName = settings.displayName,
+                    type = MessageType.PLUGIN_CARD,
+                    content = card.title,
+                    pluginCardJson = encodedCard,
+                    status = MessageStatus.SENT,
+                    timestamp = now
+                )
+                container.chatRepository.saveMessage(entity, incrementUnread = false)
+                val targetChat = container.chatRepository.getChat(targetChatId)
+                if (targetChatId == "saved_messages") {
+                    // Saved messages stay strictly local
+                } else if (targetChat?.chatType == ChatType.GROUP || targetChat?.chatType == ChatType.CHANNEL) {
+                    container.transportEngine.sendPacket(
+                        P2pPacket.GroupMessage(
+                            chatId = targetChatId,
+                            messageId = messageId,
+                            senderId = container.transportEngine.localDeviceId,
+                            senderName = settings.displayName,
+                            typeName = MessageType.PLUGIN_CARD.name,
+                            content = card.title,
+                            pluginCardJson = encodedCard,
+                            timestamp = now
+                        )
+                    )
+                } else {
+                    container.transportEngine.sendDirectPacketOnly(
+                        peerId = targetChatId,
+                        packet = P2pPacket.TextMessage(
+                            messageId = messageId,
+                            senderName = settings.displayName,
+                            content = card.title,
+                            pluginCardJson = encodedCard,
+                            timestamp = now
+                        )
+                    )
+                }
+                return buildJsonObject { put("ok", true); put("messageId", messageId) }
+            }
+
+            override suspend fun sendIntent(intent: PluginIntentEnvelope): JsonElement {
+                val res = container.pluginIntentBus.requestUserConfirmation(intent)
+                return if (res.isSuccess) {
+                    buildJsonObject { put("ok", true); put("awaitingUserConfirmation", true) }
+                } else {
+                    buildJsonObject {
+                        put("ok", false)
+                        put("error", res.exceptionOrNull()?.message ?: "خطای اعتبارسنجی Intent")
+                    }
+                }
+            }
+
+            override suspend fun receiveIntents(): JsonElement {
+                val items = container.pluginIntentBus.consumeInboxForPlugin(pluginId)
+                return buildJsonArray {
+                    items.forEach { add(jsonCodec.encodeToJsonElement(PluginIntentEnvelope.serializer(), it)) }
+                }
+            }
+
+            override suspend fun generateQr(text: String, sizePx: Int): JsonElement = withContext(Dispatchers.Default) {
+                runCatching {
+                    val writer = QRCodeWriter()
+                    val matrix = writer.encode(text, BarcodeFormat.QR_CODE, sizePx, sizePx)
+                    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.RGB_565)
+                    try {
+                        for (x in 0 until sizePx) {
+                            for (y in 0 until sizePx) {
+                                bitmap.setPixel(x, y, if (matrix[x, y]) AndroidColor.BLACK else AndroidColor.WHITE)
+                            }
+                        }
+                        val out = ByteArrayOutputStream()
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+                        val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                        buildJsonObject {
+                            put("ok", true)
+                            put("dataUrl", "data:image/png;base64,$b64")
+                        }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }.getOrElse { err ->
+                    buildJsonObject {
+                        put("ok", false)
+                        put("error", err.message ?: "خطا در تولید کد QR")
+                    }
+                }
+            }
+
+            override suspend fun shareText(title: String, text: String): JsonElement {
+                withContext(Dispatchers.Main) {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, title)
+                        putExtra(Intent.EXTRA_TEXT, text)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching {
+                        context.startActivity(Intent.createChooser(intent, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+                return buildJsonObject { put("ok", true) }
+            }
+
+            override suspend fun showNotification(title: String, body: String): JsonElement {
+                val notifCompat = androidx.core.app.NotificationManagerCompat.from(context)
+                if (!notifCompat.areNotificationsEnabled()) {
+                    return buildJsonObject {
+                        put("ok", false)
+                        put("error", "مجوز نمایش اعلان در تنظیمات دستگاه غیرفعال است.")
+                    }
+                }
+                val posted = withContext(Dispatchers.Main) {
+                    runCatching {
+                        val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            mgr.createNotificationChannel(
+                                NotificationChannel(
+                                    PLUGIN_NOTIFICATION_CHANNEL,
+                                    "اعلان افزونه‌های پیک",
+                                    NotificationManager.IMPORTANCE_DEFAULT
+                                )
+                            )
+                        }
+                        val notif = NotificationCompat.Builder(context, PLUGIN_NOTIFICATION_CHANNEL)
+                            .setSmallIcon(android.R.drawable.ic_dialog_info)
+                            .setContentTitle(title)
+                            .setContentText(body)
+                            .setAutoCancel(true)
+                            .build()
+                        mgr.notify((pluginId + title).hashCode(), notif)
+                        true
+                    }.getOrDefault(false)
+                }
+                return if (posted) {
+                    buildJsonObject { put("ok", true) }
+                } else {
+                    buildJsonObject { put("ok", false); put("error", "نمایش اعلان ناموفق بود.") }
+                }
+            }
+
+            override suspend fun triggerHaptic(kind: String): JsonElement {
+                val feedbackConst = when (kind.lowercase()) {
+                    "heavy", "long_press" -> HapticFeedbackConstants.LONG_PRESS
+                    "confirm" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.KEYBOARD_TAP
+                    "reject", "error" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+                    else -> HapticFeedbackConstants.KEYBOARD_TAP
+                }
+                withContext(Dispatchers.Main) {
+                    hostView.performHapticFeedback(feedbackConst)
+                }
+                return buildJsonObject { put("ok", true) }
+            }
         }
     }
 
-    val runtime = remember(pluginEntity?.pluginId, pluginEntity?.checksumSha256, retryNonce) {
+    val runtime = remember(pluginEntity?.pluginId, pluginEntity?.checksumSha256, retryNonce, scopeKey) {
         pluginEntity?.let { entity ->
             PluginWebViewRuntime(
                 plugin = entity,
@@ -306,6 +516,13 @@ fun PluginRuntimeScreen(
                 storageRepository = container.pluginStorageRepository,
                 lifecycleController = lifecycleController,
                 hostDelegate = hostDelegate,
+                scopeKey = scopeKey,
+                chatId = chatId,
+                sessionId = sessionId,
+                sessionManager = container.pluginSessionManager,
+                eventBus = container.pluginEventBus,
+                taskScheduler = container.pluginTaskScheduler,
+                errorLogRepository = container.pluginErrorLogRepository,
                 useSoftwareLayer = useSoftwareLayer,
                 initialBackgroundColor = surfaceBackgroundArgb,
                 onRendererProcessGone = {
@@ -333,9 +550,79 @@ fun PluginRuntimeScreen(
                             "موتور اجرای افزونه متوقف شد (Renderer crash). برای ادامه افزونه را مجدداً باز کنید."
                         )
                     }
-                }
+                },
+                pluginStateProvider = { container.pluginPackageManager.getPluginById(entity.pluginId) }
             )
         }
+    }
+
+    // Host-mediated cross-plugin intent confirmation dialog
+    pendingIntent?.let { envelope ->
+        val validTargets = remember(installedPluginsForIntent, envelope.sourcePluginId) {
+            installedPluginsForIntent.filter { it.isEnabled && it.pluginId != envelope.sourcePluginId }
+        }
+        val initialTarget = envelope.targetPluginId?.takeIf { tid -> validTargets.any { it.pluginId == tid } }
+            ?: validTargets.firstOrNull()?.pluginId
+        var selectedTargetId by remember(envelope.sourcePluginId, envelope.createdAt, initialTarget) {
+            mutableStateOf(initialTarget)
+        }
+
+        AlertDialog(
+            onDismissRequest = { container.pluginIntentBus.dismissPendingIntent() },
+            title = { Text("تأیید ارسال داده بین افزونه‌ها") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("افزونه «${envelope.sourcePluginName.ifBlank { envelope.sourcePluginId }}» قصد دارد داده‌ای از نوع «${envelope.kind}» ارسال کند.")
+                    if (envelope.title.isNotBlank()) {
+                        Text(envelope.title, fontWeight = FontWeight.Bold)
+                    }
+                    if (validTargets.isEmpty()) {
+                        Text(
+                            "هیچ افزونه مقصد فعالی برای دریافت این داده نصب نیست.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        Text("انتخاب افزونه مقصد:", style = MaterialTheme.typography.labelMedium)
+                        validTargets.take(5).forEach { target ->
+                            val isSelected = selectedTargetId == target.pluginId
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) palette.accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                onClick = { selectedTargetId = target.pluginId },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    text = target.name,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        "این انتقال فقط با تأیید مستقیم شما انجام می‌شود.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !selectedTargetId.isNullOrBlank(),
+                    onClick = {
+                        val target = selectedTargetId ?: return@Button
+                        container.pluginIntentBus.approvePendingIntent(target)
+                    }
+                ) { Text("تأیید") }
+            },
+            dismissButton = {
+                TextButton(onClick = { container.pluginIntentBus.dismissPendingIntent() }) { Text("لغو") }
+            }
+        )
     }
 
     BackHandler {
@@ -378,9 +665,7 @@ fun PluginRuntimeScreen(
         pendingRecoveryRunnable = null
         recoveringFromCrash = false
         val reloaded = runtime?.reload() ?: false
-        if (!reloaded) {
-            retryNonce++
-        }
+        if (!reloaded) retryNonce++
     }
 
     Scaffold(
@@ -405,24 +690,48 @@ fun PluginRuntimeScreen(
                     }
                 },
                 title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = pluginEntity?.name ?: "در حال اجرا...",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (pluginEntity?.isOfficial == true) {
-                            Icon(
-                                imageVector = Icons.Filled.Verified,
-                                contentDescription = "رسمی پیک",
-                                tint = palette.topBarContent,
-                                modifier = Modifier.size(16.dp)
+                    val trustTier = PluginTrustTier.fromId(pluginEntity?.trustTier)
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = pluginEntity?.name ?: "در حال اجرا...",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            when (trustTier) {
+                                PluginTrustTier.OFFICIAL, PluginTrustTier.SIGNED -> Icon(
+                                    imageVector = Icons.Filled.Verified,
+                                    contentDescription = trustTier.titleFa,
+                                    tint = palette.topBarContent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                PluginTrustTier.UNVERIFIED -> if (pluginEntity != null) {
+                                    Icon(
+                                        imageVector = Icons.Filled.WarningAmber,
+                                        contentDescription = trustTier.titleFa,
+                                        tint = palette.topBarContent.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                        val sub = listOfNotNull(
+                            chatContext?.displayName?.let { "گفتگو: $it" },
+                            sessionId?.let { "جلسه فعال" }
+                        ).joinToString(" • ")
+                        if (sub.isNotBlank()) {
+                            Text(
+                                text = sub,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.topBarContent.copy(alpha = 0.82f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -445,12 +754,12 @@ fun PluginRuntimeScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .navigationBarsPadding()
+                .imePadding()
         ) {
             when {
                 !loadFinished -> {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 }
-
                 pluginEntity == null -> {
                     RuntimeErrorPanel(
                         title = "افزونه پیدا نشد",
@@ -460,7 +769,6 @@ fun PluginRuntimeScreen(
                         onBack = onBack
                     )
                 }
-
                 runtime != null -> {
                     if (runtimeState.phase == PluginLifecyclePhase.UNSUPPORTED_WEBVIEW) {
                         RuntimeErrorPanel(
@@ -488,9 +796,7 @@ fun PluginRuntimeScreen(
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 24.dp)
+                            modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
@@ -498,35 +804,22 @@ fun PluginRuntimeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                Text(
-                                    text = "در حال بازیابی محیط اجرای افزونه...",
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Text("در حال بازیابی محیط اجرای افزونه...", maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     } else {
                         key(runtime, retryNonce) {
                             AndroidView(
-                                factory = { ctx ->
-                                    runtime.createWebView(ctx) ?: android.view.View(ctx)
-                                },
-                                onRelease = {
-                                    runtime.destroy()
-                                },
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .testTag("plugin_runtime_webview")
+                                factory = { ctx -> runtime.createWebView(ctx) ?: android.view.View(ctx) },
+                                onRelease = { runtime.destroy() },
+                                modifier = Modifier.fillMaxSize().testTag("plugin_runtime_webview")
                             )
                         }
-
                         if (runtimeState.phase == PluginLifecyclePhase.LOADING) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .padding(horizontal = 24.dp)
+                                modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
@@ -534,11 +827,7 @@ fun PluginRuntimeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                    Text(
-                                        text = "در حال اجرای ایمن افزونه...",
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Text("در حال اجرای ایمن افزونه...", maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -558,55 +847,27 @@ private fun RuntimeErrorPanel(
     onRetry: () -> Unit,
     onBack: () -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxSize()
-    ) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
+            modifier = Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(
-                imageVector = Icons.Filled.ErrorOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(52.dp)
-            )
+            Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(52.dp))
             Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
+            Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
+            Text(text = message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Spacer(modifier = Modifier.height(20.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = onBack,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
+                OutlinedButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("بازگشت", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (showRetry) {
-                    Button(
-                        onClick = onRetry,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
+                    Button(onClick = onRetry, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("تلاش مجدد", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -623,42 +884,24 @@ private fun readBytesWithLimit(input: InputStream, maxBytes: Int, errorMessage: 
         val read = input.read(buf)
         if (read <= 0) break
         total += read
-        if (total > maxBytes) {
-            throw IllegalArgumentException(errorMessage)
-        }
+        if (total > maxBytes) throw IllegalArgumentException(errorMessage)
         out.write(buf, 0, read)
     }
     return out.toByteArray()
 }
 
-/**
- * Downscales and compresses a user-picked receipt image safely into a compact JPEG data URL
- * so it fits comfortably inside plugin_storage without exceeding record quotas.
- */
 private fun encodeReceiptImageDataUrl(context: Context, uri: Uri): String {
     val rawBytes = context.contentResolver.openInputStream(uri)?.use { input ->
-        readBytesWithLimit(
-            input,
-            MAX_RECEIPT_IMAGE_BYTES,
-            "حجم تصویر انتخاب‌شده بیش از ۱۰ مگابایت است."
-        )
+        readBytesWithLimit(input, MAX_RECEIPT_IMAGE_BYTES, "حجم تصویر انتخاب‌شده بیش از ۱۰ مگابایت است.")
     } ?: throw IllegalArgumentException("امکان خواندن تصویر انتخاب‌شده وجود ندارد.")
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-        throw IllegalArgumentException("فرمت تصویر پشتیبانی نمی‌شود.")
-    }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException("فرمت تصویر پشتیبانی نمی‌شود.")
     val maxDim = max(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
     var sample = 1
     while (maxDim / sample > 960) sample *= 2
-
-    val decoded = BitmapFactory.decodeByteArray(
-        rawBytes,
-        0,
-        rawBytes.size,
-        BitmapFactory.Options().apply { inSampleSize = sample }
-    ) ?: throw IllegalArgumentException("فرمت تصویر پشتیبانی نمی‌شود.")
-
+    val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        ?: throw IllegalArgumentException("فرمت تصویر پشتیبانی نمی‌شود.")
     val out = ByteArrayOutputStream()
     try {
         var quality = 78

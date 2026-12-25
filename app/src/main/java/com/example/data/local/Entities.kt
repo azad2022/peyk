@@ -24,7 +24,8 @@ enum class MessageType {
     VOICE,
     FILE,
     POLL,
-    CALL_EVENT
+    CALL_EVENT,
+    PLUGIN_CARD
 }
 
 enum class MessageStatus {
@@ -126,6 +127,7 @@ data class MessageEntity(
     val reactionsCsv: String = "",
     val myReaction: String? = null,
     val pollJson: String? = null,
+    val pluginCardJson: String? = null,
     val viewCount: Int = 1,
     val isSilent: Boolean = false,
     val authorSignature: String? = null,
@@ -262,6 +264,17 @@ data class InstalledPluginEntity(
     val capabilitiesCsv: String = "",
     val isOfficial: Boolean = false,
     val isTrusted: Boolean = false,
+    val trustTier: String = "UNVERIFIED",
+    val publisherId: String? = null,
+    val publisherName: String? = null,
+    val publicKeyBase64: String? = null,
+    val signatureBase64: String? = null,
+    val isEnabled: Boolean = true,
+    val sdkVersion: Int = 1,
+    val contributionsJson: String = "{}",
+    val eventSubscriptionsJson: String = "[]",
+    val sessionConfigJson: String = "{}",
+    val resourceLimitsJson: String = "{}",
     val installedAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -279,3 +292,84 @@ data class PluginStorageEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+@Serializable
+@Entity(tableName = "dismissed_rooms")
+data class DismissedRoomEntity(
+    @PrimaryKey val chatId: String,
+    val dismissedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(
+    tableName = "plugin_scope_grants",
+    primaryKeys = ["pluginId", "scopeKey"]
+)
+data class PluginScopeGrantEntity(
+    val pluginId: String,
+    val scopeKey: String, // "personal" or "chat:<chatId>"
+    val grantedCapabilitiesCsv: String = "",
+    val isRevoked: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(
+    tableName = "chat_plugin_configs",
+    primaryKeys = ["chatId", "pluginId"]
+)
+data class ChatPluginConfigEntity(
+    val chatId: String,
+    val pluginId: String,
+    val isEnabled: Boolean = true,
+    val enabledByPeerId: String = "me",
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(tableName = "plugin_sessions")
+data class PluginSessionEntity(
+    @PrimaryKey val sessionId: String,
+    val pluginId: String,
+    val chatId: String = "",
+    val title: String = "",
+    val hostPeerId: String,
+    val hostName: String = "",
+    val status: String = "ACTIVE", // ACTIVE, ENDED, ERROR
+    val stateJson: String = "{}",
+    val stateVersion: Int = 0,
+    val lastSeqByPeerJson: String = "{}",
+    val participantsJson: String = "[]",
+    val resultSummary: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val endedAt: Long? = null
+)
+
+@Serializable
+@Entity(tableName = "plugin_error_logs")
+data class PluginErrorLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val pluginId: String,
+    val stage: String, // runtime, bridge, session, event, intent, task, security
+    val code: String = "ERROR",
+    val message: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(tableName = "plugin_tasks")
+data class PluginTaskEntity(
+    @PrimaryKey val taskId: String,
+    val pluginId: String,
+    val chatId: String = "",
+    val kind: String = "reminder",
+    val dedupKey: String = "",
+    val payloadJson: String = "{}",
+    val status: String = "PENDING", // PENDING, DONE, FAILED, CANCELLED
+    val scheduledAt: Long = System.currentTimeMillis(),
+    val attempts: Int = 0,
+    val maxAttempts: Int = 3,
+    val lastError: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)

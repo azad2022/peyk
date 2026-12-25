@@ -68,6 +68,7 @@ sealed interface P2pPacket {
         val replyToSenderName: String? = null,
         val replyToSnippet: String? = null,
         val forwardedFromName: String? = null,
+        val pluginCardJson: String? = null,
         val timestamp: Long
     ) : P2pPacket
 
@@ -96,6 +97,7 @@ sealed interface P2pPacket {
         val typeName: String,
         val content: String,
         val pollJson: String? = null,
+        val pluginCardJson: String? = null,
         val isSilent: Boolean = false,
         val authorSignature: String? = null,
         val forwardedFromName: String? = null,
@@ -124,7 +126,7 @@ sealed interface P2pPacket {
         val chatId: String,
         val targetId: String,
         val targetName: String,
-        val action: String, // ADD, REMOVE, ROLE_ADMIN, ROLE_MEMBER, MUTE, UNMUTE
+        val action: String, // ADD, REMOVE, LEAVE, ROLE_ADMIN, ROLE_MEMBER, MUTE, UNMUTE
         val senderPeerId: String = ""
     ) : P2pPacket
 
@@ -273,6 +275,82 @@ sealed interface P2pPacket {
     data class GameLeave(
         val sessionId: String,
         val peerId: String
+    ) : P2pPacket
+
+    @Serializable
+    data class PluginSessionInvite(
+        val sessionId: String,
+        val pluginId: String,
+        val pluginName: String,
+        val chatId: String = "",
+        val title: String = "",
+        val hostPeerId: String,
+        val hostName: String,
+        val minParticipants: Int = 1,
+        val maxParticipants: Int = 32,
+        val initialStateJson: String = "{}",
+        val checksumSha256: String = "",
+        val timestamp: Long = 0L
+    ) : P2pPacket
+
+    @Serializable
+    data class PluginSessionJoin(
+        val sessionId: String,
+        val pluginId: String,
+        val peerId: String,
+        val peerName: String,
+        val hasPluginInstalled: Boolean = true,
+        val timestamp: Long = 0L
+    ) : P2pPacket
+
+    @Serializable
+    data class PluginSessionLeave(
+        val sessionId: String,
+        val pluginId: String,
+        val peerId: String,
+        val peerName: String = "",
+        val timestamp: Long = 0L
+    ) : P2pPacket
+
+    @Serializable
+    data class PluginSessionAction(
+        val sessionId: String,
+        val pluginId: String,
+        val senderPeerId: String,
+        val senderName: String,
+        val seq: Int,
+        val actionType: String = "action",
+        val payloadJson: String = "{}",
+        val timestamp: Long = 0L
+    ) : P2pPacket
+
+    @Serializable
+    data class PluginSessionState(
+        val sessionId: String,
+        val pluginId: String,
+        val version: Int,
+        val hostPeerId: String,
+        val stateJson: String,
+        val participantsJson: String = "[]",
+        val timestamp: Long = 0L
+    ) : P2pPacket
+
+    @Serializable
+    data class PluginSessionEnd(
+        val sessionId: String,
+        val pluginId: String,
+        val hostPeerId: String,
+        val resultSummary: String = "",
+        val finalStateJson: String = "{}",
+        val timestamp: Long = 0L
+    ) : P2pPacket
+
+    @Serializable
+    data class PluginSessionSyncRequest(
+        val sessionId: String,
+        val pluginId: String,
+        val requesterPeerId: String,
+        val knownVersion: Int = 0
     ) : P2pPacket
 
     @Serializable

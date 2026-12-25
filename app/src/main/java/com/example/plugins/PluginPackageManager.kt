@@ -4,11 +4,19 @@ import android.content.Context
 import android.content.res.AssetManager
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.example.data.local.ChatPluginConfigDao
+import com.example.data.local.ChatPluginConfigEntity
 import com.example.data.local.InstalledPluginDao
 import com.example.data.local.InstalledPluginEntity
+import com.example.data.local.PluginSessionDao
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -19,7 +27,17 @@ data class PendingPluginPreview(
     val isUpdate: Boolean,
     val existingVersion: String?,
     val isOfficialVerified: Boolean,
-    val sourceDisplayName: String
+    val sourceDisplayName: String,
+    val trustEvaluation: PluginTrustEvaluation = PluginTrustEvaluation(
+        tier = if (isOfficialVerified) PluginTrustTier.OFFICIAL else PluginTrustTier.UNVERIFIED,
+        isOfficial = isOfficialVerified,
+        isTrusted = isOfficialVerified,
+        isSignatureValid = isOfficialVerified,
+        publisherId = null,
+        publisherName = null,
+        reasonFa = ""
+    ),
+    val isPublisherKeyChanged: Boolean = false
 )
 
 data class PluginInstallResult(
@@ -30,15 +48,24 @@ data class PluginInstallResult(
 
 /**
  * Manages installation, inspection, upgrade (preserving private storage),
- * uninstallation, export/sharing, and official bundled plugin provisioning
+ * uninstallation, export/sharing, per-chat activation, and official bundled plugin provisioning
  * for `.peykplugin` archives.
  */
 class PluginPackageManager(
     private val context: Context,
     private val installedPluginDao: InstalledPluginDao,
     private val storageRepository: PluginStorageRepository,
-    private val permissionManager: PluginPermissionManager
+    private val permissionManager: PluginPermissionManager,
+    private val chatPluginConfigDao: ChatPluginConfigDao? = null,
+    private val errorLogRepository: PluginErrorLogRepository? = null,
+    private val taskScheduler: PluginTaskScheduler? = null,
+    private val eventBus: PluginEventBus? = null,
+    private val sessionDao: PluginSessionDao? = null,
+    private val sessionManager: PluginSessionManager? = null,
+    private val intentBus: PluginIntentBus? = null
 ) {
+    private val packageMutex = Mutex()
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val pluginsRootDir: File get() = File(context.filesDir, "peyk_plugins")
     private val archivesRootDir: File get() = File(context.filesDir, "peyk_plugin_archives")
     private val tempImportDir: File get() = File(context.cacheDir, "plugin_import_staging")
@@ -73,17 +100,23 @@ class PluginPackageManager(
 
                 val validated = PluginArchiveSecurity.extractAndValidateArchive(stagedZip, stagedExtract)
                 val existing = installedPluginDao.getPluginById(validated.manifest.pluginId)
-                val isOfficialVerified = permissionManager.isVerifiedOfficial(
-                    validated.manifest.pluginId,
-                    validated.checksumSha256
+                val trustEval = permissionManager.resolveTrustEvaluation(
+                    manifest = validated.manifest,
+                    checksumSha256 = validated.checksumSha256,
+                    installedFromBundledOfficial = false
                 )
+                val oldKey = existing?.publicKeyBase64?.trim().orEmpty()
+                val newKey = validated.manifest.publisher?.publicKeyBase64?.trim().orEmpty()
+                val keyChanged = oldKey.isNotEmpty() && newKey.isNotEmpty() && oldKey != newKey
                 PendingPluginPreview(
                     archiveFile = stagedZip,
                     validated = validated,
                     isUpdate = existing != null,
                     existingVersion = existing?.version,
-                    isOfficialVerified = isOfficialVerified,
-                    sourceDisplayName = displayName
+                    isOfficialVerified = trustEval.isOfficial,
+                    sourceDisplayName = displayName,
+                    trustEvaluation = trustEval,
+                    isPublisherKeyChanged = keyChanged
                 )
             } catch (e: Exception) {
                 runCatching { stagedZip.delete() }
@@ -102,6 +135,7 @@ class PluginPackageManager(
         archiveFile: File,
         installedFromBundledOfficial: Boolean = false
     ): Result<PluginInstallResult> = withContext(Dispatchers.IO) {
+        packageMutex.withLock {
         runCatching {
             pluginsRootDir.mkdirs()
             archivesRootDir.mkdirs()
@@ -169,8 +203,8 @@ class PluginPackageManager(
                     tempArchiveCopy.delete()
                 }
 
-                val (isOfficial, isTrusted) = permissionManager.resolveTrustFlags(
-                    pluginId = pluginId,
+                val trustEval = permissionManager.resolveTrustEvaluation(
+                    manifest = validated.manifest,
                     checksumSha256 = validated.checksumSha256,
                     installedFromBundledOfficial = installedFromBundledOfficial
                 )
@@ -195,8 +229,19 @@ class PluginPackageManager(
                     packagePath = finalArchiveFile.absolutePath,
                     checksumSha256 = validated.checksumSha256,
                     capabilitiesCsv = PluginPermissionManager.toCsv(validated.grantedCapabilities),
-                    isOfficial = isOfficial,
-                    isTrusted = isTrusted,
+                    isOfficial = trustEval.isOfficial,
+                    isTrusted = trustEval.isTrusted,
+                    trustTier = trustEval.tier.id,
+                    publisherId = trustEval.publisherId,
+                    publisherName = trustEval.publisherName,
+                    publicKeyBase64 = validated.manifest.publisher?.publicKeyBase64,
+                    signatureBase64 = validated.manifest.signature?.valueBase64,
+                    isEnabled = existing?.isEnabled ?: true,
+                    sdkVersion = validated.manifest.sdkVersion,
+                    contributionsJson = validated.manifest.contributions?.let { json.encodeToString(it) } ?: "{}",
+                    eventSubscriptionsJson = json.encodeToString(validated.manifest.events),
+                    sessionConfigJson = validated.manifest.session?.let { json.encodeToString(it) } ?: "{}",
+                    resourceLimitsJson = validated.manifest.resourceLimits?.let { json.encodeToString(it) } ?: "{}",
                     installedAt = existing?.installedAt ?: now,
                     updatedAt = now
                 )
@@ -240,6 +285,7 @@ class PluginPackageManager(
                 tempArchiveCopyRef?.let { runCatching { it.delete() } }
             }
         }
+        }
     }
 
     suspend fun installFromUri(uri: Uri): Result<PluginInstallResult> = withContext(Dispatchers.IO) {
@@ -256,10 +302,19 @@ class PluginPackageManager(
         pluginId: String,
         deletePrivateData: Boolean
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        packageMutex.withLock {
         runCatching {
             val entity = installedPluginDao.getPluginById(pluginId)
                 ?: throw PluginSecurityException("افزونه موردنظر پیدا نشد.")
             installedPluginDao.deletePluginById(pluginId)
+            permissionManager.clearGrantsForPlugin(pluginId)
+            chatPluginConfigDao?.clearForPlugin(pluginId)
+            sessionDao?.clearForPlugin(pluginId)
+            sessionManager?.clearForPlugin(pluginId)
+            intentBus?.clearForPlugin(pluginId)
+            errorLogRepository?.clearForPlugin(pluginId)
+            taskScheduler?.clearForPlugin(pluginId)
+            eventBus?.clearPlugin(pluginId)
             if (deletePrivateData) {
                 storageRepository.clearPluginData(pluginId)
             }
@@ -267,7 +322,50 @@ class PluginPackageManager(
             runCatching { File(entity.packagePath).delete() }
             Unit
         }
+        }
     }
+
+    suspend fun setPluginEnabled(pluginId: String, enabled: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val entity = installedPluginDao.getPluginById(pluginId)
+                ?: throw PluginSecurityException("افزونه موردنظر پیدا نشد.")
+            installedPluginDao.upsertPlugin(
+                entity.copy(isEnabled = enabled, updatedAt = System.currentTimeMillis())
+            )
+        }
+    }
+
+    fun observeChatPluginConfigs(chatId: String): Flow<List<ChatPluginConfigEntity>> =
+        chatPluginConfigDao?.observeConfigsForChat(chatId) ?: flowOf(emptyList())
+
+    fun observeAllChatPluginConfigs(): Flow<List<ChatPluginConfigEntity>> =
+        chatPluginConfigDao?.observeAllConfigs() ?: flowOf(emptyList())
+
+    suspend fun getEnabledPluginIdsForChat(chatId: String): Set<String> = withContext(Dispatchers.IO) {
+        chatPluginConfigDao?.getEnabledForChat(chatId)?.map { it.pluginId }?.toSet().orEmpty()
+    }
+
+    suspend fun setPluginEnabledForChat(
+        chatId: String,
+        pluginId: String,
+        enabled: Boolean,
+        enabledByPeerId: String = "me"
+    ) = withContext(Dispatchers.IO) {
+        chatPluginConfigDao?.upsertConfig(
+            ChatPluginConfigEntity(
+                chatId = chatId,
+                pluginId = pluginId,
+                isEnabled = enabled,
+                enabledByPeerId = enabledByPeerId,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun getChatConfigsForPlugin(pluginId: String): List<ChatPluginConfigEntity> =
+        withContext(Dispatchers.IO) {
+            chatPluginConfigDao?.getConfigsForPlugin(pluginId).orEmpty()
+        }
 
     /**
      * Returns a shareable copy of an installed plugin's `.peykplugin` archive in `cache/exported_plugins`.
@@ -327,7 +425,7 @@ class PluginPackageManager(
                 tempImportDir.mkdirs()
                 val packed = File(
                     tempImportDir,
-                    "official_building.${PeykPluginConstants.PLUGIN_PACKAGE_EXTENSION}"
+                    "official_building_${UUID.randomUUID()}.${PeykPluginConstants.PLUGIN_PACKAGE_EXTENSION}"
                 )
                 try {
                     packAssetDirectoryToArchive(

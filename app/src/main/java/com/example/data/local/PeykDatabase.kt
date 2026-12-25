@@ -66,9 +66,15 @@ class PeykTypeConverters {
         InstalledBotEntity::class,
         GroupBotEntity::class,
         InstalledPluginEntity::class,
-        PluginStorageEntity::class
+        PluginStorageEntity::class,
+        DismissedRoomEntity::class,
+        PluginScopeGrantEntity::class,
+        ChatPluginConfigEntity::class,
+        PluginSessionEntity::class,
+        PluginErrorLogEntity::class,
+        PluginTaskEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 @TypeConverters(PeykTypeConverters::class)
@@ -83,6 +89,12 @@ abstract class PeykDatabase : RoomDatabase() {
     abstract fun groupBotDao(): GroupBotDao
     abstract fun installedPluginDao(): InstalledPluginDao
     abstract fun pluginStorageDao(): PluginStorageDao
+    abstract fun dismissedRoomDao(): DismissedRoomDao
+    abstract fun pluginScopeGrantDao(): PluginScopeGrantDao
+    abstract fun chatPluginConfigDao(): ChatPluginConfigDao
+    abstract fun pluginSessionDao(): PluginSessionDao
+    abstract fun pluginErrorLogDao(): PluginErrorLogDao
+    abstract fun pluginTaskDao(): PluginTaskDao
 
     companion object {
         const val SAVED_MESSAGES_ID = "saved_messages"
@@ -254,6 +266,113 @@ abstract class PeykDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `messages` ADD COLUMN `pluginCardJson` TEXT")
+
+                db.execSQL("ALTER TABLE `installed_plugins` ADD COLUMN `trustTier` TEXT NOT NULL DEFAULT 'UNVERIFIED'")
+                db.execSQL("UPDATE `installed_plugins` SET `trustTier` = 'OFFICIAL' WHERE `isOfficial` = 1")
+                db.execSQL("ALTER TABLE `installed_plugins` ADD COLUMN `publisherId` TEXT")
+                db.execSQL("ALTER TABLE `installed_plugins` ADD COLUMN `publisherName` TEXT")
+                db.execSQL("ALTER TABLE `installed_plugins` ADD COLUMN `publicKeyBase64` TEXT")
+                db.execSQL("ALTER TABLE `installed_plugins` ADD COLUMN `signatureBase64` TEXT")
+                db.execSQL("ALTER TABLE `installed_plugins` ADD COLUMN `isEnabled` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `installed_plugins` ADD COLUMN `sdkVersion` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `installed_plugins` ADD COLUMN `contributionsJson` TEXT NOT NULL DEFAULT '{}'")
+                db.execSQL("ALTER TABLE `installed_plugins` ADD COLUMN `eventSubscriptionsJson` TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE `installed_plugins` ADD COLUMN `sessionConfigJson` TEXT NOT NULL DEFAULT '{}'")
+                db.execSQL("ALTER TABLE `installed_plugins` ADD COLUMN `resourceLimitsJson` TEXT NOT NULL DEFAULT '{}'")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `dismissed_rooms` (
+                        `chatId` TEXT NOT NULL,
+                        `dismissedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`chatId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `plugin_scope_grants` (
+                        `pluginId` TEXT NOT NULL,
+                        `scopeKey` TEXT NOT NULL,
+                        `grantedCapabilitiesCsv` TEXT NOT NULL,
+                        `isRevoked` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`pluginId`, `scopeKey`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `chat_plugin_configs` (
+                        `chatId` TEXT NOT NULL,
+                        `pluginId` TEXT NOT NULL,
+                        `isEnabled` INTEGER NOT NULL,
+                        `enabledByPeerId` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`chatId`, `pluginId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `plugin_sessions` (
+                        `sessionId` TEXT NOT NULL,
+                        `pluginId` TEXT NOT NULL,
+                        `chatId` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `hostPeerId` TEXT NOT NULL,
+                        `hostName` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `stateJson` TEXT NOT NULL,
+                        `stateVersion` INTEGER NOT NULL,
+                        `lastSeqByPeerJson` TEXT NOT NULL,
+                        `participantsJson` TEXT NOT NULL,
+                        `resultSummary` TEXT,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `endedAt` INTEGER,
+                        PRIMARY KEY(`sessionId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `plugin_error_logs` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `pluginId` TEXT NOT NULL,
+                        `stage` TEXT NOT NULL,
+                        `code` TEXT NOT NULL,
+                        `message` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `plugin_tasks` (
+                        `taskId` TEXT NOT NULL,
+                        `pluginId` TEXT NOT NULL,
+                        `chatId` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `dedupKey` TEXT NOT NULL,
+                        `payloadJson` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `scheduledAt` INTEGER NOT NULL,
+                        `attempts` INTEGER NOT NULL,
+                        `maxAttempts` INTEGER NOT NULL,
+                        `lastError` TEXT,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`taskId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun build(context: Context): PeykDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -265,7 +384,8 @@ abstract class PeykDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
-                    MIGRATION_7_8
+                    MIGRATION_7_8,
+                    MIGRATION_8_9
                 )
                 .fallbackToDestructiveMigration(true)
                 .build()

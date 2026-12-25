@@ -19,7 +19,10 @@ import com.example.media.decodeOrientedBitmapSafely
 import com.example.data.local.CallLogDao
 import com.example.data.local.CallLogEntity
 import com.example.data.local.ChatDao
+import com.example.data.local.ChatPluginConfigDao
 import com.example.data.local.ChatType
+import com.example.data.local.DismissedRoomDao
+import com.example.data.local.DismissedRoomEntity
 import com.example.data.local.FileDownloadState
 import com.example.data.local.GroupMemberDao
 import com.example.data.local.GroupBotDao
@@ -31,6 +34,7 @@ import com.example.data.local.MessageStatus
 import com.example.data.local.MessageType
 import com.example.data.local.PeerChatEntity
 import com.example.data.local.PeykDatabase
+import com.example.data.local.PluginSessionDao
 import com.example.data.local.PollData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -49,7 +53,10 @@ class ChatRepository(
     private val groupMemberDao: GroupMemberDao,
     private val messageDao: MessageDao,
     private val callLogDao: CallLogDao,
-    private val groupBotDao: GroupBotDao? = null
+    private val groupBotDao: GroupBotDao? = null,
+    private val dismissedRoomDao: DismissedRoomDao? = null,
+    private val chatPluginConfigDao: ChatPluginConfigDao? = null,
+    private val pluginSessionDao: PluginSessionDao? = null
 ) {
     private val pollJsonCodec = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -197,6 +204,7 @@ class ChatRepository(
             lastMessageIsOutgoing = true,
             avatarColorIndex = abs(chatId.hashCode()) % 7
         )
+        dismissedRoomDao?.clearDismissed(chatId)
         chatDao.upsertChat(chat)
 
         val members = buildList {
@@ -342,16 +350,40 @@ class ChatRepository(
         }
     }
 
-    suspend fun deleteRoom(chatId: String) {
+    suspend fun isRoomDismissed(chatId: String): Boolean {
+        return dismissedRoomDao?.isDismissed(chatId) == true
+    }
+
+    suspend fun markRoomDismissed(chatId: String) {
+        if (chatId.startsWith("grp_") || chatId.startsWith("ch_")) {
+            dismissedRoomDao?.markDismissed(DismissedRoomEntity(chatId = chatId))
+        }
+    }
+
+    suspend fun clearRoomDismissed(chatId: String) {
+        dismissedRoomDao?.clearDismissed(chatId)
+    }
+
+    suspend fun deleteRoom(chatId: String, markDismissed: Boolean = true) {
+        if (markDismissed) {
+            markRoomDismissed(chatId)
+        }
         groupMemberDao.clearMembers(chatId)
         groupBotDao?.clearGroupBots(chatId)
+        chatPluginConfigDao?.clearForChat(chatId)
+        pluginSessionDao?.clearForChat(chatId)
         messageDao.clearChatMessages(chatId)
         chatDao.deleteChat(chatId)
     }
 
     suspend fun deleteChat(chatId: String) {
         if (chatId == PeykDatabase.SAVED_MESSAGES_ID) return
-        deleteRoom(chatId)
+        val existing = chatDao.getChat(chatId)
+        val shouldDismiss = existing?.chatType == ChatType.GROUP ||
+            existing?.chatType == ChatType.CHANNEL ||
+            chatId.startsWith("grp_") ||
+            chatId.startsWith("ch_")
+        deleteRoom(chatId, markDismissed = shouldDismiss)
     }
 
     suspend fun setChatPinned(chatId: String, pinned: Boolean) {
@@ -471,6 +503,7 @@ class ChatRepository(
             MessageType.FILE -> "📎 ${message.fileName ?: "فایل"}"
             MessageType.POLL -> "📊 نظرسنجی: ${decodePoll(message.pollJson)?.question ?: ""}"
             MessageType.CALL_EVENT -> message.content
+            MessageType.PLUGIN_CARD -> "🧩 ${message.content.ifBlank { "کارت افزونه" }}"
         }
         val existing = chatDao.getChat(message.chatId)
         val newUnread = if (incrementUnread && !alreadyExists) (existing?.unreadCount ?: 0) + 1 else (existing?.unreadCount ?: 0)

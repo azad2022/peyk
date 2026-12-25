@@ -406,8 +406,10 @@
     lines.push('');
     lines.push(['بخش', 'شناسه/واحد', 'شرح', 'مبلغ شارژ', 'مبلغ پرداخت', 'بدهی باقی‌مانده', 'وضعیت'].map(escapeCsvCell).join(','));
     var i;
+    var unitNumberById = Object.create(null);
     for (i = 0; i < summary.perUnit.length; i++) {
       var row = summary.perUnit[i];
+      unitNumberById[row.unit.id] = row.unit.number;
       lines.push([
         'واحد',
         row.unit.number,
@@ -415,7 +417,7 @@
         row.charged,
         row.paid,
         row.debt,
-        row.isSettled ? 'تسویه' : 'بدهکار'
+        row.isSettled ? (row.credit > 0 ? ('تسویه (بستانکار ' + row.credit + ')') : 'تسویه') : 'بدهکار'
       ].map(escapeCsvCell).join(','));
     }
     lines.push('');
@@ -440,7 +442,7 @@
       lines.push([
         'پرداخت',
         p.date,
-        p.unitNumber || p.unitId,
+        unitNumberById[p.unitId] || p.unitNumber || p.unitId,
         p.amount,
         p.reference || '',
         p.notes || ''

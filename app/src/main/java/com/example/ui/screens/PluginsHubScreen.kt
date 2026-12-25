@@ -145,6 +145,10 @@ fun PluginsHubScreen(
     onConfirmPendingInstall: () -> Unit,
     onDismissPendingPreview: () -> Unit,
     onLaunchPlugin: (String) -> Unit,
+    onLaunchPluginSession: (pluginId: String, chatId: String, sessionId: String) -> Unit = { pid, _, _ -> onLaunchPlugin(pid) },
+    onTogglePluginEnabled: (pluginId: String, enabled: Boolean) -> Unit = { _, _ -> },
+    onToggleCapabilityPermission: (com.example.data.local.InstalledPluginEntity, com.example.plugins.PluginCapability, Boolean) -> Unit = { _, _, _ -> },
+    onClearErrorLogs: () -> Unit = {},
     onUninstallPlugin: (pluginId: String, deletePrivateData: Boolean) -> Unit,
     onSharePlugin: (com.example.data.local.InstalledPluginEntity) -> Unit,
     onShareStarterTemplate: () -> Unit,
@@ -166,6 +170,7 @@ fun PluginsHubScreen(
     var uninstallDialogPluginId by remember { mutableStateOf<String?>(null) }
     var showDevGuideDialog by remember { mutableStateOf(false) }
     var showAiPromptDialog by remember { mutableStateOf(false) }
+    var selectedHubTab by remember { mutableStateOf(0) } // 0=plugins, 1=sessions, 2=logs
     var spotlightRestartTrigger by remember { mutableLongStateOf(0L) }
 
     val listState = rememberLazyListState()
@@ -331,7 +336,160 @@ fun PluginsHubScreen(
                     )
                 }
 
-                LazyColumn(
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 680.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val tabs = listOf(
+                        "افزونه‌ها (${toPersianDigits(uiState.plugins.size.toString())})",
+                        "جلسات (${toPersianDigits(uiState.activeSessions.size.toString())})",
+                        "خطاها (${toPersianDigits(uiState.errorLogs.size.toString())})"
+                    )
+                    tabs.forEachIndexed { idx, label ->
+                        val active = selectedHubTab == idx
+                        Surface(
+                            onClick = { selectedHubTab = idx },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (active) palette.accent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("plugins_hub_tab_$idx")
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) palette.onAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (selectedHubTab == 1) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 680.dp)
+                            .align(Alignment.CenterHorizontally),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (uiState.activeSessions.isEmpty()) {
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "در حال حاضر هیچ جلسه مشارکتی فعالی وجود ندارد.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(20.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            items(uiState.activeSessions, key = { it.sessionId }) { session ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(session.title.ifBlank { session.pluginId }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                text = "میزبان: ${session.hostName} • نسخه وضعیت ${toPersianDigits(session.stateVersion.toString())}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        val isPluginInstalled = uiState.plugins.any { it.entity.pluginId == session.pluginId }
+                                        Button(
+                                            onClick = { onLaunchPluginSession(session.pluginId, session.chatId, session.sessionId) },
+                                            enabled = isPluginInstalled,
+                                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Text(if (isPluginInstalled) "ورود" else "نصب نیست", maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (selectedHubTab == 2) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 680.dp)
+                            .align(Alignment.CenterHorizontally),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (uiState.errorLogs.isNotEmpty()) {
+                            item {
+                                OutlinedButton(
+                                    onClick = onClearErrorLogs,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("پاک‌سازی همه خطاها")
+                                }
+                            }
+                        }
+                        if (uiState.errorLogs.isEmpty()) {
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "هیچ خطایی ثبت نشده است.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(20.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            items(uiState.errorLogs, key = { it.id }) { log ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            text = "${log.pluginId} • ${log.stage} (${log.code})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                        Text(text = log.message, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else LazyColumn(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
@@ -554,6 +712,7 @@ fun PluginsHubScreen(
                             InstalledPluginCard(
                                 item = item,
                                 isBusy = uiState.isBusy,
+                                onToggleEnabled = { enabled -> onTogglePluginEnabled(item.entity.pluginId, enabled) },
                                 onLaunch = { onLaunchPlugin(item.entity.pluginId) },
                                 onInfo = { infoDialogPluginId = item.entity.pluginId },
                                 onShare = { onSharePlugin(item.entity) },
@@ -589,6 +748,9 @@ fun PluginsHubScreen(
     infoDialogItem?.let { item ->
         PluginInfoPermissionsDialog(
             item = item,
+            onToggleCapability = { cap, allow ->
+                onToggleCapabilityPermission(item.entity, cap, allow)
+            },
             onDismiss = { infoDialogPluginId = null }
         )
     }
@@ -639,6 +801,7 @@ fun PluginsHubScreen(
 private fun InstalledPluginCard(
     item: PluginUiItem,
     isBusy: Boolean,
+    onToggleEnabled: (Boolean) -> Unit,
     onLaunch: () -> Unit,
     onInfo: () -> Unit,
     onShare: () -> Unit,
@@ -730,22 +893,34 @@ private fun InstalledPluginCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val trustTier = com.example.plugins.PluginTrustTier.fromId(plugin.trustTier)
+                        val isTrustedTier = trustTier == com.example.plugins.PluginTrustTier.OFFICIAL ||
+                            trustTier == com.example.plugins.PluginTrustTier.SIGNED
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = if (plugin.isOfficial) {
-                                palette.accent.copy(alpha = 0.14f)
-                            } else {
-                                cautionBg
-                            }
+                            color = if (isTrustedTier) palette.accent.copy(alpha = 0.14f) else cautionBg
                         ) {
                             Text(
-                                text = if (plugin.isOfficial) "رسمی پیک" else "تأییدنشده",
+                                text = trustTier.titleFa,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (plugin.isOfficial) palette.accent else cautionFg,
+                                color = if (isTrustedTier) palette.accent else cautionFg,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
+                        }
+                        if (item.activeRoomCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = palette.accent.copy(alpha = 0.10f)
+                            ) {
+                                Text(
+                                    text = "${toPersianDigits(item.activeRoomCount.toString())} گفتگو",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.accent,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                         if (item.storageRecordCount > 0) {
                             Surface(
@@ -764,6 +939,11 @@ private fun InstalledPluginCard(
                         }
                     }
                 }
+                androidx.compose.material3.Switch(
+                    checked = plugin.isEnabled,
+                    onCheckedChange = onToggleEnabled,
+                    modifier = Modifier.testTag("plugin_enable_switch_${plugin.pluginId}")
+                )
             }
 
             if (plugin.description.isNotBlank()) {
@@ -783,7 +963,7 @@ private fun InstalledPluginCard(
             ) {
                 Button(
                     onClick = onLaunch,
-                    enabled = !isBusy,
+                    enabled = !isBusy && plugin.isEnabled,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.accent,
                         contentColor = palette.onAccent
@@ -839,14 +1019,17 @@ private fun PendingPluginInstallDialog(
     val cautionBg = if (palette.isDark) WarningContainerDark else WarningContainerLight
     val cautionFg = if (palette.isDark) WarningContentDark else WarningContentLight
     val manifest = preview.validated.manifest
+    val trustEval = preview.trustEvaluation
+    val isTrusted = trustEval.tier == com.example.plugins.PluginTrustTier.OFFICIAL ||
+        trustEval.tier == com.example.plugins.PluginTrustTier.SIGNED
 
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
-                imageVector = if (preview.isOfficialVerified) Icons.Filled.Verified else Icons.Filled.WarningAmber,
+                imageVector = if (isTrusted) Icons.Filled.Verified else Icons.Filled.WarningAmber,
                 contentDescription = null,
-                tint = if (preview.isOfficialVerified) palette.accent else cautionFg
+                tint = if (isTrusted) palette.accent else cautionFg
             )
         },
         title = {
@@ -870,6 +1053,19 @@ private fun PendingPluginInstallDialog(
                     text = "نویسنده: ${manifest.author}",
                     style = MaterialTheme.typography.bodySmall
                 )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isTrusted) palette.accent.copy(alpha = 0.14f) else cautionBg
+                ) {
+                    Text(
+                        text = "سطح اعتماد: ${trustEval.tier.titleFa}" +
+                            (trustEval.publisherName?.let { " • $it" } ?: ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isTrusted) palette.accent else cautionFg,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
                 if (preview.isUpdate && preview.existingVersion != null) {
                     Text(
                         text = "نسخه قبلی: ${toPersianDigits(preview.existingVersion)} — اطلاعات ذخیره‌شده قبلی این افزونه حفظ خواهد شد.",
@@ -877,18 +1073,38 @@ private fun PendingPluginInstallDialog(
                         color = palette.accent
                     )
                 }
-                if (!preview.isOfficialVerified) {
+                if (preview.isPublisherKeyChanged) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                    ) {
+                        Text(
+                            text = "توجه مهم: کلید امضای توسعه‌دهنده نسبت به نسخه نصب‌شده تغییر کرده است. فقط در صورتی که به منبع این بسته اطمینان کامل دارید به‌روزرسانی کنید.",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+                if (trustEval.tier == com.example.plugins.PluginTrustTier.UNVERIFIED) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = cautionBg
                     ) {
                         Text(
-                            text = "هشدار امنیتی: این بسته توسط پیک امضا یا تأیید نشده است. فقط از منابع مورداعتماد نصب کنید. این افزونه بدون اینترنت و در محیط ایزوله اجرا می‌شود.",
+                            text = "هشدار امنیتی: این بسته بدون امضای دیجیتال معتبر است. فقط از منابع مورداعتماد نصب کنید. این افزونه بدون اینترنت و در محیط ایزوله اجرا می‌شود.",
                             style = MaterialTheme.typography.bodySmall,
                             color = cautionFg,
                             modifier = Modifier.padding(10.dp)
                         )
                     }
+                } else if (trustEval.tier == com.example.plugins.PluginTrustTier.SIGNED) {
+                    Text(
+                        text = trustEval.reasonFa,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 Text(
                     text = "مجوزهای درخواستی:",
@@ -932,10 +1148,13 @@ private fun PendingPluginInstallDialog(
 @Composable
 private fun PluginInfoPermissionsDialog(
     item: PluginUiItem,
+    onToggleCapability: (com.example.plugins.PluginCapability, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val plugin = item.entity
-    val caps = PluginPermissionManager.parseGrantedCsv(plugin.capabilitiesCsv)
+    val declaredCaps = PluginPermissionManager.parseGrantedCsv(plugin.capabilitiesCsv)
+    val effectiveCaps = item.effectiveCapabilities ?: declaredCaps
+    val trustTier = com.example.plugins.PluginTrustTier.fromId(plugin.trustTier)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -961,26 +1180,44 @@ private fun PluginInfoPermissionsDialog(
                 LtrMetaLine(label = "نسخه", value = plugin.version)
                 Text(
                     text = "نویسنده: ${plugin.author}\n" +
-                        "حداقل API پیک: ${toPersianDigits(plugin.minPeykApiVersion.toString())}\n" +
+                        "حداقل API پیک: ${toPersianDigits(plugin.minPeykApiVersion.toString())} • SDK: ${toPersianDigits(plugin.sdkVersion.toString())}\n" +
                         "محیط اجرا: ${plugin.runtime} (کاملاً آفلاین)\n" +
-                        "وضعیت اعتماد: ${if (plugin.isOfficial) "رسمی و تأییدشده پیک" else "تأییدنشده (شخص ثالث)"}\n" +
+                        "وضعیت اعتماد: ${trustTier.titleFa}\n" +
                         "داده ذخیره‌شده: ${toPersianDigits(item.storageRecordCount.toString())} رکورد (${formatPluginStorageSizeFa(item.storageSizeBytes)})",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "مجوزهای فعال:",
+                    text = "مدیریت و لغو مجوزها:",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
-                if (caps.isEmpty()) {
-                    Text("هیچ مجوزی فعال نیست.", style = MaterialTheme.typography.bodySmall)
+                if (declaredCaps.isEmpty()) {
+                    Text("هیچ مجوزی درخواست نشده است.", style = MaterialTheme.typography.bodySmall)
                 } else {
-                    caps.forEach { cap ->
-                        Text(
-                            text = "• ${cap.titleFa} (${cap.id})\n  ${cap.descriptionFa}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                    declaredCaps.forEach { cap ->
+                        val granted = cap in effectiveCaps
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .toggleable(
+                                    value = granted,
+                                    role = Role.Checkbox,
+                                    onValueChange = { onToggleCapability(cap, it) }
+                                )
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = granted,
+                                onCheckedChange = null
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(cap.titleFa, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                Text(cap.descriptionFa, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(2.dp))

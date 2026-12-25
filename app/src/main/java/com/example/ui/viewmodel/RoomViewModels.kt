@@ -305,7 +305,18 @@ class ChatInfoViewModel(
 
     fun leaveOrDeleteRoom(onDone: () -> Unit) {
         viewModelScope.launch {
-            container.chatRepository.deleteRoom(chatId)
+            val myId = container.transportEngine.localDeviceId
+            val displayName = container.prefsRepository.settingsFlow.first().displayName
+            container.transportEngine.sendPacket(
+                P2pPacket.GroupMemberAction(
+                    chatId = chatId,
+                    targetId = myId,
+                    targetName = displayName,
+                    action = "LEAVE",
+                    senderPeerId = myId
+                )
+            )
+            container.chatRepository.deleteRoom(chatId, markDismissed = true)
             onDone()
         }
     }

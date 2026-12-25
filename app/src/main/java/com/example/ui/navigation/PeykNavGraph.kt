@@ -3,7 +3,9 @@ package com.example.ui.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -255,6 +257,17 @@ fun PeykNavGraph(
                 factory = ChatViewModel.Factory(route.chatId, container)
             )
             val state by vm.uiState.collectAsStateWithLifecycle()
+            val scope = rememberCoroutineScope()
+            val installedPlugins by container.pluginPackageManager.installedPluginsFlow
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val chatPluginConfigsFlow = remember(route.chatId) {
+                container.pluginPackageManager.observeChatPluginConfigs(route.chatId)
+            }
+            val chatPluginConfigs by chatPluginConfigsFlow
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val enabledPluginIdsInChat = remember(chatPluginConfigs) {
+                chatPluginConfigs.filter { it.isEnabled }.map { it.pluginId }.toSet()
+            }
             ChatScreen(
                 uiState = state,
                 visualStyle = visualStyle,
@@ -286,6 +299,24 @@ fun PeykNavGraph(
                 },
                 onOpenBots = {
                     navController.navigate(BotsHubRoute(route.chatId))
+                },
+                onOpenPluginsHub = {
+                    navController.navigate(PluginsHubRoute)
+                },
+                onLaunchPlugin = { pluginId, chatId, sessionId ->
+                    navController.navigate(PluginRuntimeRoute(pluginId = pluginId, chatId = chatId, sessionId = sessionId))
+                },
+                installedPlugins = installedPlugins,
+                enabledPluginIdsInChat = enabledPluginIdsInChat,
+                onTogglePluginInChat = { pluginId, enabled ->
+                    scope.launch {
+                        container.pluginPackageManager.setPluginEnabledForChat(
+                            chatId = route.chatId,
+                            pluginId = pluginId,
+                            enabled = enabled,
+                            enabledByPeerId = container.transportEngine.localDeviceId
+                        )
+                    }
                 },
                 onOpenChat = { targetChatId ->
                     if (targetChatId != route.chatId) {
@@ -558,6 +589,18 @@ fun PeykNavGraph(
                 onLaunchPlugin = { pluginId ->
                     navController.navigate(PluginRuntimeRoute(pluginId))
                 },
+                onLaunchPluginSession = { pluginId, chatId, sessionId ->
+                    navController.navigate(
+                        PluginRuntimeRoute(
+                            pluginId = pluginId,
+                            chatId = chatId.takeIf { it.isNotBlank() },
+                            sessionId = sessionId
+                        )
+                    )
+                },
+                onTogglePluginEnabled = vm::togglePluginEnabled,
+                onToggleCapabilityPermission = vm::toggleCapabilityPermission,
+                onClearErrorLogs = vm::clearAllErrorLogs,
                 onUninstallPlugin = vm::uninstallPlugin,
                 onSharePlugin = vm::shareInstalledPlugin,
                 onShareStarterTemplate = vm::shareStarterTemplate,
@@ -576,6 +619,8 @@ fun PeykNavGraph(
                 pluginId = route.pluginId,
                 container = container,
                 darkMode = settings.darkMode,
+                chatId = route.chatId,
+                sessionId = route.sessionId,
                 onBack = { navController.popBackStack() }
             )
         }

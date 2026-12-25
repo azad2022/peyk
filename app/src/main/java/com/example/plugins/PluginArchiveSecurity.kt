@@ -117,9 +117,11 @@ object PluginArchiveSecurity {
             throw PluginSecurityException("ساختار manifest.json نامعتبر است: ${e.message ?: "خطای JSON"}")
         }
 
-        if (manifest.schemaVersion != PeykPluginConstants.PLUGIN_SCHEMA_VERSION) {
+        if (manifest.schemaVersion !in PeykPluginConstants.SUPPORTED_SCHEMA_VERSIONS) {
             throw PluginSecurityException(
-                "نسخه اسکیمای افزونه (${manifest.schemaVersion}) پشتیبانی نمی‌شود. نسخه مجاز: ${PeykPluginConstants.PLUGIN_SCHEMA_VERSION}"
+                "نسخه اسکیمای افزونه (${manifest.schemaVersion}) پشتیبانی نمی‌شود. نسخه‌های مجاز: ${
+                    PeykPluginConstants.SUPPORTED_SCHEMA_VERSIONS.sorted().joinToString(", ")
+                }"
             )
         }
         if (!pluginIdRegex.matches(manifest.pluginId)) {
@@ -165,14 +167,35 @@ object PluginArchiveSecurity {
         // Strictly validate capabilities against allowlist — reject unknown capabilities
         PluginPermissionManager.parseAndValidateCapabilities(manifest.capabilities)
 
+        // Validate optional v2 event subscriptions
+        val invalidEvents = manifest.events.map { it.trim() }.filter { it.isNotEmpty() && it !in PluginStandardEventTypes.all }
+        if (invalidEvents.isNotEmpty()) {
+            throw PluginSecurityException("رویداد ناشناخته در manifest.json: ${invalidEvents.joinToString(", ")}")
+        }
+        // Validate optional v2 session bounds
+        manifest.session?.let { s ->
+            if (s.minParticipants < 1 || s.maxParticipants < s.minParticipants || s.maxParticipants > 200) {
+                throw PluginSecurityException("تنظیمات تعداد شرکت‌کنندگان جلسه نامعتبر است.")
+            }
+        }
+        // Validate optional v2 intent kinds
+        manifest.contributions?.intentKinds?.let { kinds ->
+            val bad = kinds.map { it.trim() }.filter { it.isNotEmpty() && it !in PluginStandardIntentKinds.all }
+            if (bad.isNotEmpty()) {
+                throw PluginSecurityException("نوع داده (Intent) ناشناخته: ${bad.joinToString(", ")}")
+            }
+        }
+
         return manifest.copy(
             name = manifest.name.trim(),
             description = manifest.description.trim(),
             version = manifest.version.trim(),
             author = manifest.author.trim().ifEmpty { "توسعه‌دهنده مستقل" },
+            sdkVersion = manifest.sdkVersion.coerceIn(1, PeykPluginConstants.PEYK_PLUGIN_API_VERSION),
             runtime = PeykPluginConstants.RUNTIME_WEB,
             entryPoint = entry,
-            icon = manifest.icon?.takeIf { it.isNotBlank() }?.let { sanitizeRelativePath(it) }
+            icon = manifest.icon?.takeIf { it.isNotBlank() }?.let { sanitizeRelativePath(it) },
+            events = manifest.events.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         )
     }
 
@@ -305,6 +328,7 @@ object PluginArchiveSecurity {
         }
 
         val grantedCaps = PluginPermissionManager.parseAndValidateCapabilities(manifest.capabilities)
+        val sigValid = PluginTrustVerifier.verifyManifestSignature(manifest, checksum)
 
         return ValidatedPluginPackage(
             manifest = manifest,
@@ -313,7 +337,8 @@ object PluginArchiveSecurity {
             normalizedIconPath = normalizedIcon,
             checksumSha256 = checksum,
             entryCount = entryCount,
-            totalUncompressedBytes = totalUncompressed
+            totalUncompressedBytes = totalUncompressed,
+            isSignatureValid = sigValid
         )
     }
 

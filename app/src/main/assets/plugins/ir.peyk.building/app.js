@@ -1,4 +1,4 @@
-/* Peyk Building Manager — Official Plugin v1.1.0 (ir.peyk.building)
+/* Peyk Building Manager — Official Plugin v1.3.0 (ir.peyk.building)
  * Uses ONLY the public window.PeykPlugin async API.
  * Strictly offline, integer money arithmetic, Jalali UI display with ISO storage.
  * Zero inline scripts, zero inline event handlers, strict CSP compliance.
@@ -38,6 +38,8 @@
     expenses: [],
     maintenance: [],
     modal: null,
+    modalView: null,
+    savedScrollY: 0,
     lightboxOpen: false,
     isBusy: false,
     toastTimer: null
@@ -50,7 +52,9 @@
     wrench: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2-2 2.6-2.6z"/></svg>',
     search: '<svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
     arrowDown: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14m0 0-5-5m5 5 5-5"/></svg>',
-    arrowUp: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg>'
+    arrowUp: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg>',
+    back: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
+    close: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>'
   };
 
   function formatFloorLabel(floor) {
@@ -86,13 +90,19 @@
       .replace(/'/g, '&#39;');
   }
 
+  function isSafeImageDataUrl(url) {
+    return typeof url === 'string' && /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(url.trim());
+  }
+
   function showToast(message, type) {
     var root = document.getElementById('toastRoot');
     if (state.toastTimer) clearTimeout(state.toastTimer);
     root.className = 'toast ' + (type || '');
+    root.setAttribute('aria-hidden', 'false');
     root.textContent = message;
     state.toastTimer = setTimeout(function () {
       root.className = 'hidden';
+      root.setAttribute('aria-hidden', 'true');
       root.textContent = '';
     }, 3200);
   }
@@ -122,8 +132,10 @@
   }
 
   function syncBodyLock() {
-    var locked = Boolean(state.modal) || Boolean(state.lightboxOpen);
+    var locked = Boolean(state.lightboxOpen);
+    document.documentElement.classList.toggle('modal-open', locked);
     document.body.classList.toggle('modal-open', locked);
+    document.body.classList.toggle('form-open', Boolean(state.modalView));
   }
 
   async function loadAllData() {
@@ -177,6 +189,7 @@
   function renderHeader() {
     var titleEl = document.getElementById('topbarTitle');
     var subEl = document.getElementById('topbarSub');
+    var selectWrap = document.getElementById('buildingSelectWrap');
     var selectEl = document.getElementById('buildingSelect');
     var active = getActiveBuilding();
 
@@ -190,12 +203,18 @@
       subEl.textContent = 'آفلاین و اختصاصی روی دستگاه';
     }
 
-    if (state.buildings.length > 0) {
+    var isFormOpen = Boolean(state.modalView);
+    var bottomNav = document.getElementById('bottomNav');
+    if (bottomNav) bottomNav.classList.toggle('hidden', isFormOpen);
+
+    if (state.buildings.length > 0 && !isFormOpen) {
+      if (selectWrap) selectWrap.classList.remove('hidden');
       selectEl.classList.remove('hidden');
       selectEl.innerHTML = state.buildings.map(function (b) {
         return '<option value="' + esc(b.id) + '"' + (b.id === (active && active.id) ? ' selected' : '') + '>' + esc(b.name) + '</option>';
       }).join('');
     } else {
+      if (selectWrap) selectWrap.classList.add('hidden');
       selectEl.classList.add('hidden');
       selectEl.innerHTML = '';
     }
@@ -564,7 +583,7 @@
     }
 
     return expList.map(function (e) {
-      var receiptHtml = e.receiptDataUrl
+      var receiptHtml = isSafeImageDataUrl(e.receiptDataUrl)
         ? '<button type="button" class="receipt-thumb-btn" data-action="open-lightbox" data-id="' + esc(e.id) + '" aria-label="مشاهده بزرگ تصویر رسید">' +
             '<img src="' + esc(e.receiptDataUrl) + '" alt="تصویر رسید ' + esc(e.title) + '" class="receipt-preview">' +
           '</button>'
@@ -725,7 +744,7 @@
         '  <div class="list-item-head">' +
         '    <div class="list-item-title">واحد ' + esc(row.unit.number) + (row.unit.residentName ? (' • ' + esc(row.unit.residentName)) : '') + '</div>' +
         '    <span class="badge ' + (row.isSettled ? 'badge-success' : 'badge-danger') + '">' +
-               (row.isSettled ? 'تسویه' : ('بدهکار: ' + esc(J.formatMoney(row.debt, cur)))) +
+               (row.isSettled ? ('تسویه' + (row.credit > 0 ? (' (+' + esc(J.formatMoney(row.credit, '')) + ')') : '')) : ('بدهکار: ' + esc(J.formatMoney(row.debt, cur)))) +
         '    </span>' +
         '  </div>' +
         '  <div class="list-item-meta">شارژ: ' + esc(J.formatMoney(row.charged, cur)) + ' | پرداختی: ' + esc(J.formatMoney(row.paid, cur)) + '</div>' +
@@ -779,7 +798,23 @@
 
   function render() {
     renderHeader();
+    syncBodyLock();
     var root = document.getElementById('appRoot');
+    if (state.modalView) {
+      root.innerHTML =
+        '<section class="form-screen" role="dialog" aria-modal="true" aria-label="' + esc(state.modalView.title || 'فرم') + '">' +
+        '  <div class="form-screen-header">' +
+        '    <button type="button" class="form-back-btn" data-action="close-modal" aria-label="بازگشت">' +
+               ICONS.back + '<span>بازگشت</span>' +
+        '    </button>' +
+        '    <h2 class="form-screen-title">' + esc(state.modalView.title || '') + '</h2>' +
+        '  </div>' +
+        '  <div class="form-screen-body">' +
+             state.modalView.html +
+        '  </div>' +
+        '</section>';
+      return;
+    }
     var active = getActiveBuilding();
     if (!active) {
       root.innerHTML = renderNoBuildingWelcome();
@@ -794,25 +829,58 @@
   }
 
   function closeModal() {
+    var wasOpen = Boolean(state.modalView);
+    var restoreY = state.savedScrollY || 0;
     state.modal = null;
-    var root = document.getElementById('modalRoot');
-    root.className = 'hidden';
-    root.innerHTML = '';
-    syncBodyLock();
+    state.modalView = null;
+    var overlayRoot = document.getElementById('modalRoot');
+    if (overlayRoot) {
+      overlayRoot.className = 'hidden';
+      overlayRoot.setAttribute('aria-hidden', 'true');
+      overlayRoot.removeAttribute('aria-label');
+      overlayRoot.innerHTML = '';
+    }
+    render();
+    if (wasOpen) {
+      try {
+        window.scrollTo(0, restoreY);
+      } catch (_) {
+        // Ignore on older WebView
+      }
+    }
   }
 
-  function openModalHtml(innerHtml) {
-    var root = document.getElementById('modalRoot');
-    root.className = 'modal-backdrop';
-    root.innerHTML = '<div class="modal-sheet"><div class="sheet-handle" aria-hidden="true"></div>' + innerHtml + '</div>';
-    syncBodyLock();
+  function openModalHtml(title, innerHtml) {
+    if (!state.modalView) {
+      state.savedScrollY = (typeof window.scrollY === 'number' ? window.scrollY : 0) ||
+        (document.documentElement && document.documentElement.scrollTop) || 0;
+    }
+    var overlayRoot = document.getElementById('modalRoot');
+    if (overlayRoot) {
+      overlayRoot.className = 'hidden';
+      overlayRoot.setAttribute('aria-hidden', 'true');
+      overlayRoot.innerHTML = '';
+    }
+    state.modalView = {
+      title: title || '',
+      html: innerHtml || ''
+    };
+    render();
+    try {
+      window.scrollTo(0, 0);
+    } catch (_) {
+      // Ignore on older WebView
+    }
+    if (document.documentElement) document.documentElement.scrollTop = 0;
+    if (document.body) document.body.scrollTop = 0;
   }
 
   function openLightbox(src, caption) {
-    if (!src) return;
+    if (!isSafeImageDataUrl(src)) return;
     state.lightboxOpen = true;
     var root = document.getElementById('lightboxRoot');
     root.className = 'lightbox-backdrop';
+    root.setAttribute('aria-hidden', 'false');
     root.innerHTML =
       '<img class="lightbox-img" src="' + esc(src) + '" alt="' + esc(caption || 'تصویر رسید') + '">' +
       (caption ? ('<div class="lightbox-caption">' + esc(caption) + '</div>') : '') +
@@ -824,6 +892,7 @@
     state.lightboxOpen = false;
     var root = document.getElementById('lightboxRoot');
     root.className = 'hidden';
+    root.setAttribute('aria-hidden', 'true');
     root.innerHTML = '';
     syncBodyLock();
   }
@@ -833,15 +902,20 @@
     if (el) {
       el.textContent = msg;
       el.classList.remove('hidden');
+      try {
+        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } catch (_) {
+        // Fallback for older WebView
+      }
     }
   }
 
   function openConfirmModal(title, description, onConfirm, confirmLabel) {
     state.modal = { type: 'confirm', onConfirm: onConfirm };
     openModalHtml(
-      '<h3 class="modal-title">' + esc(title) + '</h3>' +
+      title,
       '<p class="muted" style="font-size:13px;margin-top:0;line-height:1.7;">' + esc(description) + '</p>' +
-      '<div class="btn-row" style="justify-content:flex-end;">' +
+      '<div class="modal-actions">' +
       '  <button type="button" class="btn btn-outline" data-action="close-modal">انصراف</button>' +
       '  <button type="button" class="btn btn-danger" data-action="confirm-modal-ok">' + esc(confirmLabel || 'بله، حذف شود') + '</button>' +
       '</div>'
@@ -851,10 +925,10 @@
   function openNoticeModal(title, text, fileNamePrefix) {
     state.modal = { type: 'notice', text: text, fileNamePrefix: fileNamePrefix || 'peyk_debt_notice' };
     openModalHtml(
-      '<h3 class="modal-title">' + esc(title) + '</h3>' +
+      title,
       '<div class="muted" style="margin-bottom:8px;">این متن آماده کپی و ارسال در گروه یا گفتگوی پیک است.</div>' +
       '<textarea id="noticeTextarea" class="notice-box" readonly>' + esc(text) + '</textarea>' +
-      '<div class="btn-row" style="justify-content:flex-end;">' +
+      '<div class="modal-actions">' +
       '  <button type="button" class="btn btn-outline" data-action="close-modal">بستن</button>' +
       '  <button type="button" class="btn btn-soft" data-action="export-notice-txt">ذخیره فایل متنی</button>' +
       '  <button type="button" class="btn" data-action="copy-notice-text">کپی متن</button>' +
@@ -864,15 +938,16 @@
 
   function openBuildingModal(existing) {
     var b = existing || {};
+    var floorsVal = (b.floors !== undefined && b.floors !== null) ? b.floors : 4;
     state.modal = { type: 'building', id: b.id || null };
     openModalHtml(
-      '<h3 class="modal-title">' + (b.id ? 'ویرایش ساختمان' : 'افزودن ساختمان جدید') + '</h3>' +
+      b.id ? 'ویرایش ساختمان' : 'افزودن ساختمان جدید',
       '<div id="modalFormError" class="form-error hidden"></div>' +
       '<div class="field"><label>نام ساختمان *</label><input id="fBName" type="text" value="' + esc(b.name || '') + '" placeholder="مثلاً برج سرو"></div>' +
       '<div class="field"><label>آدرس</label><input id="fBAddr" type="text" value="' + esc(b.address || '') + '" placeholder="آدرس کوتاه"></div>' +
       '<div class="field-row">' +
       '  <div class="field"><label>نام مدیر</label><input id="fBManager" type="text" value="' + esc(b.managerName || '') + '"></div>' +
-      '  <div class="field"><label>تعداد طبقات</label><input id="fBFloors" type="text" inputmode="numeric" value="' + esc(b.floors || 4) + '"></div>' +
+      '  <div class="field"><label>تعداد طبقات *</label><input id="fBFloors" type="text" inputmode="numeric" value="' + esc(floorsVal) + '"></div>' +
       '</div>' +
       '<div class="field"><label>واحد پول</label>' +
       '  <select id="fBCurrency">' +
@@ -881,7 +956,7 @@
       '  </select>' +
       (b.id ? '  <div class="muted" style="margin-top:4px;">توجه: تغییر واحد پول، مبالغ ثبت‌شده قبلی را به‌صورت خودکار تبدیل نمی‌کند.</div>' : '') +
       '</div>' +
-      '<div class="btn-row" style="justify-content:flex-end;">' +
+      '<div class="modal-actions">' +
       '  <button type="button" class="btn btn-outline" data-action="close-modal">انصراف</button>' +
       '  <button type="button" class="btn" data-action="save-building">ذخیره</button>' +
       '</div>'
@@ -889,16 +964,19 @@
   }
 
   function openBuildingsManagerModal() {
+    var active = getActiveBuilding();
+    var activeId = active ? active.id : null;
     var rows = state.buildings.map(function (b) {
+      var isCurrent = b.id === activeId;
       var unitCnt = state.units.filter(function (u) { return u.buildingId === b.id; }).length;
       return (
         '<div class="list-item">' +
         '  <div class="list-item-head">' +
         '    <div>' +
-        '      <div class="list-item-title">' + esc(b.name) + (b.id === state.selectedBuildingId ? ' <span class="badge badge-primary">فعال</span>' : '') + '</div>' +
+        '      <div class="list-item-title">' + esc(b.name) + (isCurrent ? ' <span class="badge badge-primary">فعال</span>' : '') + '</div>' +
         '      <div class="list-item-meta">' + esc(J.toPersianDigits(unitCnt)) + ' واحد • ' + esc(b.currency || 'تومان') + '</div>' +
         '    </div>' +
-        '    <button type="button" class="btn btn-outline btn-sm" data-action="select-building-modal" data-id="' + esc(b.id) + '">انتخاب</button>' +
+             (isCurrent ? '' : '<button type="button" class="btn btn-outline btn-sm" data-action="select-building-modal" data-id="' + esc(b.id) + '">انتخاب</button>') +
         '  </div>' +
         '  <div class="list-item-actions">' +
         '    <button type="button" class="btn btn-soft btn-sm" data-action="edit-building" data-id="' + esc(b.id) + '">ویرایش</button>' +
@@ -909,9 +987,9 @@
     }).join('') || '<div class="muted">ساختمانی ثبت نشده است.</div>';
 
     openModalHtml(
-      '<h3 class="modal-title">مدیریت ساختمان‌ها</h3>' +
+      'مدیریت ساختمان‌ها',
       rows +
-      '<div class="btn-row" style="margin-top:12px;justify-content:space-between;">' +
+      '<div class="modal-actions space-between">' +
       '  <button type="button" class="btn btn-outline" data-action="close-modal">بستن</button>' +
       '  <button type="button" class="btn" data-action="open-building-modal">+ ساختمان جدید</button>' +
       '</div>'
@@ -920,16 +998,18 @@
 
   function openUnitModal(existing) {
     var u = existing || {};
+    var floorVal = (u.floor !== undefined && u.floor !== null) ? u.floor : 1;
+    var areaVal = (u.area !== undefined && u.area !== null) ? u.area : 100;
     state.modal = { type: 'unit', id: u.id || null };
     openModalHtml(
-      '<h3 class="modal-title">' + (u.id ? 'ویرایش واحد' : 'افزودن واحد جدید') + '</h3>' +
+      u.id ? 'ویرایش واحد' : 'افزودن واحد جدید',
       '<div id="modalFormError" class="form-error hidden"></div>' +
       '<div class="field-row">' +
       '  <div class="field"><label>شماره واحد *</label><input id="fUNum" type="text" value="' + esc(u.number || '') + '" placeholder="مثلاً ۱۰۱"></div>' +
-      '  <div class="field"><label>طبقه * (۰ همکف، منفی زیرزمین)</label><input id="fUFloor" type="text" inputmode="text" value="' + esc(u.floor !== undefined ? u.floor : 1) + '" placeholder="مثلاً 1 یا -1"></div>' +
+      '  <div class="field"><label>طبقه * (۰ همکف، منفی زیرزمین)</label><input id="fUFloor" type="text" inputmode="text" value="' + esc(floorVal) + '" placeholder="مثلاً 1 یا -1"></div>' +
       '</div>' +
       '<div class="field-row">' +
-      '  <div class="field"><label>متراژ (مترمربع) *</label><input id="fUArea" type="text" inputmode="numeric" value="' + esc(u.area || 100) + '"></div>' +
+      '  <div class="field"><label>متراژ (مترمربع) *</label><input id="fUArea" type="text" inputmode="numeric" value="' + esc(areaVal) + '"></div>' +
       '  <div class="field"><label>وضعیت سکونت</label>' +
       '    <select id="fUStatus">' +
              D.OCCUPANCY_STATUSES.map(function (s) {
@@ -941,11 +1021,32 @@
       '<div class="field"><label>نام مالک</label><input id="fUOwner" type="text" value="' + esc(u.ownerName || '') + '"></div>' +
       '<div class="field"><label>نام ساکن / مستأجر</label><input id="fUResident" type="text" value="' + esc(u.residentName || '') + '"></div>' +
       '<div class="field"><label>شماره تماس (اختیاری)</label><input id="fUPhone" type="tel" value="' + esc(u.phone || '') + '"></div>' +
-      '<div class="btn-row" style="justify-content:flex-end;">' +
+      '<div class="modal-actions">' +
       '  <button type="button" class="btn btn-outline" data-action="close-modal">انصراف</button>' +
       '  <button type="button" class="btn" data-action="save-unit">ذخیره واحد</button>' +
       '</div>'
     );
+  }
+
+  function updateCustomChargeTotal() {
+    var totalEl = document.getElementById('customChargeTotal');
+    if (!totalEl) return;
+    var inputs = document.querySelectorAll('.fChargeCustom');
+    var sum = 0;
+    var hasInvalid = false;
+    for (var i = 0; i < inputs.length; i++) {
+      var raw = inputs[i].value.trim();
+      if (!raw) continue;
+      var parsed = J.parseIntegerMoney(raw);
+      if (parsed === null) {
+        hasInvalid = true;
+      } else {
+        sum += parsed;
+      }
+    }
+    totalEl.textContent = hasInvalid
+      ? 'مقدار نامعتبر وجود دارد'
+      : J.formatMoney(sum, activeCurrency());
   }
 
   function openChargeModal() {
@@ -964,7 +1065,7 @@
     }).join('');
 
     openModalHtml(
-      '<h3 class="modal-title">تعریف شارژ ماهانه جدید</h3>' +
+      'تعریف شارژ ماهانه جدید',
       '<div id="modalFormError" class="form-error hidden"></div>' +
       '<div class="field"><label>عنوان دوره</label><input id="fCTitle" type="text" value="شارژ ' + esc(J.jalaliPeriodLabel(curYm)) + '"></div>' +
       '<div class="field-row">' +
@@ -978,9 +1079,12 @@
       '  </div>' +
       '</div>' +
       '<div id="fCTotalWrap" class="field"><label>مبلغ کل شارژ (' + esc(active.currency) + ') *</label><input id="fCTotal" type="text" inputmode="numeric" placeholder="مثلاً 6000000"></div>' +
-      '<div id="fCCustomWrap" class="hidden">' + customInputs + '</div>' +
-      '<div class="muted" style="margin-bottom:10px;">تمام مبالغ به عدد صحیح محاسبه می‌شوند و مانده تقسیم بدون خطا بین واحدها سرشکن می‌گردد.</div>' +
-      '<div class="btn-row" style="justify-content:flex-end;">' +
+      '<div id="fCCustomWrap" class="hidden">' +
+      '  <div class="custom-total-bar"><span>جمع مبالغ سفارشی:</span><span id="customChargeTotal">' + esc(J.formatMoney(0, active.currency)) + '</span></div>' +
+         customInputs +
+      '</div>' +
+      '<div class="muted" style="margin-bottom:4px;">تمام مبالغ به عدد صحیح محاسبه می‌شوند و مانده تقسیم بدون خطا بین واحدها سرشکن می‌گردد.</div>' +
+      '<div class="modal-actions">' +
       '  <button type="button" class="btn btn-outline" data-action="close-modal">انصراف</button>' +
       '  <button type="button" class="btn" data-action="save-charge">محاسبه و ثبت</button>' +
       '</div>'
@@ -1017,13 +1121,13 @@
     }).join('') || '<div class="muted">رکوردی برای این دوره یافت نشد.</div>';
 
     openModalHtml(
-      '<h3 class="modal-title">جزئیات و ویرایش دوره شارژ</h3>' +
+      'جزئیات و ویرایش دوره شارژ',
       '<div id="modalFormError" class="form-error hidden"></div>' +
       '<div class="field"><label>عنوان دوره *</label><input id="fCDTitle" type="text" value="' + esc(period.title || '') + '"></div>' +
       '<div class="muted" style="margin-bottom:10px;">دوره: ' + esc(J.jalaliPeriodLabel(period.periodYm)) + ' • مجموع: ' + esc(J.formatMoney(period.totalAmount, cur)) + '</div>' +
       '<h4 style="margin:8px 0 6px;">سهم هر واحد (' + esc(J.toPersianDigits(items.length)) + ')</h4>' +
       itemsHtml +
-      '<div class="btn-row" style="margin-top:12px;justify-content:flex-end;">' +
+      '<div class="modal-actions">' +
       '  <button type="button" class="btn btn-outline" data-action="close-modal">بستن</button>' +
       '  <button type="button" class="btn" data-action="save-charge-title">ذخیره عنوان</button>' +
       '</div>'
@@ -1055,7 +1159,7 @@
       : '<div id="pDebtHint" class="hint-banner hidden"></div>';
 
     openModalHtml(
-      '<h3 class="modal-title">' + (p ? 'ویرایش پرداخت' : 'ثبت پرداخت جدید') + '</h3>' +
+      p ? 'ویرایش پرداخت' : 'ثبت پرداخت جدید',
       '<div id="modalFormError" class="form-error hidden"></div>' +
       '<div class="field"><label>انتخاب واحد *</label>' +
       '  <select id="fPUnit">' +
@@ -1071,7 +1175,7 @@
       '</div>' +
       '<div class="field"><label>شماره پیگیری (اختیاری)</label><input id="fPRef" type="text" value="' + esc((p && p.reference) || '') + '" placeholder="کد پیگیری بانکی یا نقدی"></div>' +
       '<div class="field"><label>توضیحات</label><textarea id="fPNotes" placeholder="توضیح اختیاری">' + esc((p && p.notes) || '') + '</textarea></div>' +
-      '<div class="btn-row" style="justify-content:flex-end;">' +
+      '<div class="modal-actions">' +
       '  <button type="button" class="btn btn-outline" data-action="close-modal">انصراف</button>' +
       '  <button type="button" class="btn btn-success" data-action="save-payment">' + (p ? 'ذخیره تغییرات' : 'ثبت پرداخت') + '</button>' +
       '</div>'
@@ -1113,14 +1217,14 @@
         }).join('');
 
     openModalHtml(
-      '<h3 class="modal-title">سوابق مالی واحد ' + esc(u.number) + '</h3>' +
+      'سوابق مالی واحد ' + u.number,
       '<div class="stats-grid">' +
       '  <div class="stat-box"><div class="stat-label">کل شارژ</div><div class="stat-val">' + esc(J.formatMoney(row ? row.charged : 0, cur)) + '</div></div>' +
       '  <div class="stat-box"><div class="stat-label">مانده بدهی</div><div class="stat-val ' + (row && row.debt > 0 ? 'danger' : 'success') + '">' + esc(J.formatMoney(row ? row.debt : 0, cur)) + '</div></div>' +
       '</div>' +
       '<h4 style="margin:8px 0 6px;">پرداخت‌های ثبت‌شده (' + esc(J.toPersianDigits(unitPayments.length)) + ')</h4>' + payHtml +
       '<h4 style="margin:12px 0 6px;">شارژهای منظور‌شده (' + esc(J.toPersianDigits(unitCharges.length)) + ')</h4>' + chargeHtml +
-      '<div class="btn-row" style="margin-top:12px;justify-content:space-between;">' +
+      '<div class="modal-actions space-between">' +
       '  <div class="btn-row">' +
       '    <button type="button" class="btn btn-outline btn-sm" data-action="close-modal">بستن</button>' +
       '    <button type="button" class="btn btn-soft btn-sm" data-action="open-unit-notice" data-unit-id="' + esc(u.id) + '">اعلان بدهی</button>' +
@@ -1134,10 +1238,11 @@
     var e = existing || {};
     var active = getActiveBuilding();
     var todayJ = J.toEnglishDigits(J.isoToJalaliString(e.date || J.todayIso(), false));
-    state.modal = { type: 'expense', id: e.id || null, receiptDataUrl: e.receiptDataUrl || null };
+    var safeReceipt = isSafeImageDataUrl(e.receiptDataUrl) ? e.receiptDataUrl : null;
+    state.modal = { type: 'expense', id: e.id || null, receiptDataUrl: safeReceipt };
 
     openModalHtml(
-      '<h3 class="modal-title">' + (e.id ? 'ویرایش هزینه' : 'ثبت هزینه جدید') + '</h3>' +
+      e.id ? 'ویرایش هزینه' : 'ثبت هزینه جدید',
       '<div id="modalFormError" class="form-error hidden"></div>' +
       '<div class="field"><label>عنوان هزینه *</label><input id="fETitle" type="text" value="' + esc(e.title || '') + '" placeholder="مثلاً تعمیر آسانسور"></div>' +
       '<div class="field-row">' +
@@ -1148,7 +1253,7 @@
              }).join('') +
       '    </select>' +
       '  </div>' +
-      '  <div class="field"><label>مبلغ (' + esc(active ? active.currency : 'تومان') + ') *</label><input id="fEAmount" type="text" inputmode="numeric" value="' + esc(e.amount || '') + '"></div>' +
+      '  <div class="field"><label>مبلغ (' + esc(active ? active.currency : 'تومان') + ') *</label><input id="fEAmount" type="text" inputmode="numeric" value="' + esc((e.amount !== undefined && e.amount !== null) ? e.amount : '') + '"></div>' +
       '</div>' +
       '<div class="field"><label>تاریخ (شمسی یا میلادی) *</label><input id="fEDate" type="text" value="' + esc(todayJ) + '"></div>' +
       '<div class="field"><label>توضیحات</label><textarea id="fENotes">' + esc(e.notes || '') + '</textarea></div>' +
@@ -1156,11 +1261,11 @@
       '  <label>تصویر رسید (اختیاری)</label>' +
       '  <div class="btn-row">' +
       '    <button type="button" class="btn btn-soft btn-sm" data-action="pick-receipt">انتخاب تصویر رسید</button>' +
-      '    <button type="button" class="btn btn-outline btn-sm' + (e.receiptDataUrl ? '' : ' hidden') + '" id="btnRemoveReceipt" data-action="remove-receipt">حذف رسید</button>' +
+      '    <button type="button" class="btn btn-outline btn-sm' + (safeReceipt ? '' : ' hidden') + '" id="btnRemoveReceipt" data-action="remove-receipt">حذف رسید</button>' +
       '  </div>' +
-      '  <img id="receiptPreview" class="receipt-preview' + (e.receiptDataUrl ? '' : ' hidden') + '" style="margin-top:8px;" src="' + esc(e.receiptDataUrl || '') + '" alt="پیش‌نمایش رسید">' +
+      '  <img id="receiptPreview" class="receipt-preview' + (safeReceipt ? '' : ' hidden') + '" style="margin-top:8px;"' + (safeReceipt ? (' src="' + esc(safeReceipt) + '"') : '') + ' alt="پیش‌نمایش رسید">' +
       '</div>' +
-      '<div class="btn-row" style="justify-content:flex-end;">' +
+      '<div class="modal-actions">' +
       '  <button type="button" class="btn btn-outline" data-action="close-modal">انصراف</button>' +
       '  <button type="button" class="btn" data-action="save-expense">ذخیره هزینه</button>' +
       '</div>'
@@ -1170,10 +1275,11 @@
   function openMaintenanceModal(existing) {
     var m = existing || {};
     var todayJ = J.toEnglishDigits(J.isoToJalaliString(m.date || J.todayIso(), false));
+    var costVal = (m.cost !== undefined && m.cost !== null && m.cost !== 0) ? m.cost : '';
     state.modal = { type: 'maintenance', id: m.id || null };
 
     openModalHtml(
-      '<h3 class="modal-title">' + (m.id ? 'ویرایش درخواست تعمیر' : 'ثبت درخواست تعمیر جدید') + '</h3>' +
+      m.id ? 'ویرایش درخواست تعمیر' : 'ثبت درخواست تعمیر جدید',
       '<div id="modalFormError" class="form-error hidden"></div>' +
       '<div class="field"><label>محل خرابی *</label><input id="fMLoc" type="text" value="' + esc(m.location || '') + '" placeholder="مثلاً لابی یا پارکینگ"></div>' +
       '<div class="field"><label>شرح مشکل *</label><textarea id="fMDesc">' + esc(m.description || '') + '</textarea></div>' +
@@ -1187,8 +1293,8 @@
       '    </select>' +
       '  </div>' +
       '</div>' +
-      '<div class="field"><label>هزینه اختیاری (' + esc(activeCurrency()) + ')</label><input id="fMCost" type="text" inputmode="numeric" value="' + esc(m.cost || '') + '"></div>' +
-      '<div class="btn-row" style="justify-content:flex-end;">' +
+      '<div class="field"><label>هزینه اختیاری (' + esc(activeCurrency()) + ')</label><input id="fMCost" type="text" inputmode="numeric" value="' + esc(costVal) + '"></div>' +
+      '<div class="modal-actions">' +
       '  <button type="button" class="btn btn-outline" data-action="close-modal">انصراف</button>' +
       '  <button type="button" class="btn" data-action="save-maintenance">ذخیره</button>' +
       '</div>'
@@ -1268,12 +1374,13 @@
     var active = getActiveBuilding();
     if (!active) return;
     var bUnits = state.units.filter(function (u) { return u.buildingId === active.id; });
-    var periodYm = J.toEnglishDigits(document.getElementById('fCPeriod').value || '').trim().replace(/\//g, '-');
-    var ymMatch = /^(\d{4})-(\d{2})$/.exec(periodYm);
+    var rawPeriod = J.toEnglishDigits(document.getElementById('fCPeriod').value || '').trim().replace(/\//g, '-');
+    var ymMatch = /^(\d{4})-(\d{1,2})$/.exec(rawPeriod);
     var ymMonth = ymMatch ? parseInt(ymMatch[2], 10) : 0;
     if (!ymMatch || ymMonth < 1 || ymMonth > 12) {
       return setFormError('دوره شمسی باید به فرمت YYYY-MM با ماه ۰۱ تا ۱۲ باشد (مثلاً 1405-10).');
     }
+    var periodYm = ymMatch[1] + '-' + (ymMonth < 10 ? ('0' + ymMonth) : String(ymMonth));
     var title = D.sanitizeText(document.getElementById('fCTitle').value, 80) || ('شارژ ' + J.jalaliPeriodLabel(periodYm));
     var mode = document.getElementById('fCMode').value;
 
@@ -1538,6 +1645,11 @@
       'این فایل شامل ' + J.toPersianDigits(previewCount) + ' رکورد است. با تأیید، تمام اطلاعات فعلی مدیریت ساختمان جایگزین خواهند شد.',
       async function () {
         var res = await window.PeykPlugin.storage.importBackup(picked.content);
+        state.unitSearch = '';
+        state.expenseSearch = '';
+        state.expenseCategoryFilter = 'all';
+        state.chargeFilter = 'all';
+        state.maintenanceFilter = 'all';
         await loadAllData();
         render();
         showToast('بازیابی کامل شد (' + J.toPersianDigits(res.count) + ' رکورد).', 'success');
@@ -1759,7 +1871,7 @@
       if (action === 'open-lightbox') {
         var lbId = el.getAttribute('data-id');
         var lbExp = state.expenses.find(function (x) { return x.id === lbId; });
-        if (lbExp && lbExp.receiptDataUrl) {
+        if (lbExp && isSafeImageDataUrl(lbExp.receiptDataUrl)) {
           return openLightbox(lbExp.receiptDataUrl, lbExp.title + ' • ' + J.formatMoney(lbExp.amount, activeCurrency()));
         }
         return;
@@ -1780,13 +1892,15 @@
       }
       if (action === 'pick-receipt') {
         var picked = await window.PeykPlugin.media.pickImage();
-        if (picked && picked.selected && picked.dataUrl && state.modal && state.modal.type === 'expense') {
+        if (picked && picked.selected && isSafeImageDataUrl(picked.dataUrl) && state.modal && state.modal.type === 'expense') {
           state.modal.receiptDataUrl = picked.dataUrl;
           var prev = document.getElementById('receiptPreview');
           var rm = document.getElementById('btnRemoveReceipt');
-          if (prev) { prev.src = picked.dataUrl; prev.classList.remove('hidden'); }
+          if (prev) { prev.setAttribute('src', picked.dataUrl); prev.classList.remove('hidden'); }
           if (rm) rm.classList.remove('hidden');
           showToast('تصویر رسید پیوست شد.', 'success');
+        } else if (picked && picked.selected && !isSafeImageDataUrl(picked.dataUrl)) {
+          showToast('فرمت تصویر انتخاب‌شده معتبر نیست.', 'error');
         }
         return;
       }
@@ -1794,7 +1908,7 @@
         state.modal.receiptDataUrl = null;
         var pEl = document.getElementById('receiptPreview');
         var rmBtn = document.getElementById('btnRemoveReceipt');
-        if (pEl) { pEl.src = ''; pEl.classList.add('hidden'); }
+        if (pEl) { pEl.removeAttribute('src'); pEl.classList.add('hidden'); }
         if (rmBtn) rmBtn.classList.add('hidden');
         return;
       }
@@ -1876,7 +1990,7 @@
       if (navBtn) {
         state.tab = navBtn.getAttribute('data-nav') || 'dashboard';
         render();
-        window.scrollTo({ top: 0, behavior: 'auto' });
+        try { window.scrollTo(0, 0); } catch (_) {}
         return;
       }
       var actionEl = ev.target.closest('[data-action]');
@@ -1899,6 +2013,8 @@
       } else if (ev.target.id === 'expenseSearchInput') {
         state.expenseSearch = ev.target.value;
         updateExpensesListOnly();
+      } else if (ev.target.classList && ev.target.classList.contains('fChargeCustom')) {
+        updateCustomChargeTotal();
       }
     });
 
@@ -1924,7 +2040,7 @@
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') {
         if (state.lightboxOpen) closeLightbox();
-        else if (state.modal) closeModal();
+        else if (state.modalView || state.modal) closeModal();
       } else if ((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.getAttribute && ev.target.getAttribute('role') === 'button') {
         var act = ev.target.getAttribute('data-action');
         if (act) {

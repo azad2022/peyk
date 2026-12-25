@@ -40,15 +40,15 @@ private val destroyedPluginWebViews: MutableSet<WebView> =
     Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<WebView, Boolean>()))
 
 /**
- * Hardened WebView host for Peyk plugins.
+ * Hardened WebView host for Peyk plugins (Engine v2).
  *
  * Security guarantees:
- * - Serves plugin files strictly from `https://peykplugin.local/<token>/...` via [WebViewAssetLoader].
+ * - True per-plugin origin isolation: `https://<pluginLabel>.peykplugin.local/` via [WebViewAssetLoader].
  * - Zero `file://` access (`allowFileAccess = false`, `allowContentAccess = false`).
- * - Communicates ONLY via `WebViewCompat.addWebMessageListener` bound to `https://peykplugin.local`.
- * - Fails CLOSED if `WebViewFeature.WEB_MESSAGE_LISTENER` is unsupported (never falls back to `@JavascriptInterface`).
- * - Enforces strict CSP (`connect-src 'none'`) and blocks all external/network/navigation requests.
- * - Isolates renderer crashes via `onRenderProcessGone`.
+ * - Communicates ONLY via `WebViewCompat.addWebMessageListener` bound to the exact plugin origin.
+ * - Fails CLOSED if `WebViewFeature.WEB_MESSAGE_LISTENER` is unsupported.
+ * - Enforces strict CSP (`connect-src 'none'`), serves bundled Peyk UI Kit CSS, rate-limits bridge calls,
+ *   and logs isolated runtime errors to [PluginErrorLogRepository].
  */
 class PluginWebViewRuntime(
     private val plugin: InstalledPluginEntity,
@@ -56,18 +56,37 @@ class PluginWebViewRuntime(
     private val storageRepository: PluginStorageRepository,
     private val lifecycleController: PluginLifecycleController,
     private val hostDelegate: PluginHostCapabilityDelegate,
+    private val scopeKey: String = PeykPluginConstants.PERSONAL_SCOPE_KEY,
+    private val chatId: String? = null,
+    private val sessionId: String? = null,
+    private val sessionManager: PluginSessionManager? = null,
+    private val eventBus: PluginEventBus? = null,
+    private val taskScheduler: PluginTaskScheduler? = null,
+    private val errorLogRepository: PluginErrorLogRepository? = null,
     private val useSoftwareLayer: Boolean = false,
     private val initialBackgroundColor: Int = Color.WHITE,
-    private val onRendererProcessGone: (() -> Unit)? = null
+    private val onRendererProcessGone: (() -> Unit)? = null,
+    private val pluginStateProvider: (suspend () -> InstalledPluginEntity?)? = null
 ) {
     private val runtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val pluginToken: String = PluginPackageManager.sanitizeFolderName(plugin.pluginId)
+    private val pluginLabel: String = buildIsolatedOriginLabel(plugin.pluginId)
+    private val isolatedHost: String = "$pluginLabel.${PeykPluginConstants.VIRTUAL_HOST}"
+    private val isolatedOrigin: String = "https://$isolatedHost"
     private val extractDir: File = File(plugin.extractDir)
+
     private val dispatcher = PluginBridgeDispatcher(
         plugin = plugin,
         permissionManager = permissionManager,
         storageRepository = storageRepository,
-        hostDelegate = hostDelegate
+        hostDelegate = hostDelegate,
+        scopeKey = scopeKey,
+        chatId = chatId,
+        sessionId = sessionId,
+        sessionManager = sessionManager,
+        eventBus = eventBus,
+        taskScheduler = taskScheduler,
+        errorLogRepository = errorLogRepository,
+        pluginStateProvider = pluginStateProvider
     )
 
     private var webView: WebView? = null
@@ -76,16 +95,17 @@ class PluginWebViewRuntime(
     fun checkRuntimeSupport(): Boolean =
         WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
 
-    fun getEntryUrl(): String =
-        "${PeykPluginConstants.VIRTUAL_ORIGIN}/$pluginToken/${plugin.entryPoint}"
+    fun getEntryUrl(): String = "$isolatedOrigin/${plugin.entryPoint}"
 
-    /**
-     * Creates and configures the sandboxed WebView, or returns null while updating
-     * [lifecycleController] to [PluginLifecyclePhase.UNSUPPORTED_WEBVIEW] if required
-     * `androidx.webkit` security features are missing on this device.
-     */
     @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
     fun createWebView(context: Context): WebView? {
+        if (!plugin.isEnabled) {
+            lifecycleController.markError(
+                plugin.pluginId,
+                "این افزونه توسط شما غیرفعال شده است. برای اجرا ابتدا آن را از مرکز افزونه‌ها فعال کنید."
+            )
+            return null
+        }
         if (!checkRuntimeSupport()) {
             lifecycleController.markUnsupportedWebView(
                 plugin.pluginId,
@@ -93,7 +113,6 @@ class PluginWebViewRuntime(
             )
             return null
         }
-
         if (!extractDir.exists() || !extractDir.isDirectory) {
             lifecycleController.markError(
                 plugin.pluginId,
@@ -101,7 +120,6 @@ class PluginWebViewRuntime(
             )
             return null
         }
-
         val entryFile = PluginArchiveSecurity.resolveSafeAssetFile(extractDir, plugin.entryPoint)
         if (entryFile == null) {
             lifecycleController.markError(
@@ -113,12 +131,20 @@ class PluginWebViewRuntime(
 
         lifecycleController.beginLoading(plugin.pluginId)
 
+        val uiKitCss = runCatching {
+            context.assets.open("plugins/sdk/peyk-ui-kit.css").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("")
+
         val assetLoader = WebViewAssetLoader.Builder()
-            .setDomain(PeykPluginConstants.VIRTUAL_HOST)
-            .addPathHandler("/$pluginToken/", PluginScopedPathHandler(extractDir, pluginToken, plugin.entryPoint))
+            .setDomain(isolatedHost)
+            .addPathHandler("/", PluginScopedPathHandler(extractDir, plugin.entryPoint, uiKitCss))
             .build()
 
         val view = WebView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
             setBackgroundColor(initialBackgroundColor)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
@@ -128,7 +154,7 @@ class PluginWebViewRuntime(
             }
             settings.apply {
                 javaScriptEnabled = true
-                domStorageEnabled = false // Plugin storage MUST go through PeykPlugin.storage
+                domStorageEnabled = false
                 databaseEnabled = false
                 allowFileAccess = false
                 allowContentAccess = false
@@ -141,8 +167,7 @@ class PluginWebViewRuntime(
                 setSupportZoom(false)
                 builtInZoomControls = false
                 displayZoomControls = false
-                useWideViewPort = true
-                loadWithOverviewMode = true
+                loadsImagesAutomatically = true
                 cacheMode = WebSettings.LOAD_NO_CACHE
                 blockNetworkLoads = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -161,12 +186,8 @@ class PluginWebViewRuntime(
                 ): WebResourceResponse {
                     val uri = request?.url ?: return blockedResponse()
                     if (!uri.scheme.equals("https", ignoreCase = true) ||
-                        !uri.host.equals(PeykPluginConstants.VIRTUAL_HOST, ignoreCase = true)
+                        !uri.host.equals(isolatedHost, ignoreCase = true)
                     ) {
-                        return blockedResponse()
-                    }
-                    val path = uri.path ?: return blockedResponse()
-                    if (!path.startsWith("/$pluginToken/")) {
                         return blockedResponse()
                     }
                     return assetLoader.shouldInterceptRequest(uri) ?: blockedResponse()
@@ -177,20 +198,17 @@ class PluginWebViewRuntime(
                     request: WebResourceRequest?
                 ): Boolean {
                     val uri = request?.url ?: return true
-                    val path = uri.path ?: return true
                     val isAllowedOrigin = uri.scheme.equals("https", ignoreCase = true) &&
-                        uri.host.equals(PeykPluginConstants.VIRTUAL_HOST, ignoreCase = true) &&
-                        path.startsWith("/$pluginToken/")
+                        uri.host.equals(isolatedHost, ignoreCase = true)
                     if (!isAllowedOrigin) return true
-                    // Only permit main-frame navigation to HTML documents (prevents SVG script navigation)
-                    val rel = path.removePrefix("/$pluginToken/").trimStart('/')
+                    val rel = (uri.path ?: "").trimStart('/')
                     val ext = rel.substringAfterLast('.', "").lowercase(Locale.ROOT)
                     return !(rel.isEmpty() || ext == "html" || ext == "htm")
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    if (!isDestroyed && url?.startsWith("${PeykPluginConstants.VIRTUAL_ORIGIN}/$pluginToken/") == true) {
+                    if (!isDestroyed && url?.startsWith("$isolatedOrigin/") == true) {
                         lifecycleController.markRunning(plugin.pluginId)
                     }
                 }
@@ -201,10 +219,11 @@ class PluginWebViewRuntime(
                     error: WebResourceError?
                 ) {
                     if (request?.isForMainFrame == true) {
-                        lifecycleController.markError(
-                            plugin.pluginId,
-                            "خطا در بارگذاری افزونه: ${error?.description ?: "خطای نامشخص"}"
-                        )
+                        val msg = "خطا در بارگذاری افزونه: ${error?.description ?: "خطای نامشخص"}"
+                        runtimeScope.launch {
+                            errorLogRepository?.recordError(plugin.pluginId, "runtime", "PAGE_LOAD_ERROR", msg)
+                        }
+                        lifecycleController.markError(plugin.pluginId, msg)
                     }
                 }
 
@@ -214,20 +233,23 @@ class PluginWebViewRuntime(
                 ): Boolean {
                     val didCrash = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         detail?.didCrash() ?: true
-                    } else {
-                        true
-                    }
+                    } else true
                     val priorityAtExit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         detail?.rendererPriorityAtExit() ?: -1
-                    } else {
-                        -1
-                    }
+                    } else -1
                     Log.w(
                         PLUGIN_RUNTIME_TAG,
                         "Plugin WebView renderer terminated (plugin=${plugin.pluginId}, didCrash=$didCrash, priority=$priorityAtExit)"
                     )
+                    val logRepo = errorLogRepository
+                    val pid = plugin.pluginId
                     isDestroyed = true
                     runtimeScope.cancel()
+                    if (logRepo != null) {
+                        CoroutineScope(Dispatchers.IO).launch {
+                            logRepo.recordError(pid, "runtime", "RENDERER_GONE", "موتور اجرای افزونه متوقف شد (didCrash=$didCrash)")
+                        }
+                    }
                     if (webView === view) webView = null
                     destroyWebViewSafely(view, rendererAlreadyGone = true)
                     val handler = onRendererProcessGone
@@ -235,30 +257,37 @@ class PluginWebViewRuntime(
                         handler()
                     } else {
                         lifecycleController.markError(
-                            plugin.pluginId,
+                            pid,
                             "موتور اجرای افزونه متوقف شد (Renderer crash). برای ادامه افزونه را مجدداً باز کنید."
                         )
                     }
-                    return true // Host app survives!
+                    return true
                 }
             }
 
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                    // Consume cleanly without leaking plugin payloads into global logs
+                    if (consoleMessage?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        val errText = consoleMessage.message().orEmpty().take(300)
+                        if (errText.isNotBlank()) {
+                            runtimeScope.launch {
+                                errorLogRepository?.recordError(plugin.pluginId, "runtime", "JS_ERROR", errText)
+                            }
+                        }
+                    }
                     return true
                 }
             }
         }
 
-        // Strict origin-bound WebMessageListener — NO unrestricted @JavascriptInterface
+        // Strict per-plugin isolated origin-bound WebMessageListener
         WebViewCompat.addWebMessageListener(
             view,
             PeykPluginConstants.WEB_MESSAGE_OBJECT_NAME,
-            setOf(PeykPluginConstants.VIRTUAL_ORIGIN)
+            setOf(isolatedOrigin)
         ) { _, message, sourceOrigin, isMainFrame, replyProxy ->
             if (isDestroyed || !isMainFrame) return@addWebMessageListener
-            if (sourceOrigin.toString() != PeykPluginConstants.VIRTUAL_ORIGIN) {
+            if (sourceOrigin.toString().trimEnd('/').lowercase(Locale.ROOT) != isolatedOrigin.lowercase(Locale.ROOT)) {
                 return@addWebMessageListener
             }
             val raw = message.data ?: return@addWebMessageListener
@@ -279,6 +308,7 @@ class PluginWebViewRuntime(
         }
 
         webView = view
+        runCatching { view.clearCache(true) }
         view.loadUrl(getEntryUrl())
         return view
     }
@@ -297,21 +327,14 @@ class PluginWebViewRuntime(
         }
     }
 
-    fun canGoBackInPlugin(): Boolean =
-        !isDestroyed && (webView?.canGoBack() == true)
+    fun canGoBackInPlugin(): Boolean = !isDestroyed && (webView?.canGoBack() == true)
+    fun goBackInPlugin() { webView?.goBack() }
 
-    fun goBackInPlugin() {
-        webView?.goBack()
-    }
-
-    /**
-     * Reloads the active WebView. Returns false if the WebView is missing (e.g. after renderer crash)
-     * so the host screen can recreate the runtime and WebView cleanly.
-     */
     fun reload(): Boolean {
         val current = webView
         if (isDestroyed || current == null) return false
         lifecycleController.beginLoading(plugin.pluginId)
+        runCatching { current.clearCache(true) }
         current.loadUrl(getEntryUrl())
         return true
     }
@@ -338,10 +361,7 @@ class PluginWebViewRuntime(
                 }
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                     runCatching {
-                        WebViewCompat.removeWebMessageListener(
-                            view,
-                            PeykPluginConstants.WEB_MESSAGE_OBJECT_NAME
-                        )
+                        WebViewCompat.removeWebMessageListener(view, PeykPluginConstants.WEB_MESSAGE_OBJECT_NAME)
                     }
                 }
                 view.webChromeClient = null
@@ -351,11 +371,7 @@ class PluginWebViewRuntime(
                 view.destroy()
             }
         }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            teardown()
-        } else {
-            Handler(Looper.getMainLooper()).post { teardown() }
-        }
+        if (Looper.myLooper() == Looper.getMainLooper()) teardown() else Handler(Looper.getMainLooper()).post { teardown() }
     }
 
     private fun blockedResponse(): WebResourceResponse =
@@ -368,14 +384,10 @@ class PluginWebViewRuntime(
             ByteArrayInputStream(ByteArray(0))
         )
 
-    /**
-     * Resolves virtual URLs strictly inside the single plugin's extracted folder.
-     * Injects CSP and the `PeykPlugin` SDK script into HTML entry documents.
-     */
     private class PluginScopedPathHandler(
         private val extractDir: File,
-        private val pluginToken: String,
-        private val entryPoint: String
+        private val entryPoint: String,
+        private val uiKitCss: String
     ) : WebViewAssetLoader.PathHandler {
         override fun handle(path: String): WebResourceResponse? {
             val cleanPath = path.trimStart('/')
@@ -394,16 +406,27 @@ class PluginWebViewRuntime(
                     ByteArrayInputStream(PeykPluginSdkScript.JS_SOURCE.toByteArray(Charsets.UTF_8))
                 )
             }
+            if (cleanPath == PeykPluginConstants.UI_KIT_CSS_PATH) {
+                return WebResourceResponse(
+                    "text/css",
+                    "UTF-8",
+                    200,
+                    "OK",
+                    commonHeaders,
+                    ByteArrayInputStream(uiKitCss.toByteArray(Charsets.UTF_8))
+                )
+            }
 
             val effectiveRel = cleanPath.ifEmpty { entryPoint }
-            val file = PluginArchiveSecurity.resolveSafeAssetFile(extractDir, effectiveRel)
-                ?: return null
+            val file = PluginArchiveSecurity.resolveSafeAssetFile(extractDir, effectiveRel) ?: return null
             val mime = guessMimeType(effectiveRel)
-            val isHtml = mime == "text/html"
-
-            return if (isHtml) {
+            return if (mime == "text/html") {
                 val rawHtml = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return null
-                val injectedHtml = injectSecurityAndSdk(rawHtml, "/$pluginToken/${PeykPluginConstants.SDK_SCRIPT_PATH}")
+                val injectedHtml = injectSecurityAndSdk(
+                    html = rawHtml,
+                    sdkSrc = "/${PeykPluginConstants.SDK_SCRIPT_PATH}",
+                    uiKitHref = "/${PeykPluginConstants.UI_KIT_CSS_PATH}"
+                )
                 WebResourceResponse(
                     "text/html",
                     "UTF-8",
@@ -425,9 +448,10 @@ class PluginWebViewRuntime(
             }
         }
 
-        private fun injectSecurityAndSdk(html: String, sdkSrc: String): String {
+        private fun injectSecurityAndSdk(html: String, sdkSrc: String, uiKitHref: String): String {
             val injection = """
                 <meta http-equiv="Content-Security-Policy" content="${PeykPluginSdkScript.CSP_POLICY}">
+                <link rel="stylesheet" href="$uiKitHref">
                 <script src="$sdkSrc"></script>
             """.trimIndent()
             val headRegex = Regex("<head(\\s[^>]*)?>", RegexOption.IGNORE_CASE)
@@ -456,6 +480,22 @@ class PluginWebViewRuntime(
                 "txt", "csv" -> "text/plain"
                 else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
             }
+        }
+    }
+
+    companion object {
+        /**
+         * Converts a plugin ID into a strict DNS-safe label for true per-plugin origin isolation.
+         */
+        fun buildIsolatedOriginLabel(pluginId: String): String {
+            val hash = PluginArchiveSecurity.sha256Hex(pluginId.toByteArray(Charsets.UTF_8)).take(8)
+            val slug = pluginId.lowercase(Locale.ROOT)
+                .replace(Regex("[^a-z0-9]"), "-")
+                .replace(Regex("-+"), "-")
+                .trim('-')
+                .take(40)
+                .ifEmpty { "plugin" }
+            return "p-$slug-$hash"
         }
     }
 }

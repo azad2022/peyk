@@ -151,7 +151,9 @@ fun TelegramMessageBubble(
     onShowActions: (MessageEntity) -> Unit,
     onApproveDownload: (MessageEntity) -> Unit = {},
     onDeclineDownload: (MessageEntity) -> Unit = {},
-    onInviteLinkClick: (String) -> Unit = {}
+    onInviteLinkClick: (String) -> Unit = {},
+    installedPluginIds: Set<String> = emptySet(),
+    onPluginCardAction: (com.example.plugins.PluginCardPayload, com.example.plugins.PluginCardAction?) -> Unit = { _, _ -> }
 ) {
     val palette = LocalChatPalette.current
     val haptics = LocalHapticFeedback.current
@@ -929,6 +931,25 @@ fun TelegramMessageBubble(
                                 }
                             } else {
                                 Text(text = "📊 ${message.content}", color = textColor)
+                            }
+                        }
+
+                        MessageType.PLUGIN_CARD -> {
+                            val card = remember(message.pluginCardJson) { decodePluginCard(message.pluginCardJson) }
+                            if (card != null) {
+                                PluginCardBubbleContent(
+                                    card = card,
+                                    isPluginInstalled = card.pluginId in installedPluginIds,
+                                    textColor = textColor,
+                                    metaColor = metaColor,
+                                    onActionClick = onPluginCardAction
+                                )
+                            } else {
+                                Text(
+                                    text = "🧩 ${message.content.ifBlank { "کارت افزونه" }}",
+                                    color = textColor,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
                             }
                         }
 

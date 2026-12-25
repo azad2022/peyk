@@ -157,6 +157,11 @@ fun ChatScreen(
     onOpenMediaViewer: (filePath: String, title: String, isVideo: Boolean) -> Unit,
     onOpenGames: () -> Unit = {},
     onOpenBots: () -> Unit = {},
+    onOpenPluginsHub: () -> Unit = {},
+    onLaunchPlugin: (pluginId: String, chatId: String?, sessionId: String?) -> Unit = { _, _, _ -> },
+    installedPlugins: List<com.example.data.local.InstalledPluginEntity> = emptyList(),
+    enabledPluginIdsInChat: Set<String> = emptySet(),
+    onTogglePluginInChat: (pluginId: String, enabled: Boolean) -> Unit = { _, _ -> },
     onOpenChat: (String) -> Unit = {},
     completedSpotlightSections: Set<String> = emptySet(),
     isPreferencesHydrated: Boolean = false,
@@ -194,6 +199,7 @@ fun ChatScreen(
     var showApkPickerSheet by remember { mutableStateOf(false) }
     var showPollDialog by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showPluginToolsSheet by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var actionTargetMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var forwardTargetMessage by remember { mutableStateOf<MessageEntity?>(null) }
@@ -599,6 +605,14 @@ fun ChatScreen(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("ابزارهای افزونه") },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showPluginToolsSheet = true
+                                    },
+                                    modifier = Modifier.testTag("menu_plugin_tools_item")
+                                )
+                                DropdownMenuItem(
                                     text = {
                                         Text(
                                             if (visualStyle == ChatVisualStyle.TELEGRAM) {
@@ -863,6 +877,16 @@ fun ChatScreen(
                                     senderPeerId = msg.senderId,
                                     onOpenRoom = onOpenChat
                                 )
+                            },
+                            installedPluginIds = remember(installedPlugins) { installedPlugins.map { it.pluginId }.toSet() },
+                            onPluginCardAction = { card, action ->
+                                val isInstalled = installedPlugins.any { it.pluginId == card.pluginId }
+                                if (!isInstalled) {
+                                    onOpenPluginsHub()
+                                } else {
+                                    val sid = action?.sessionId ?: card.sessionId
+                                    onLaunchPlugin(card.pluginId, uiState.chat?.peerId, sid)
+                                }
                             }
                         )
                     }
@@ -1498,6 +1522,23 @@ fun ChatScreen(
                     Text("انصراف")
                 }
             }
+        )
+    }
+
+    if (showPluginToolsSheet) {
+        val canManage = if (uiState.isChannel || uiState.chat?.onlyAdminsCanPost == true) {
+            uiState.chat?.myRole == com.example.data.local.MemberRole.OWNER ||
+                uiState.chat?.myRole == com.example.data.local.MemberRole.ADMIN
+        } else true
+        com.example.ui.components.ChatPluginToolsSheet(
+            isChannel = uiState.isChannel,
+            canManageRoomPlugins = canManage,
+            installedPlugins = installedPlugins,
+            enabledPluginIds = enabledPluginIdsInChat,
+            onTogglePluginForChat = onTogglePluginInChat,
+            onLaunchPlugin = { pid -> onLaunchPlugin(pid, uiState.chat?.peerId, null) },
+            onOpenPluginsHub = onOpenPluginsHub,
+            onDismiss = { showPluginToolsSheet = false }
         )
     }
 }

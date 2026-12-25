@@ -7,10 +7,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.data.local.ChatPluginConfigEntity
 import com.example.data.local.InstalledPluginEntity
+import com.example.data.local.PluginErrorLogEntity
+import com.example.data.local.PluginSessionEntity
 import com.example.plugins.PendingPluginPreview
 import com.example.plugins.PeykPluginConstants
+import com.example.plugins.PluginCapability
 import com.example.plugins.PluginPackageManager
+import com.example.plugins.PluginPermissionManager
 import com.example.plugins.PluginStorageRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,11 +26,16 @@ import kotlinx.coroutines.launch
 data class PluginUiItem(
     val entity: InstalledPluginEntity,
     val storageRecordCount: Int = 0,
-    val storageSizeBytes: Long = 0L
+    val storageSizeBytes: Long = 0L,
+    val activeRoomCount: Int = 0,
+    val effectiveCapabilities: Set<PluginCapability>? = null
 )
 
 data class PluginsHubUiState(
     val plugins: List<PluginUiItem> = emptyList(),
+    val activeSessions: List<PluginSessionEntity> = emptyList(),
+    val errorLogs: List<PluginErrorLogEntity> = emptyList(),
+    val chatConfigs: List<ChatPluginConfigEntity> = emptyList(),
     val isBusy: Boolean = false,
     val pendingPreview: PendingPluginPreview? = null,
     val feedbackMessage: String? = null
@@ -42,16 +52,59 @@ class PluginsViewModel(
 
     init {
         viewModelScope.launch {
-            packageManager.installedPluginsFlow.collect { entities ->
-                val items = entities.map { entity ->
-                    PluginUiItem(
-                        entity = entity,
-                        storageRecordCount = runCatching { storageRepository.countRecords(entity.pluginId) }.getOrDefault(0),
-                        storageSizeBytes = runCatching { storageRepository.storageSizeBytes(entity.pluginId) }.getOrDefault(0L)
-                    )
-                }
-                _uiState.update { it.copy(plugins = items) }
+            kotlinx.coroutines.flow.combine(
+                packageManager.installedPluginsFlow,
+                packageManager.observeAllChatPluginConfigs()
+            ) { entities, configs ->
+                entities to configs
+            }.collect { (entities, configs) ->
+                val items = buildUiItems(entities, configs)
+                _uiState.update { it.copy(plugins = items, chatConfigs = configs) }
             }
+        }
+        viewModelScope.launch {
+            container.pluginSessionManager.observeActiveSessions().collect { sessions ->
+                _uiState.update { it.copy(activeSessions = sessions) }
+            }
+        }
+        viewModelScope.launch {
+            container.pluginErrorLogRepository.observeRecentLogs(60).collect { logs ->
+                _uiState.update { it.copy(errorLogs = logs) }
+            }
+        }
+    }
+
+    private suspend fun buildUiItems(
+        entities: List<InstalledPluginEntity>,
+        configs: List<ChatPluginConfigEntity>? = null
+    ): List<PluginUiItem> {
+        val enabledRoomCountByPlugin = configs
+            ?.asSequence()
+            ?.filter { it.isEnabled }
+            ?.groupingBy { it.pluginId }
+            ?.eachCount()
+        return entities.map { entity ->
+            val roomCount = enabledRoomCountByPlugin?.get(entity.pluginId)
+                ?: if (enabledRoomCountByPlugin != null) {
+                    0
+                } else {
+                    runCatching {
+                        packageManager.getChatConfigsForPlugin(entity.pluginId).count { it.isEnabled }
+                    }.getOrDefault(0)
+                }
+            val effCaps = runCatching {
+                container.pluginPermissionManager.getEffectiveCapabilities(
+                    entity,
+                    PeykPluginConstants.PERSONAL_SCOPE_KEY
+                )
+            }.getOrDefault(PluginPermissionManager.parseGrantedCsv(entity.capabilitiesCsv))
+            PluginUiItem(
+                entity = entity,
+                storageRecordCount = runCatching { storageRepository.countRecords(entity.pluginId) }.getOrDefault(0),
+                storageSizeBytes = runCatching { storageRepository.storageSizeBytes(entity.pluginId) }.getOrDefault(0L),
+                activeRoomCount = roomCount,
+                effectiveCapabilities = effCaps
+            )
         }
     }
 
@@ -121,6 +174,57 @@ class PluginsViewModel(
         val preview = _uiState.value.pendingPreview ?: return
         packageManager.discardPendingPreview(preview)
         _uiState.update { it.copy(pendingPreview = null) }
+    }
+
+    fun togglePluginEnabled(pluginId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            packageManager.setPluginEnabled(pluginId, enabled)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            feedbackMessage = if (enabled) "افزونه فعال شد." else "افزونه غیرفعال شد."
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(feedbackMessage = err.message ?: "تغییر وضعیت ناموفق بود.") }
+                }
+        }
+    }
+
+    fun toggleCapabilityPermission(plugin: InstalledPluginEntity, cap: PluginCapability, allow: Boolean) {
+        viewModelScope.launch {
+            if (allow) {
+                container.pluginPermissionManager.grantCapabilityInScope(
+                    plugin,
+                    PeykPluginConstants.PERSONAL_SCOPE_KEY,
+                    cap
+                )
+            } else {
+                container.pluginPermissionManager.revokeCapabilityInScope(
+                    plugin,
+                    PeykPluginConstants.PERSONAL_SCOPE_KEY,
+                    cap
+                )
+            }
+            refreshStorageMetrics()
+            _uiState.update {
+                it.copy(
+                    feedbackMessage = if (allow) {
+                        "مجوز «${cap.titleFa}» فعال شد."
+                    } else {
+                        "مجوز «${cap.titleFa}» لغو شد."
+                    }
+                )
+            }
+        }
+    }
+
+    fun clearAllErrorLogs() {
+        viewModelScope.launch {
+            container.pluginErrorLogRepository.clearAll()
+            _uiState.update { it.copy(feedbackMessage = "گزارش خطاها پاک شد.") }
+        }
     }
 
     fun uninstallPlugin(pluginId: String, deletePrivateData: Boolean) {
@@ -217,14 +321,7 @@ class PluginsViewModel(
     fun refreshStorageMetrics() {
         viewModelScope.launch {
             val entities = packageManager.getAllPlugins()
-            val items = entities.map { entity ->
-                PluginUiItem(
-                    entity = entity,
-                    storageRecordCount = runCatching { storageRepository.countRecords(entity.pluginId) }.getOrDefault(0),
-                    storageSizeBytes = runCatching { storageRepository.storageSizeBytes(entity.pluginId) }.getOrDefault(0L)
-                )
-            }
-            _uiState.update { it.copy(plugins = items) }
+            _uiState.update { it.copy(plugins = buildUiItems(entities)) }
         }
     }
 

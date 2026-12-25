@@ -53,6 +53,10 @@ object QrScannerRoute
 object PluginsHubRoute
 
 @Serializable
-data class PluginRuntimeRoute(val pluginId: String)
+data class PluginRuntimeRoute(
+    val pluginId: String,
+    val chatId: String? = null,
+    val sessionId: String? = null
+)
 
 
