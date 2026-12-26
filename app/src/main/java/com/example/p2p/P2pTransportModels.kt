@@ -43,19 +43,25 @@ sealed interface CallSignalingEvent {
 
 sealed interface GameSignalingEvent {
     data class InviteReceived(val invite: P2pPacket.GameInvite, val fromPeerId: String) : GameSignalingEvent
-    data class JoinReceived(val packet: P2pPacket.GameJoin, val fromSessionId: String) : GameSignalingEvent
-    data class PackageRequested(val packet: P2pPacket.GamePackageRequest, val fromSessionId: String) : GameSignalingEvent
+    data class JoinReceived(val packet: P2pPacket.GameJoin, val fromSessionId: String, val fromPeerId: String = packet.peerId) : GameSignalingEvent
+    data class PackageRequested(val packet: P2pPacket.GamePackageRequest, val fromSessionId: String, val fromPeerId: String = packet.requesterPeerId) : GameSignalingEvent
     data class PackageInstalled(
         val gameId: String,
         val sessionId: String,
         val success: Boolean,
         val errorMessage: String? = null
     ) : GameSignalingEvent
-    data class ReadyReceived(val packet: P2pPacket.GameReady) : GameSignalingEvent
-    data class ActionReceived(val packet: P2pPacket.GameAction) : GameSignalingEvent
-    data class StateReceived(val packet: P2pPacket.GameState) : GameSignalingEvent
-    data class EndReceived(val packet: P2pPacket.GameEnd) : GameSignalingEvent
-    data class LeaveReceived(val packet: P2pPacket.GameLeave) : GameSignalingEvent
+    data class ReadyReceived(val packet: P2pPacket.GameReady, val fromPeerId: String = packet.peerId) : GameSignalingEvent
+    data class ActionReceived(val packet: P2pPacket.GameAction, val fromPeerId: String = packet.senderPeerId) : GameSignalingEvent
+    data class ActionAckReceived(val packet: P2pPacket.GameActionAck, val fromPeerId: String) : GameSignalingEvent
+    data class StateReceived(val packet: P2pPacket.GameState, val fromPeerId: String = "") : GameSignalingEvent
+    data class PrivateStateReceived(val packet: P2pPacket.GamePrivateState, val fromPeerId: String) : GameSignalingEvent
+    data class SyncRequested(val packet: P2pPacket.GameSyncRequest, val fromPeerId: String) : GameSignalingEvent
+    data class PingReceived(val packet: P2pPacket.GamePing, val fromPeerId: String) : GameSignalingEvent
+    data class PongReceived(val packet: P2pPacket.GamePong, val fromPeerId: String) : GameSignalingEvent
+    data class RematchRequested(val packet: P2pPacket.GameRematchRequest, val fromPeerId: String) : GameSignalingEvent
+    data class EndReceived(val packet: P2pPacket.GameEnd, val fromPeerId: String = "") : GameSignalingEvent
+    data class LeaveReceived(val packet: P2pPacket.GameLeave, val fromPeerId: String = packet.peerId) : GameSignalingEvent
 }
 
 sealed interface AuthSignalingEvent {

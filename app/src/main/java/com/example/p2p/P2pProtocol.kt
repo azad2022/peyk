@@ -251,7 +251,19 @@ sealed interface P2pPacket {
         val senderPeerId: String,
         val senderName: String,
         val seq: Int,
-        val payloadJson: String
+        val payloadJson: String,
+        val actionId: String = "",
+        val reliable: Boolean = true,
+        val timestamp: Long = 0L
+    ) : P2pPacket
+
+    @Serializable
+    data class GameActionAck(
+        val sessionId: String,
+        val actionId: String,
+        val seq: Int,
+        val accepted: Boolean,
+        val reason: String = ""
     ) : P2pPacket
 
     @Serializable
@@ -259,7 +271,46 @@ sealed interface P2pPacket {
         val sessionId: String,
         val version: Int,
         val turnPeerId: String,
-        val stateJson: String
+        val stateJson: String,
+        val isPatch: Boolean = false,
+        val timestamp: Long = 0L
+    ) : P2pPacket
+
+    @Serializable
+    data class GamePrivateState(
+        val sessionId: String,
+        val targetPeerId: String,
+        val version: Int,
+        val stateJson: String,
+        val timestamp: Long = 0L
+    ) : P2pPacket
+
+    @Serializable
+    data class GameSyncRequest(
+        val sessionId: String,
+        val requesterPeerId: String,
+        val knownVersion: Int = 0
+    ) : P2pPacket
+
+    @Serializable
+    data class GamePing(
+        val sessionId: String,
+        val pingId: String,
+        val sentAtMs: Long
+    ) : P2pPacket
+
+    @Serializable
+    data class GamePong(
+        val sessionId: String,
+        val pingId: String,
+        val sentAtMs: Long
+    ) : P2pPacket
+
+    @Serializable
+    data class GameRematchRequest(
+        val sessionId: String,
+        val requesterPeerId: String,
+        val requesterName: String
     ) : P2pPacket
 
     @Serializable
@@ -268,7 +319,8 @@ sealed interface P2pPacket {
         val winnerPeerId: String,
         val winnerName: String,
         val summaryText: String,
-        val scoresJson: String = "{}"
+        val scoresJson: String = "{}",
+        val version: Int = 0
     ) : P2pPacket
 
     @Serializable

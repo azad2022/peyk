@@ -9,6 +9,7 @@ import com.example.data.local.InstalledGameEntity
 import com.example.games.ActiveGameSession
 import com.example.games.BUILT_IN_CHESS_ID
 import com.example.games.BUILT_IN_CHUZAN_ID
+import com.example.games.BUILT_IN_LIGHT_WARS_AR_ID
 import com.example.games.BUILT_IN_TICTACTOE_ID
 import com.example.games.STARTER_SAMPLE_GAME_ID
 import com.example.games.STARTER_SAMPLE_GAME_VERSION
@@ -270,6 +271,46 @@ class GamesViewModel(
                         minPlayers = 2,
                         maxPlayers = 2,
                         localPlayerCount = 2
+                    )
+                }
+            }
+            onSessionReady(session.sessionId)
+        }
+    }
+
+    fun launchBuiltInLightWarsAr(
+        mode: GameLaunchMode,
+        chatId: String?,
+        onSessionReady: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val session = when (mode) {
+                GameLaunchMode.MULTIPLAYER_P2P -> {
+                    if (!container.transportEngine.connection.value.isSocketConnected) {
+                        feedbackMessage.value = "ابتدا از تب «دستگاه‌های نزدیک» به یک گوشی متصل شوید یا حالت تک‌نفره را انتخاب کنید."
+                        return@launch
+                    }
+                    container.gameSessionManager.hostMultiplayerSession(
+                        gameId = BUILT_IN_LIGHT_WARS_AR_ID,
+                        gameTitle = "نبرد نوری AR",
+                        isBuiltIn = true,
+                        syncMode = "realtime_state",
+                        minPlayers = 2,
+                        maxPlayers = 4,
+                        chatId = chatId.orEmpty()
+                    )
+                }
+                GameLaunchMode.VS_BOT,
+                GameLaunchMode.LOCAL_TWO_PLAYER -> {
+                    container.gameSessionManager.startLocalSession(
+                        gameId = BUILT_IN_LIGHT_WARS_AR_ID,
+                        gameTitle = "نبرد نوری AR",
+                        isBuiltIn = true,
+                        isBotMode = true,
+                        syncMode = "realtime_state",
+                        minPlayers = 1,
+                        maxPlayers = 1,
+                        localPlayerCount = 1
                     )
                 }
             }

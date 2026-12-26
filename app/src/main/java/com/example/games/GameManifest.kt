@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 const val BUILT_IN_TICTACTOE_ID = "peyk.builtin.tictactoe"
 const val BUILT_IN_CHESS_ID = "peyk.builtin.chess3d"
 const val BUILT_IN_CHUZAN_ID = "peyk.builtin.chuzan"
+const val BUILT_IN_LIGHT_WARS_AR_ID = "peyk.builtin.lightwars_ar"
 const val GAME_PACKAGE_EXTENSION = "peykgame"
 const val GAME_PACKAGE_MIME = "application/vnd.peyk.game+zip"
 const val TYPE_GAME_PACKAGE = "GAME_PACKAGE"
@@ -21,113 +22,129 @@ data class PeykGameManifest(
     val maxPlayers: Int = 4,
     val syncMode: String = "turn_based", // "turn_based" or "realtime_state"
     val entryPoint: String = "index.html",
-    val icon: String? = null
+    val icon: String? = null,
+    // Engine V2 optional metadata (100% backwards compatible with V1 manifests)
+    val renderer: String = "canvas2d", // "canvas2d", "webgl", "webgl2", "wasm", "dom"
+    val orientation: String = "any", // "portrait", "landscape", "any"
+    val fullscreen: Boolean = false,
+    val keepScreenOn: Boolean = true,
+    val supportsPrivateState: Boolean = false,
+    val supportsSpectators: Boolean = false,
+    val capabilities: List<String> = emptyList(), // "storage", "haptics", "audio", "privateState", "fullscreen"
+    val minApiVersion: Int = 1,
+    val targetFps: Int = 60,
+    val maxStateBytes: Int = 65_536,
+    val category: String = "arcade",
+    val publisher: GamePublisherInfo? = null,
+    val signature: GameSignatureInfo? = null
 )
 
 object PeykGameStandardSpec {
     const val AI_PROMPT_TEMPLATE: String = """
-نقش تو: یک مهندس ارشد بازی‌سازی تحت وب (HTML5 / CSS3 / Vanilla JS) هستی.
-هدف: ساخت یک مینی‌بازی کامل، زیبا، روان و کاملاً آفلاین برای پیام‌رسان اندرویدی «پیک» (Peyk) مطابق استاندارد رسمی `.peykgame` تا با یک بار ساخت، بدون هیچ خطایی روی موبایل اجرا و با Wi-Fi Direct همگام‌سازی شود.
+نقش تو: یک مهندس ارشد بازی‌سازی موبایل (WebGL2 / Three.js / HTML5 Canvas 2D / WASM) هستی.
+هدف: ساخت یک مینی‌بازی حرفه‌ای ۲D یا ۳D، روان (۶۰ FPS)، زیبا و کاملاً آفلاین برای موتور نسل جدید بازی‌های پیام‌رسان اندرویدی «پیک» (Peyk Game Engine V2) مطابق استاندارد `.peykgame`.
 
 ==================================================
 ۱. ساختار دقیق بسته (`.peykgame` یعنی فایل ZIP استاندارد)
 ==================================================
-تمام فایل‌ها باید در ریشه آرشیو `.zip` (یا نهایتاً یک پوشه ریشه) قرار بگیرند و پسوند خروجی `.peykgame` یا `.zip` باشد:
+تمام فایل‌ها باید در ریشه آرشیو (یا نهایتاً یک پوشه ریشه) قرار بگیرند:
 - `manifest.json` (اجباری)
 - `index.html` (اجباری - نقطه ورود بازی)
-- فایل‌های جانبی اختیاری با مسیر نسبی: `./style.css`، `./game.js`، `./icon.png` (یا یک فایل `index.html` خودکفا که CSS و JS داخل خودش باشد؛ این روش برای جلوگیری از خطای مسیر بسیار توصیه می‌شود).
-- محدودیت‌های بسته: حداکثر ۲۵۰ فایل و ۳۰ مگابایت، بدون کاراکترهای `..` یا مسیر مطلق `/` و بدون پسوندهای اجرایی مثل `.apk`, `.dex`, `.jar`, `.so`, `.sh`.
+- فایل‌های جانبی مجاز با مسیر نسبی: JS/MJS، CSS، WASM، مدل‌های سه‌بعدی `.glb` / `.gltf` / `.obj` / `.bin`، شیدرهای `.glsl` / `.vert` / `.frag` / `.wgsl`، تکسچرهای `.png` / `.webp` / `.ktx2` / `.hdr`، صوت `.ogg` / `.mp3` / `.wav` / `.m4a`، ویدیو `.mp4` / `.webm` و فونت محلی `.woff2` / `.ttf`.
+- محدودیت‌های بسته: حداکثر ۵۰۰ فایل و ۶۰ مگابایت بدون کاراکتر `..`، بدون مسیر مطلق `/` و بدون پسوند اجرایی مثل `.apk`, `.dex`, `.jar`, `.so`, `.sh`.
+- امکان همراه کردن کتابخانه‌های آفلاین (مثل Three.js، PixiJS، Matter.js، Box2D/Ammo WASM) درون خود بسته وجود دارد.
 
 ==================================================
-۲. الگوی دقیق `manifest.json`
+۲. الگوی کامل `manifest.json` (نسخه ۲ — سازگار با نسخه ۱)
 ==================================================
 {
-  "schemaVersion": 1,
-  "gameId": "com.custom.mygame",
+  "schemaVersion": 2,
+  "gameId": "com.custom.my3dgame",
   "title": "نام فارسی بازی",
-  "description": "توضیح کوتاه و جذاب یک‌خطی درباره بازی",
+  "description": "توضیح کوتاه و جذاب درباره بازی",
   "author": "نام سازنده",
   "version": "1.0.0",
   "minPlayers": 2,
   "maxPlayers": 4,
-  "syncMode": "turn_based",
+  "syncMode": "realtime_state",
+  "renderer": "webgl2",
+  "orientation": "landscape",
+  "fullscreen": true,
+  "keepScreenOn": true,
+  "supportsPrivateState": true,
+  "targetFps": 60,
+  "category": "action3d",
+  "capabilities": ["storage", "haptics", "audio", "privateState"],
+  "minApiVersion": 2,
   "entryPoint": "index.html",
   "icon": "icon.png"
 }
 
-قوانین اعتبارسنجی `manifest.json`:
-- فیلد `gameId` باید ۳ تا ۶۴ کاراکتر و فقط شامل حروف انگلیسی، عدد، نقطه `.`، زیرخط `_` یا خط‌تیره `-` باشد (مثال: `com.custom.battleship`). هرگز از شناسه رزرو `peyk.builtin.tictactoe` استفاده نکن.
-- فیلد `syncMode` یکی از این دو مقدار است: `"turn_based"` (نوبتی) یا `"realtime_state"` (هم‌زمان / واکنشی).
-- مقادیر `minPlayers` و `maxPlayers` بین ۱ تا ۱۶ و `maxPlayers >= minPlayers` باشند.
-- اگر فایل `icon.png` نمی‌سازی، خط `"icon"` را در JSON نگذار.
+قوانین اعتبارسنجی:
+- `gameId`: بین ۳ تا ۶۴ کاراکتر انگلیسی، عدد، نقطه `.`، زیرخط `_` یا خط‌تیره `-`.
+- `syncMode`: `"turn_based"` یا `"realtime_state"`.
+- `renderer`: `"canvas2d"` | `"webgl"` | `"webgl2"` | `"wasm"` | `"dom"`.
+- `orientation`: `"portrait"` | `"landscape"` | `"any"`.
+- `minPlayers` و `maxPlayers`: بین ۱ تا ۱۶ و `maxPlayers >= minPlayers`.
 
 ==================================================
-۳. قوانین حیاتی محیط اجرای قرنطینه (Android WebView Sandbox)
+۳. محیط اجرای قرنطینه (Hardened WebView Sandbox + WebGL2 + WASM)
 ==================================================
-بازی درون WebView ایزوله پیک با خط‌مشی امنیتی سخت‌گیرانه اجرا می‌شود:
-`default-src 'self' 'unsafe-inline' data: blob:; connect-src 'none'; object-src 'none';`
-بنابراین رعایت موارد زیر **الزامی** است:
-1. ۱۰۰٪ آفلاین: هیچ درخواست شبکه، `fetch()`، `XMLHttpRequest`، `WebSocket`، CDN خارجی (مثل Tailwind CDN، Google Fonts، فونت‌های آنلاین یا کتابخانه‌های خارجی) مجاز نیست.
-2. ممنوعیت ذخیره‌سازی مرورگر: `localStorage`، `sessionStorage` و `indexedDB` در محیط قرنطینه غیرفعال هستند؛ هرگز به آن‌ها ارجاع نده (یا فقط از متغیرهای حافظه JS استفاده کن).
-3. ممنوعیت دیالوگ‌های بومی: از `alert()`، `confirm()` و `prompt()` استفاده نکن؛ پیام‌ها، تاییدیه‌ها و نتیجه بازی را داخل رابط کاربری خود HTML نمایش بده.
-4. گرافیک و صدا بدون فایل خارجی: برای آیکن‌ها و اشکال از `SVG` یا `HTML5 Canvas` و برای افکت صوتی (اختیاری و همراه با دکمه Mute) از `Web Audio API` استفاده کن تا حجم بسته ناچیز و بدون وابستگی بماند.
-5. طراحی موبایل‌اول (Mobile-First & RTL):
-   - متاتگ `<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">`
-   - صفحه راست‌به‌چپ (`lang="fa" dir="rtl"`)، جلوگیری از اسکرول ناخواسته (`touch-action: manipulation`, `user-select: none`)، دکمه‌های بزرگ لمسی با ارتفاع حداقل `48px`، نمایش واضح نام بازیکنان، امتیازات، نشانگر نوبت فعلی و دکمه «شروع مجدد».
+هر بازی روی Origin ایزوله اختصاصی (`https://<gameLabel>.peykgame.local/`) با شتاب سخت‌افزاری (Hardware Acceleration) اجرا می‌شود:
+`default-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' data: blob:; connect-src 'none'; object-src 'none';`
+1. ۱۰۰٪ آفلاین: هیچ `fetch()` خارجی، CDN، Google Fonts آنلاین یا WebSocket مجاز نیست. (فایل‌های خود بسته با `fetch('./models/hero.glb')` خوانده می‌شوند).
+2. برای ذخیره‌سازی دائمی (رکورد، مراحل، تنظیمات) به جای `localStorage` حتماً از `window.PeykGame.storage` استفاده کن.
+3. از `alert()`، `confirm()` و `prompt()` استفاده نکن؛ همه‌چیز داخل UI بازی باشد.
+4. برای بازی‌های سه‌بعدی، حتماً `webglcontextlost` و `webglcontextrestored` را مدیریت کن، `devicePixelRatio` را روی حداکثر `2` سقف بگذار و با `deltaTime` ثابت (fixed timestep) انیمیشن بزن.
 
 ==================================================
-۴. مشخصات کامل API شبکه پیک (`window.PeykGame`)
+۴. مشخصات کامل SDK شبکه و سخت‌افزار (`window.PeykGame` V2)
 ==================================================
-پیک به‌صورت خودکار شیء سراسری `window.PeykGame` را قبل از لود اسکریپت‌های صفحه تزریق می‌کند:
+تمام APIهای نسخه ۱ حفظ شده‌اند و قابلیت‌های حرفه‌ای نسخه ۲ اضافه شده‌اند:
 
-1) `window.PeykGame.getContext()`
-خروجی JSON:
-```js
-{
-  sessionId: "game_...",
-  gameId: "...",
-  myPeerId: "peer_...",
-  myName: "نام کاربر",
-  isHost: true, // آیا این گوشی میزبان است؟
-  syncMode: "turn_based",
-  players: [
-    { peerId: "...", name: "علی", seat: 0, isHost: true, isReady: true }
-  ]
-}
-```
+اطلاعات جلسه و API:
+- `PeykGame.getApiVersion()` -> `2`
+- `PeykGame.getContext()` -> `{ sessionId, gameId, myPeerId, myName, isHost, isLocalOnly, isBotMode, minPlayers, maxPlayers, syncMode, renderer, orientation, rttMs, players: [{ peerId, name, seat, isHost, isReady, isBot, isDisconnected }] }`
 
-2) `window.PeykGame.sendAction(payloadObject)`
-ارسال حرکت یا درخواست بازیکن (مثال: `{ type: "MOVE", row: 1, col: 2 }` یا `{ type: "REQUEST_RESTART" }`).
-نکته: هم کلاینت‌ها و هم خود میزبان بهتر است حرکت‌ها را از طریق یک تابع مشترک یا `sendAction` عبور دهند.
+همگام‌سازی چندنفره (Host-Authoritative):
+- `PeykGame.sendAction(payloadObj)` -> اکشن قابل اعتماد با ACK (مناسب حرکات نوبتی و مهم)
+- `PeykGame.sendActionFast(payloadObj)` -> اکشن سریع بدون صف ACK (مناسب کنترل پیوسته 3D، جوی‌استیک و هدف‌گیری)
+- `PeykGame.broadcastState(stateObj, turnPeerId)` -> فقط میزبان؛ وضعیت عمومی کل بازی
+- `PeykGame.sendStatePatch(patchObj, turnPeerId)` -> فقط میزبان؛ ارسال تغییر تفاضلی سبک برای بازی‌های سریع
+- `PeykGame.sendPrivateState(targetPeerId, privateObj)` -> فقط میزبان؛ ارسال اطلاعات **محرمانه** (کارت دست، نقش مافیا/جاسوس، کشتی‌ها) صرفاً به یک بازیکن!
+- `PeykGame.finishGame(winnerPeerId, summaryText, scoresObj)` -> فقط میزبان؛ ثبت نتیجه و آمار برد/باخت در دیتابیس
+- `PeykGame.requestRematch()` / `PeykGame.setReady(isReady)` / `PeykGame.requestSync()`
 
-3) `window.PeykGame.broadcastState(stateObject, turnPeerId)`
-فقط زمانی اثر دارد که `isHost === true` باشد. وضعیت مرجع کل بازی (`stateObject`) و شناسه نفر بعدی نوبت (`turnPeerId` یا `""`) را به همه بازیکنان همگام می‌کند.
+ذخیره‌سازی دائمی (Room-backed، حداکثر ۲MB و ۲۵۶ کلید):
+- `await PeykGame.storage.get(key)`
+- `await PeykGame.storage.set(key, value)`
+- `await PeykGame.storage.remove(key)`
+- `await PeykGame.storage.keys()`
+- `await PeykGame.storage.clear()`
+- `await PeykGame.stats.get()` -> `{ playedCount, winCount, lossCount, drawCount, bestScore }`
 
-4) `window.PeykGame.finishGame(winnerPeerId, summaryText, scoresObject)`
-ثبت رسمی پایان مسابقه در نوار بالای صفحه بازی پیک (مثال: `finishGame(bestId, "برنده: علی (۵ امتیاز)", { [p1]: 5, [p2]: 3 })`).
+حس بازی و نمایشگر (Haptics & Display):
+- `PeykGame.haptics.impact("light" | "medium" | "heavy")`
+- `PeykGame.haptics.success()` / `.error()` / `.tick()`
+- `PeykGame.display.setKeepScreenOn(true | false)`
+- `PeykGame.display.setOrientation("portrait" | "landscape" | "any")`
+- `PeykGame.display.setFullscreen(true | false)`
+- `PeykGame.log("LOG" | "WARN" | "ERROR", message)` -> نمایش در کنسول Debug پیک
 
-5) `window.PeykGame.onEvent(callback)`
-رویدادهایی که به `callback(ev)` می‌رسند:
-- `{ type: "INIT", context }` -> مقداردهی اولیه و دریافت لیست بازیکنان
-- `{ type: "PLAYER_JOINED", player }` -> پیوستن بازیکن جدید (میزبان در این لحظه باید `ctx = getContext()` را تازه کند و آخرین `state` را دوباره `broadcastState` بزند تا بازیکن تازه‌وارد فوراً هماهنگ شود!)
-- `{ type: "ACTION", senderPeerId, senderName, seq, payload }` -> دریافت حرکت یک بازیکن (میزبان اعتبارسنجی می‌کند، وضعیت جدید را می‌سازد و `broadcastState` می‌زند)
-- `{ type: "STATE", version, turnPeerId, state }` -> دریافت وضعیت جدید از میزبان و رندر مجدد رابط کاربری
-- `{ type: "GAME_END", winnerPeerId, winnerName, summaryText, scores }` -> پایان بازی
-- `{ type: "PLAYER_LEFT", peerId }` -> خروج بازیکن از اتاق (بازی نباید کرش کند؛ پیام واضح نشان بده)
-
-==================================================
-۵. الزامات معماری همگام‌سازی و کیفیت کد
-==================================================
-- معماری **Host-Authoritative**: فقط میزبان (`isHost === true`) منطق اصلی، تصادفی‌سازی (تاس، کارت، سوال)، زمان‌سنج و امتیازدهی را محاسبه و با `broadcastState(state, nextTurnPeerId)` پخش می‌کند تا دو گوشی هرگز دچار اختلاف وضعیت (Desync) نشوند.
-- پشتیبانی از تست تک‌گوشی / حالت تمرینی: اگر `players.length < minPlayers` بود، پیام «در انتظار پیوستن بازیکن...» نشان بده و در عین حال دکمه «تست تمرینی روی همین گوشی» (اختیاری) هم بگذار؛ به محض رسیدن `PLAYER_JOINED` به‌صورت خودکار وارد حالت رقابت واقعی شو.
-- دکمه «شروع مجدد»: اگر میزبان بزند مستقیماً بازی ریست و `broadcastState` شود؛ اگر مهمان بزند `sendAction({ type: "REQUEST_RESTART" })` بفرستد و میزبان ریست کند.
-- تمام متن‌ها و اعداد رابط کاربری فارسی و خوانا با کنتراست بالا باشند.
+رویدادها (`PeykGame.onEvent(cb)`):
+- `INIT`, `PLAYER_JOINED`, `PLAYER_LEFT`, `PLAYER_DISCONNECTED`, `PLAYER_RECONNECTED`
+- `ACTION` (`senderPeerId`, `senderName`, `seq`, `actionId`, `payload`)
+- `ACTION_ACK` (`actionId`, `seq`, `accepted`, `reason`)
+- `STATE` (`version`, `turnPeerId`, `state`)
+- `STATE_PATCH` (`version`, `turnPeerId`, `patch`)
+- `PRIVATE_STATE` (`version`, `state`)
+- `PING_UPDATE` (`rttMs`)
+- `REMATCH_REQUESTED` (`requesterPeerId`, `requesterName`)
+- `GAME_END` (`winnerPeerId`, `winnerName`, `summaryText`, `scores`)
 
 ==================================================
-۶. درخواست من از تو
+۵. درخواست من از تو
 ==================================================
-حالا بازی **[نام یا ایده بازی دلخواه و تعداد بازیکنان را اینجا بنویسید]** را دقیقاً طبق تمام قوانین بالا طراحی کن:
-- اگر به ابزار ساخت/دانلود فایل دسترسی داری، مستقیماً فایل `.peykgame` (آرشیو ZIP شامل `manifest.json` و `index.html`) را بساز و لینک دانلود بده؛
-- و در غیر این صورت، کد کامل و بدون حذف هیچ بخش از `manifest.json` و `index.html` را در دو بلوک جداگانه ارائه بده و هیچ بخشی را با `...` خلاصه نکن.
+حالا بازی **[نام یا ایده بازی ۲D/۳D دلخواه و تعداد بازیکنان را اینجا بنویسید]** را دقیقاً طبق تمام قوانین بالا طراحی کن و `manifest.json` و `index.html` (و در صورت نیاز فایل‌های جانبی) را کامل و بدون هیچ حذفی بساز.
 """
 }

@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import android.annotation.SuppressLint
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -9,7 +8,6 @@ import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
-import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -17,7 +15,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.annotation.Keep
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,9 +41,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,35 +54,56 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.example.games.ActiveGameSession
 import com.example.games.GameBridgeEvent
+import com.example.games.GameOriginSecurity
 import com.example.games.GameSessionManager
+import com.example.games.PEYK_GAME_BOOTSTRAP_SCRIPT
+import com.example.games.emptyStatusResponse
+import com.example.games.handleGameWebMessage
+import com.example.games.serveIsolatedGameResource
 import com.example.ui.theme.LocalChatPalette
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.FileInputStream
-import java.net.URLConnection
 import java.util.Collections
 import java.util.WeakHashMap
 
-private const val SANDBOX_ORIGIN = "https://peykgame.local"
 private const val TAG = "SandboxedGameWebView"
 private val destroyedWebViews: MutableSet<WebView> =
     Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<WebView, Boolean>()))
 
-@SuppressLint("SetJavaScriptEnabled")
+/**
+ * Hardened 2D/3D/WASM WebView runtime for `.peykgame` packages (Game Engine V2).
+ *
+ * Security & Performance guarantees:
+ * - True per-game isolated origin: `https://<gameLabel>.peykgame.local/`
+ * - Communicates ONLY via `WebViewCompat.addWebMessageListener` (zero `addJavascriptInterface`).
+ * - Hardware-accelerated WebGL2 / WASM / Canvas2D rendering with automatic crash recovery.
+ * - Full HTTP `Range` (`206 Partial Content`) streaming for 3D models, audio, video, and WASM.
+ */
+@SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
 @Composable
 fun SandboxedGameWebView(
     session: ActiveGameSession,
     sessionManager: GameSessionManager,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val palette = LocalChatPalette.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val bridgeScope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val installedGame = session.installedGame
+    val webMessageSupported = remember {
+        WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+    }
+
+    val isolatedHost = remember(session.gameId) { GameOriginSecurity.buildIsolatedHost(session.gameId) }
+    val isolatedOrigin = remember(session.gameId) { GameOriginSecurity.buildIsolatedOrigin(session.gameId) }
+
     var webViewRef by remember(session.sessionId) { mutableStateOf<WebView?>(null) }
     var isPageLoaded by remember(session.sessionId) { mutableStateOf(false) }
     var isScreenActive by remember(session.sessionId) { mutableStateOf(true) }
@@ -99,7 +119,7 @@ fun SandboxedGameWebView(
         return sessionManager.activeSession.value?.takeIf { it.sessionId == session.sessionId } ?: session
     }
 
-    fun buildContextJson(s: ActiveGameSession): String {
+    fun buildContextJson(s: ActiveGameSession): JSONObject {
         val playersArr = JSONArray()
         s.players.forEach { p ->
             playersArr.put(
@@ -109,6 +129,8 @@ fun SandboxedGameWebView(
                     put("seat", p.seat)
                     put("isHost", p.isHost)
                     put("isReady", p.isReady)
+                    put("isBot", p.isBot)
+                    put("isDisconnected", p.isDisconnected)
                 }
             )
         }
@@ -123,13 +145,16 @@ fun SandboxedGameWebView(
             put("minPlayers", s.minPlayers)
             put("maxPlayers", s.maxPlayers)
             put("syncMode", s.syncMode)
+            put("renderer", s.renderer)
+            put("orientation", s.orientation)
+            put("rttMs", s.rttMs)
             put("players", playersArr)
-        }.toString()
+        }
     }
 
-    fun dispatchImmediately(webView: WebView, eventObj: JSONObject) {
+    fun dispatchRaw(webView: WebView, rawJson: String) {
         if (isDisposed) return
-        val quoted = JSONObject.quote(eventObj.toString())
+        val quoted = JSONObject.quote(rawJson)
         val js = "window.__peykDispatch && window.__peykDispatch($quoted);"
         webView.post {
             if (!isDisposed && webViewRef === webView) {
@@ -143,64 +168,137 @@ fun SandboxedGameWebView(
             pendingEvents.add(eventObj)
             return
         }
-        dispatchImmediately(webView, eventObj)
+        dispatchRaw(webView, eventObj.toString())
     }
 
     LaunchedEffect(session.sessionId) {
         sessionManager.bridgeEvents.collect { ev ->
             val wv = webViewRef
             when (ev) {
-                is GameBridgeEvent.PlayerJoined -> {
-                    val eventJson = JSONObject().apply {
+                is GameBridgeEvent.PlayerJoined -> dispatchJsEvent(
+                    wv,
+                    JSONObject().apply {
                         put("type", "PLAYER_JOINED")
                         put("player", JSONObject().apply {
                             put("peerId", ev.player.peerId)
                             put("name", ev.player.name)
                             put("seat", ev.player.seat)
                             put("isHost", ev.player.isHost)
+                            put("isReady", ev.player.isReady)
+                            put("isBot", ev.player.isBot)
+                            put("isDisconnected", ev.player.isDisconnected)
                         })
                     }
-                    dispatchJsEvent(wv, eventJson)
-                }
+                )
                 is GameBridgeEvent.Action -> {
                     val payloadVal = runCatching { JSONObject(ev.payloadJson) }.getOrNull() ?: ev.payloadJson
-                    val eventJson = JSONObject().apply {
-                        put("type", "ACTION")
-                        put("senderPeerId", ev.senderPeerId)
-                        put("senderName", ev.senderName)
-                        put("seq", ev.seq)
-                        put("payload", payloadVal)
-                    }
-                    dispatchJsEvent(wv, eventJson)
+                    dispatchJsEvent(
+                        wv,
+                        JSONObject().apply {
+                            put("type", "ACTION")
+                            put("senderPeerId", ev.senderPeerId)
+                            put("senderName", ev.senderName)
+                            put("seq", ev.seq)
+                            put("actionId", ev.actionId)
+                            put("reliable", ev.reliable)
+                            put("payload", payloadVal)
+                        }
+                    )
                 }
+                is GameBridgeEvent.ActionAck -> dispatchJsEvent(
+                    wv,
+                    JSONObject().apply {
+                        put("type", "ACTION_ACK")
+                        put("actionId", ev.actionId)
+                        put("seq", ev.seq)
+                        put("accepted", ev.accepted)
+                        put("reason", ev.reason)
+                    }
+                )
                 is GameBridgeEvent.State -> {
                     val stateVal = runCatching { JSONObject(ev.stateJson) }.getOrNull() ?: ev.stateJson
-                    val eventJson = JSONObject().apply {
-                        put("type", "STATE")
-                        put("version", ev.version)
-                        put("turnPeerId", ev.turnPeerId)
-                        put("state", stateVal)
-                    }
-                    dispatchJsEvent(wv, eventJson)
+                    dispatchJsEvent(
+                        wv,
+                        JSONObject().apply {
+                            put("type", "STATE")
+                            put("version", ev.version)
+                            put("turnPeerId", ev.turnPeerId)
+                            put("state", stateVal)
+                        }
+                    )
                 }
+                is GameBridgeEvent.StatePatch -> {
+                    val patchVal = runCatching { JSONObject(ev.patchJson) }.getOrNull() ?: ev.patchJson
+                    dispatchJsEvent(
+                        wv,
+                        JSONObject().apply {
+                            put("type", "STATE_PATCH")
+                            put("version", ev.version)
+                            put("turnPeerId", ev.turnPeerId)
+                            put("patch", patchVal)
+                        }
+                    )
+                }
+                is GameBridgeEvent.PrivateState -> {
+                    val stateVal = runCatching { JSONObject(ev.stateJson) }.getOrNull() ?: ev.stateJson
+                    dispatchJsEvent(
+                        wv,
+                        JSONObject().apply {
+                            put("type", "PRIVATE_STATE")
+                            put("version", ev.version)
+                            put("state", stateVal)
+                        }
+                    )
+                }
+                is GameBridgeEvent.PingUpdated -> dispatchJsEvent(
+                    wv,
+                    JSONObject().apply {
+                        put("type", "PING_UPDATE")
+                        put("rttMs", ev.rttMs)
+                    }
+                )
+                is GameBridgeEvent.RematchRequested -> dispatchJsEvent(
+                    wv,
+                    JSONObject().apply {
+                        put("type", "REMATCH_REQUESTED")
+                        put("requesterPeerId", ev.requesterPeerId)
+                        put("requesterName", ev.requesterName)
+                    }
+                )
+                is GameBridgeEvent.PlayerDisconnected -> dispatchJsEvent(
+                    wv,
+                    JSONObject().apply {
+                        put("type", "PLAYER_DISCONNECTED")
+                        put("peerId", ev.peerId)
+                    }
+                )
+                is GameBridgeEvent.PlayerReconnected -> dispatchJsEvent(
+                    wv,
+                    JSONObject().apply {
+                        put("type", "PLAYER_RECONNECTED")
+                        put("peerId", ev.peerId)
+                    }
+                )
                 is GameBridgeEvent.Ended -> {
                     val scoresVal = runCatching { JSONObject(ev.scoresJson) }.getOrNull() ?: JSONObject()
-                    val eventJson = JSONObject().apply {
-                        put("type", "GAME_END")
-                        put("winnerPeerId", ev.winnerPeerId)
-                        put("winnerName", ev.winnerName)
-                        put("summaryText", ev.summaryText)
-                        put("scores", scoresVal)
-                    }
-                    dispatchJsEvent(wv, eventJson)
+                    dispatchJsEvent(
+                        wv,
+                        JSONObject().apply {
+                            put("type", "GAME_END")
+                            put("winnerPeerId", ev.winnerPeerId)
+                            put("winnerName", ev.winnerName)
+                            put("summaryText", ev.summaryText)
+                            put("scores", scoresVal)
+                        }
+                    )
                 }
-                is GameBridgeEvent.PlayerLeft -> {
-                    val eventJson = JSONObject().apply {
+                is GameBridgeEvent.PlayerLeft -> dispatchJsEvent(
+                    wv,
+                    JSONObject().apply {
                         put("type", "PLAYER_LEFT")
                         put("peerId", ev.peerId)
                     }
-                    dispatchJsEvent(wv, eventJson)
-                }
+                )
             }
         }
     }
@@ -247,7 +345,31 @@ fun SandboxedGameWebView(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (hasFatalRendererFailure) {
+        if (!webMessageSupported) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(48.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "نسخه WebView اندروید این دستگاه از پل امن WebMessageListener پشتیبانی نمی‌کند.",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "لطفاً Android System WebView را از فروشگاه به‌روزرسانی کنید تا بازی‌های ۲D و ۳D با امنیت کامل اجرا شوند.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else if (hasFatalRendererFailure) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -263,14 +385,14 @@ fun SandboxedGameWebView(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "موتور اجرای بازی با خطای موقت متوقف شد",
+                    text = "موتور گرافیکی بازی با خطای موقت متوقف شد",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "برای ایمنی برنامه، صفحه بازی متوقف شد. می‌توانید دوباره بازی را بارگذاری کنید.",
+                    text = "برای پایداری برنامه، صفحه بازی متوقف شد. می‌توانید دوباره بازی را بارگذاری کنید.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -320,12 +442,18 @@ fun SandboxedGameWebView(
                             webViewRef = this
                             isDisposed = false
                             isPageLoaded = false
+                            isFocusableInTouchMode = true
+                            overScrollMode = View.OVER_SCROLL_NEVER
+                            isVerticalScrollBarEnabled = false
+                            isHorizontalScrollBarEnabled = false
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
                             }
-                            if (useSoftwareLayer) {
-                                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-                            }
+                            // Hardware acceleration by default for smooth 60/120fps WebGL2 & Canvas2D games
+                            setLayerType(
+                                if (useSoftwareLayer) View.LAYER_TYPE_SOFTWARE else View.LAYER_TYPE_HARDWARE,
+                                null
+                            )
 
                             settings.apply {
                                 javaScriptEnabled = true
@@ -337,6 +465,12 @@ fun SandboxedGameWebView(
                                 allowFileAccessFromFileURLs = false
                                 @Suppress("DEPRECATION")
                                 allowUniversalAccessFromFileURLs = false
+                                javaScriptCanOpenWindowsAutomatically = false
+                                setSupportMultipleWindows(false)
+                                setSupportZoom(false)
+                                builtInZoomControls = false
+                                displayZoomControls = false
+                                mediaPlaybackRequiresUserGesture = false
                                 blockNetworkLoads = true
                                 loadsImagesAutomatically = true
                                 cacheMode = WebSettings.LOAD_NO_CACHE
@@ -346,15 +480,43 @@ fun SandboxedGameWebView(
                                 }
                             }
 
-                            val jsBridge = PeykGameJsBridge(
-                                snapshotProvider = ::currentSessionSnapshot,
-                                contextJsonProvider = { buildContextJson(currentSessionSnapshot()) },
-                                sessionManager = sessionManager
-                            )
-                            addJavascriptInterface(jsBridge, "AndroidPeykBridge")
+                            WebViewCompat.addWebMessageListener(
+                                this,
+                                "PeykGamePort",
+                                setOf(isolatedOrigin)
+                            ) { _, message, sourceOrigin, isMainFrame, _ ->
+                                if (!isMainFrame || sourceOrigin.toString() != isolatedOrigin) return@addWebMessageListener
+                                val raw = message.data ?: return@addWebMessageListener
+                                handleGameWebMessage(
+                                    rawMessage = raw,
+                                    context = context,
+                                    scope = bridgeScope,
+                                    snapshotProvider = ::currentSessionSnapshot,
+                                    sessionManager = sessionManager,
+                                    replyCallback = { reply ->
+                                        val targetWv = webViewRef
+                                        if (targetWv != null && !isDisposed) {
+                                            dispatchRaw(targetWv, reply)
+                                        }
+                                    }
+                                )
+                            }
 
                             webChromeClient = object : WebChromeClient() {
-                                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean = true
+                                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                    val msg = consoleMessage ?: return true
+                                    val level = when (msg.messageLevel()) {
+                                        ConsoleMessage.MessageLevel.ERROR -> "ERROR"
+                                        ConsoleMessage.MessageLevel.WARNING -> "WARN"
+                                        else -> "LOG"
+                                    }
+                                    sessionManager.appendConsoleLog(
+                                        level = level,
+                                        source = "Console:${msg.lineNumber()}",
+                                        message = msg.message().orEmpty()
+                                    )
+                                    return true
+                                }
                             }
 
                             webViewClient = object : WebViewClient() {
@@ -363,50 +525,55 @@ fun SandboxedGameWebView(
                                     request: WebResourceRequest?
                                 ): Boolean {
                                     val uri = request?.url ?: return true
-                                    return uri.scheme != "https" || uri.host != "peykgame.local"
+                                    return !uri.scheme.equals("https", ignoreCase = true) ||
+                                        !uri.host.equals(isolatedHost, ignoreCase = true)
                                 }
 
                                 override fun shouldInterceptRequest(
                                     view: WebView?,
                                     request: WebResourceRequest?
-                                ): WebResourceResponse? {
-                                    val uri = request?.url ?: return blockedResponse()
-                                    if (uri.scheme != "https" || uri.host != "peykgame.local") {
-                                        return blockedResponse()
+                                ): WebResourceResponse {
+                                    val uri = request?.url ?: return emptyStatusResponse(403, "Forbidden")
+                                    if (!uri.scheme.equals("https", ignoreCase = true) ||
+                                        !uri.host.equals(isolatedHost, ignoreCase = true)
+                                    ) {
+                                        return emptyStatusResponse(403, "Forbidden")
                                     }
                                     val rawPath = uri.path?.trimStart('/').orEmpty().ifBlank { entryRelative }
-                                    if (rawPath.equals("favicon.ico", ignoreCase = true)) {
-                                        return emptyNotFoundResponse()
-                                    }
-                                    return serveLocalGameFile(extractRoot, rawPath) ?: blockedResponse()
+                                    val rangeHeader = request.requestHeaders?.entries
+                                        ?.firstOrNull { it.key.equals("Range", ignoreCase = true) }
+                                        ?.value
+                                    return serveIsolatedGameResource(extractRoot, rawPath, rangeHeader)
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     super.onPageFinished(view, url)
                                     val wv = view ?: return
                                     if (isDisposed || webViewRef !== wv) return
-                                    injectPeykGameApiIfMissing(wv)
+                                    wv.evaluateJavascript(PEYK_GAME_BOOTSTRAP_SCRIPT, null)
                                     val snap = currentSessionSnapshot()
                                     val initEvent = JSONObject().apply {
                                         put("type", "INIT")
-                                        put("context", JSONObject(buildContextJson(snap)))
+                                        put("context", buildContextJson(snap))
                                     }
-                                    dispatchImmediately(wv, initEvent)
+                                    dispatchRaw(wv, initEvent.toString())
                                     if (snap.stateVersion > 0 && snap.stateJson != "{}") {
                                         val stateObj = runCatching { JSONObject(snap.stateJson) }.getOrNull()
-                                        val stateEvent = JSONObject().apply {
-                                            put("type", "STATE")
-                                            put("version", snap.stateVersion)
-                                            put("turnPeerId", snap.turnPeerId)
-                                            put("state", stateObj ?: snap.stateJson)
-                                        }
-                                        dispatchImmediately(wv, stateEvent)
+                                        dispatchRaw(
+                                            wv,
+                                            JSONObject().apply {
+                                                put("type", "STATE")
+                                                put("version", snap.stateVersion)
+                                                put("turnPeerId", snap.turnPeerId)
+                                                put("state", stateObj ?: snap.stateJson)
+                                            }.toString()
+                                        )
                                     }
                                     isPageLoaded = true
                                     val queued = pendingEvents.toList()
                                     pendingEvents.clear()
                                     queued.forEach { evJson ->
-                                        dispatchImmediately(wv, evJson)
+                                        dispatchRaw(wv, evJson.toString())
                                     }
                                 }
 
@@ -426,7 +593,12 @@ fun SandboxedGameWebView(
                                     }
                                     Log.w(
                                         TAG,
-                                        "WebView renderer process terminated (didCrash=$didCrash, priority=$priorityAtExit)"
+                                        "WebView renderer terminated (game=${session.gameId}, didCrash=$didCrash, priority=$priorityAtExit)"
+                                    )
+                                    sessionManager.appendConsoleLog(
+                                        "ERROR",
+                                        "Renderer",
+                                        "فرایند رندر متوقف شد (didCrash=$didCrash)"
                                     )
                                     isPageLoaded = false
                                     isDisposed = true
@@ -458,7 +630,7 @@ fun SandboxedGameWebView(
                                 }
                             }
 
-                            loadUrl("$SANDBOX_ORIGIN/$entryRelative")
+                            loadUrl("$isolatedOrigin/$entryRelative")
                         }
                     }
                 )
@@ -476,7 +648,9 @@ private fun destroyWebViewSafely(webView: WebView?, rendererAlreadyGone: Boolean
                 webView.stopLoading()
                 webView.onPause()
             }
-            webView.removeJavascriptInterface("AndroidPeykBridge")
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                WebViewCompat.removeWebMessageListener(webView, "PeykGamePort")
+            }
             webView.webChromeClient = null
             webView.webViewClient = WebViewClient()
             (webView.parent as? ViewGroup)?.removeView(webView)
@@ -490,117 +664,3 @@ private fun destroyWebViewSafely(webView: WebView?, rendererAlreadyGone: Boolean
         Handler(Looper.getMainLooper()).post { teardown() }
     }
 }
-
-private const val PEYK_BOOTSTRAP_SCRIPT = """(function(){if(!window.__peykListeners)window.__peykListeners=[];if(!window.__peykDispatch){window.__peykDispatch=function(raw){try{var ev=typeof raw==='string'?JSON.parse(raw):raw;window.__peykListeners.forEach(function(cb){try{cb(ev);}catch(e){}});}catch(e){}};}if(!window.PeykGame){window.PeykGame={getContext:function(){try{return JSON.parse(AndroidPeykBridge.getContextJson());}catch(e){return{players:[]};}},sendAction:function(p){AndroidPeykBridge.sendAction(JSON.stringify(p||{}));},broadcastState:function(s,t){AndroidPeykBridge.broadcastState(JSON.stringify(s||{}),t||'');},finishGame:function(w,m,sc){AndroidPeykBridge.finishGame(w||'',m||'',JSON.stringify(sc||{}));},onEvent:function(cb){if(typeof cb==='function')window.__peykListeners.push(cb);}};}})();"""
-
-private fun injectPeykGameApiIfMissing(view: WebView?) {
-    view?.evaluateJavascript(PEYK_BOOTSTRAP_SCRIPT, null)
-}
-
-private fun blockedResponse(): WebResourceResponse =
-    WebResourceResponse(
-        "text/plain",
-        "utf-8",
-        403,
-        "Forbidden",
-        emptyMap(),
-        ByteArrayInputStream(ByteArray(0))
-    )
-
-private fun emptyNotFoundResponse(): WebResourceResponse =
-    WebResourceResponse(
-        "text/plain",
-        "utf-8",
-        404,
-        "Not Found",
-        emptyMap(),
-        ByteArrayInputStream(ByteArray(0))
-    )
-
-private fun serveLocalGameFile(extractRoot: File, relativePath: String): WebResourceResponse? {
-    val cleanRel = Uri.decode(relativePath).replace('\\', '/').trimStart('/')
-    if (cleanRel.isBlank() || cleanRel.contains("..")) return null
-    val target = File(extractRoot, cleanRel)
-    val rootCanonical = extractRoot.canonicalPath + File.separator
-    if (!target.canonicalPath.startsWith(rootCanonical) || !target.exists() || !target.isFile) {
-        return null
-    }
-    val ext = target.extension.lowercase()
-    val mime = when (ext) {
-        "html", "htm" -> "text/html"
-        "js", "mjs" -> "application/javascript"
-        "css" -> "text/css"
-        "json" -> "application/json"
-        "png" -> "image/png"
-        "jpg", "jpeg" -> "image/jpeg"
-        "webp" -> "image/webp"
-        "svg" -> "image/svg+xml"
-        "wav" -> "audio/wav"
-        "mp3" -> "audio/mpeg"
-        "ogg" -> "audio/ogg"
-        "gif" -> "image/gif"
-        "ico" -> "image/x-icon"
-        "ttf" -> "font/ttf"
-        "otf" -> "font/otf"
-        "woff2" -> "font/woff2"
-        "wasm" -> "application/wasm"
-        else -> URLConnection.guessContentTypeFromName(target.name) ?: "application/octet-stream"
-    }
-    val headers = mapOf(
-        "Content-Security-Policy" to "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';"
-    )
-    if (ext == "html" || ext == "htm") {
-        val rawHtml = runCatching { target.readText(Charsets.UTF_8) }.getOrNull() ?: return null
-        val scriptTag = "<script>$PEYK_BOOTSTRAP_SCRIPT</script>"
-        val headRegex = Regex("<head[^>]*>", RegexOption.IGNORE_CASE)
-        val headMatch = headRegex.find(rawHtml)
-        val injectedHtml = if (headMatch != null) {
-            rawHtml.replaceRange(headMatch.range, "${headMatch.value}\n$scriptTag")
-        } else {
-            "$scriptTag\n$rawHtml"
-        }
-        return WebResourceResponse(
-            mime,
-            "utf-8",
-            200,
-            "OK",
-            headers,
-            ByteArrayInputStream(injectedHtml.toByteArray(Charsets.UTF_8))
-        )
-    }
-    val stream = runCatching { FileInputStream(target) }.getOrNull() ?: return null
-    return WebResourceResponse(mime, "utf-8", 200, "OK", headers, stream)
-}
-
-@Keep
-private class PeykGameJsBridge(
-    private val snapshotProvider: () -> ActiveGameSession,
-    private val contextJsonProvider: () -> String,
-    private val sessionManager: GameSessionManager
-) {
-    @Keep
-    @JavascriptInterface
-    fun getContextJson(): String = contextJsonProvider()
-
-    @Keep
-    @JavascriptInterface
-    fun sendAction(payloadJson: String) {
-        sessionManager.sendAction(payloadJson)
-    }
-
-    @Keep
-    @JavascriptInterface
-    fun broadcastState(stateJson: String, turnPeerId: String) {
-        sessionManager.broadcastState(turnPeerId, stateJson)
-    }
-
-    @Keep
-    @JavascriptInterface
-    fun finishGame(winnerPeerId: String, summaryText: String, scoresJson: String) {
-        val winnerName = snapshotProvider().players
-            .firstOrNull { it.peerId == winnerPeerId }?.name
-            ?: winnerPeerId
-        sessionManager.finishGame(winnerPeerId, winnerName, summaryText, scoresJson)
-    }
-}
-

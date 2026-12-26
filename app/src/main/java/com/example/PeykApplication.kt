@@ -76,7 +76,9 @@ class AppContainer(application: Application) {
         transportEngine = transportEngine,
         prefsRepository = prefsRepository,
         packageManager = gamePackageManager,
-        soundEngine = soundEngine
+        soundEngine = soundEngine,
+        gameStorageDao = database.gameStorageDao(),
+        gameStatsDao = database.gameStatsDao()
     )
     val botPackageManager = PeykBotPackageManager(
         context = application,

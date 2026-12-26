@@ -64,7 +64,7 @@ internal object PeykGameArchiveSecurity {
                             if (read <= 0) break
                             totalBytes += read
                             if (totalBytes > maxUncompressedBytes) {
-                                throw IllegalArgumentException("حجم کل استخراج‌شده بسته از ۳۰ مگابایت بیشتر است.")
+                                throw IllegalArgumentException("حجم کل استخراج‌شده بسته از ۶۰ مگابایت بیشتر است.")
                             }
                             fos.write(buffer, 0, read)
                         }
@@ -102,7 +102,8 @@ internal object PeykGameArchiveSecurity {
         }
         if (manifest.gameId == BUILT_IN_TICTACTOE_ID ||
             manifest.gameId == BUILT_IN_CHESS_ID ||
-            manifest.gameId == BUILT_IN_CHUZAN_ID
+            manifest.gameId == BUILT_IN_CHUZAN_ID ||
+            manifest.gameId == BUILT_IN_LIGHT_WARS_AR_ID
         ) {
             return "شناسه ${manifest.gameId} رزرو شده است."
         }
@@ -111,6 +112,18 @@ internal object PeykGameArchiveSecurity {
         }
         if (manifest.title.isBlank()) {
             return "فیلد title در manifest.json نباید خالی باشد."
+        }
+        if (manifest.schemaVersion !in 1..2) {
+            return "نسخه ساختار مانیفست بازی (schemaVersion) پشتیبانی نمی‌شود."
+        }
+        if (manifest.minPlayers < 1 || manifest.maxPlayers < manifest.minPlayers || manifest.maxPlayers > 16) {
+            return "بازه تعداد بازیکنان (minPlayers/maxPlayers) باید بین ۱ تا ۱۶ باشد."
+        }
+        if (manifest.renderer.lowercase() !in GameEngineConstants.SUPPORTED_RENDERERS) {
+            return "موتور رندر (${manifest.renderer}) معتبر نیست. مقادیر مجاز: canvas2d, webgl, webgl2, wasm, dom"
+        }
+        if (manifest.orientation.lowercase() !in GameEngineConstants.SUPPORTED_ORIENTATIONS) {
+            return "جهت صفحه (${manifest.orientation}) معتبر نیست. مقادیر مجاز: portrait, landscape, any"
         }
         val entryRel = normalizeRelativePath(manifest.entryPoint).substringBefore('?').ifBlank { "index.html" }
         val entryExt = entryRel.substringAfterLast('.', "").lowercase()

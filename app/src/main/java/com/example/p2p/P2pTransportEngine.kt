@@ -649,7 +649,13 @@ class P2pTransportEngine(
             is P2pPacket.GamePackageRequest,
             is P2pPacket.GameReady,
             is P2pPacket.GameAction,
+            is P2pPacket.GameActionAck,
             is P2pPacket.GameState,
+            is P2pPacket.GamePrivateState,
+            is P2pPacket.GameSyncRequest,
+            is P2pPacket.GamePing,
+            is P2pPacket.GamePong,
+            is P2pPacket.GameRematchRequest,
             is P2pPacket.GameEnd,
             is P2pPacket.GameLeave -> handleGamePacket(session, packet)
             is P2pPacket.PluginSessionInvite,
@@ -1055,19 +1061,34 @@ class P2pTransportEngine(
     }
 
     private suspend fun handleGamePacket(session: ClientSession, packet: P2pPacket) {
+        val authPeerId = session.peerId?.takeIf { it.isNotBlank() } ?: return
         val event: GameSignalingEvent = when (packet) {
-            is P2pPacket.GameInvite -> GameSignalingEvent.InviteReceived(packet, session.peerId ?: packet.hostPeerId)
-            is P2pPacket.GameJoin -> GameSignalingEvent.JoinReceived(packet, session.sessionId)
-            is P2pPacket.GamePackageRequest -> GameSignalingEvent.PackageRequested(packet, session.sessionId)
-            is P2pPacket.GameReady -> GameSignalingEvent.ReadyReceived(packet)
-            is P2pPacket.GameAction -> GameSignalingEvent.ActionReceived(packet)
-            is P2pPacket.GameState -> GameSignalingEvent.StateReceived(packet)
-            is P2pPacket.GameEnd -> GameSignalingEvent.EndReceived(packet)
-            is P2pPacket.GameLeave -> GameSignalingEvent.LeaveReceived(packet)
+            is P2pPacket.GameInvite -> GameSignalingEvent.InviteReceived(packet, authPeerId)
+            is P2pPacket.GameJoin -> GameSignalingEvent.JoinReceived(packet, session.sessionId, authPeerId)
+            is P2pPacket.GamePackageRequest -> GameSignalingEvent.PackageRequested(packet, session.sessionId, authPeerId)
+            is P2pPacket.GameReady -> GameSignalingEvent.ReadyReceived(packet, authPeerId)
+            is P2pPacket.GameAction -> GameSignalingEvent.ActionReceived(packet, authPeerId)
+            is P2pPacket.GameActionAck -> GameSignalingEvent.ActionAckReceived(packet, authPeerId)
+            is P2pPacket.GameState -> GameSignalingEvent.StateReceived(packet, authPeerId)
+            is P2pPacket.GamePrivateState -> GameSignalingEvent.PrivateStateReceived(packet, authPeerId)
+            is P2pPacket.GameSyncRequest -> GameSignalingEvent.SyncRequested(packet, authPeerId)
+            is P2pPacket.GamePing -> GameSignalingEvent.PingReceived(packet, authPeerId)
+            is P2pPacket.GamePong -> GameSignalingEvent.PongReceived(packet, authPeerId)
+            is P2pPacket.GameRematchRequest -> GameSignalingEvent.RematchRequested(packet, authPeerId)
+            is P2pPacket.GameEnd -> GameSignalingEvent.EndReceived(packet, authPeerId)
+            is P2pPacket.GameLeave -> GameSignalingEvent.LeaveReceived(packet, authPeerId)
             else -> return
         }
         _gameEvents.emit(event)
-        relayToOtherSessions(session.sessionId, packet)
+        // NEVER relay private per-player state or point-to-point control/ACK/ping packets
+        val isUnicastOnly = packet is P2pPacket.GamePrivateState ||
+            packet is P2pPacket.GameActionAck ||
+            packet is P2pPacket.GameSyncRequest ||
+            packet is P2pPacket.GamePing ||
+            packet is P2pPacket.GamePong
+        if (!isUnicastOnly) {
+            relayToOtherSessions(session.sessionId, packet)
+        }
     }
 
     private suspend fun handleFileOfferPacket(session: ClientSession, packet: P2pPacket.FileOffer) {

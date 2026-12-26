@@ -73,9 +73,11 @@ class PeykTypeConverters {
         PluginSessionEntity::class,
         PluginErrorLogEntity::class,
         PluginTaskEntity::class,
-        PluginPendingActionEntity::class
+        PluginPendingActionEntity::class,
+        GameStorageEntity::class,
+        GameStatsEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 @TypeConverters(PeykTypeConverters::class)
@@ -97,6 +99,8 @@ abstract class PeykDatabase : RoomDatabase() {
     abstract fun pluginPendingActionDao(): PluginPendingActionDao
     abstract fun pluginErrorLogDao(): PluginErrorLogDao
     abstract fun pluginTaskDao(): PluginTaskDao
+    abstract fun gameStorageDao(): GameStorageDao
+    abstract fun gameStatsDao(): GameStatsDao
 
     companion object {
         const val SAVED_MESSAGES_ID = "saved_messages"
@@ -405,6 +409,47 @@ abstract class PeykDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `installed_games` ADD COLUMN `renderer` TEXT NOT NULL DEFAULT 'canvas2d'")
+                db.execSQL("ALTER TABLE `installed_games` ADD COLUMN `orientation` TEXT NOT NULL DEFAULT 'any'")
+                db.execSQL("ALTER TABLE `installed_games` ADD COLUMN `fullscreen` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `installed_games` ADD COLUMN `keepScreenOn` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `installed_games` ADD COLUMN `supportsPrivateState` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `installed_games` ADD COLUMN `targetFps` INTEGER NOT NULL DEFAULT 60")
+                db.execSQL("ALTER TABLE `installed_games` ADD COLUMN `trustTier` TEXT NOT NULL DEFAULT 'UNVERIFIED'")
+                db.execSQL("ALTER TABLE `installed_games` ADD COLUMN `publisherId` TEXT")
+                db.execSQL("ALTER TABLE `installed_games` ADD COLUMN `publicKeyBase64` TEXT")
+                db.execSQL("ALTER TABLE `installed_games` ADD COLUMN `signatureBase64` TEXT")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `game_storage` (
+                        `gameId` TEXT NOT NULL,
+                        `key` TEXT NOT NULL,
+                        `valueJson` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`gameId`, `key`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `game_stats` (
+                        `gameId` TEXT NOT NULL,
+                        `playedCount` INTEGER NOT NULL,
+                        `winCount` INTEGER NOT NULL,
+                        `lossCount` INTEGER NOT NULL,
+                        `drawCount` INTEGER NOT NULL,
+                        `bestScore` INTEGER NOT NULL,
+                        `lastPlayedAt` INTEGER NOT NULL,
+                        `lastWinnerName` TEXT NOT NULL,
+                        PRIMARY KEY(`gameId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun build(context: Context): PeykDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -418,7 +463,8 @@ abstract class PeykDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
-                    MIGRATION_9_10
+                    MIGRATION_9_10,
+                    MIGRATION_10_11
                 )
                 .build()
         }

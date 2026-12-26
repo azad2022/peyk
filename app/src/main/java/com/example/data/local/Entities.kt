@@ -168,7 +168,43 @@ data class InstalledGameEntity(
     val extractDir: String,
     val packagePath: String,
     val checksumSha256: String,
-    val installedAt: Long = System.currentTimeMillis()
+    val installedAt: Long = System.currentTimeMillis(),
+    // Engine V2 metadata
+    val renderer: String = "canvas2d",
+    val orientation: String = "any",
+    val fullscreen: Boolean = false,
+    val keepScreenOn: Boolean = true,
+    val supportsPrivateState: Boolean = false,
+    val targetFps: Int = 60,
+    val trustTier: String = "UNVERIFIED",
+    val publisherId: String? = null,
+    val publicKeyBase64: String? = null,
+    val signatureBase64: String? = null
+)
+
+@Serializable
+@Entity(
+    tableName = "game_storage",
+    primaryKeys = ["gameId", "key"]
+)
+data class GameStorageEntity(
+    val gameId: String,
+    val key: String,
+    val valueJson: String,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(tableName = "game_stats")
+data class GameStatsEntity(
+    @PrimaryKey val gameId: String,
+    val playedCount: Int = 0,
+    val winCount: Int = 0,
+    val lossCount: Int = 0,
+    val drawCount: Int = 0,
+    val bestScore: Int = 0,
+    val lastPlayedAt: Long = 0L,
+    val lastWinnerName: String = ""
 )
 
 @Serializable

@@ -17,8 +17,8 @@ class PeykGamePackageManager(
     private val installedGameDao: InstalledGameDao
 ) {
     companion object {
-        const val MAX_ZIP_ENTRIES = 250
-        const val MAX_UNCOMPRESSED_BYTES = 30L * 1024L * 1024L
+        const val MAX_ZIP_ENTRIES = GameEngineConstants.MAX_ZIP_ENTRIES
+        const val MAX_UNCOMPRESSED_BYTES = GameEngineConstants.MAX_UNCOMPRESSED_BYTES
     }
 
     private val jsonCodec = Json {
@@ -67,7 +67,7 @@ class PeykGamePackageManager(
                         total += read
                         if (total > MAX_UNCOMPRESSED_BYTES) {
                             return@withContext Result.failure(
-                                IllegalArgumentException("حجم بسته بازی بیش از حد مجاز (۳۰ مگابایت) است.")
+                                IllegalArgumentException("حجم بسته بازی بیش از حد مجاز (۶۰ مگابایت) است.")
                             )
                         }
                         output.write(buffer, 0, read)
@@ -91,7 +91,7 @@ class PeykGamePackageManager(
             return@withContext Result.failure(IllegalArgumentException("فایل بسته بازی یافت نشد یا خالی است."))
         }
         if (archiveFile.length() > MAX_UNCOMPRESSED_BYTES) {
-            return@withContext Result.failure(IllegalArgumentException("حجم فایل بسته از حد مجاز ۳۰ مگابایت بیشتر است."))
+            return@withContext Result.failure(IllegalArgumentException("حجم فایل بسته از حد مجاز ۶۰ مگابایت بیشتر است."))
         }
 
         val stagingDir = File(context.cacheDir, "game_staging_${UUID.randomUUID()}")
@@ -172,6 +172,16 @@ class PeykGamePackageManager(
             val minP = manifest.minPlayers.coerceIn(1, 16)
             val maxP = manifest.maxPlayers.coerceIn(minP, 16)
 
+            val canonicalDigest = GameTrustVerifier.computeCanonicalPackageDigest(finalExtractDir, manifest)
+            val trustEval = GameTrustVerifier.evaluate(
+                manifest = manifest,
+                canonicalDigestHex = canonicalDigest,
+                isOfficialVerified = false
+            )
+            val normalizedRenderer = manifest.renderer.lowercase().takeIf { it in GameEngineConstants.SUPPORTED_RENDERERS } ?: "canvas2d"
+            val normalizedOrientation = manifest.orientation.lowercase().takeIf { it in GameEngineConstants.SUPPORTED_ORIENTATIONS } ?: "any"
+            val safeTargetFps = manifest.targetFps.coerceIn(24, 120)
+
             val entity = InstalledGameEntity(
                 gameId = manifest.gameId,
                 title = manifest.title.trim(),
@@ -186,7 +196,17 @@ class PeykGamePackageManager(
                 extractDir = finalExtractDir.absolutePath,
                 packagePath = normalizedArchive.absolutePath,
                 checksumSha256 = finalChecksum,
-                installedAt = System.currentTimeMillis()
+                installedAt = System.currentTimeMillis(),
+                renderer = normalizedRenderer,
+                orientation = normalizedOrientation,
+                fullscreen = manifest.fullscreen,
+                keepScreenOn = manifest.keepScreenOn,
+                supportsPrivateState = manifest.supportsPrivateState,
+                targetFps = safeTargetFps,
+                trustTier = trustEval.tier.name,
+                publisherId = manifest.publisher?.id,
+                publicKeyBase64 = manifest.publisher?.publicKeyBase64,
+                signatureBase64 = manifest.signature?.valueBase64
             )
             installedGameDao.upsertGame(entity)
             Result.success(entity)

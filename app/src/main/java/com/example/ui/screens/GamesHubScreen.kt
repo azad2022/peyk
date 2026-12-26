@@ -96,6 +96,7 @@ fun GamesHubScreen(
     onClearFeedback: () -> Unit,
     onLaunchChess: (GameLaunchMode) -> Unit = {},
     onLaunchChuzan: (GameLaunchMode) -> Unit = {},
+    onLaunchLightWarsAr: (GameLaunchMode) -> Unit = {},
     completedSpotlightSections: Set<String> = emptySet(),
     isPreferencesHydrated: Boolean = false,
     onCompleteSpotlightSection: (String) -> Unit = {}
@@ -280,6 +281,15 @@ fun GamesHubScreen(
                     onImportFile = { packagePickerLauncher.launchDocumentPicker(arrayOf("*/*")) },
                     onInstallSample = onInstallSampleGame,
                     onOpenAiStudio = { showAiCreatorSheet = true },
+                    spotlightState = spotlightState
+                )
+            }
+
+            // 0.5 Flagship Light Wars AR Camera Shooter Card
+            item {
+                FeaturedLightWarsArCard(
+                    accent = palette.accent,
+                    onLaunchLightWarsAr = onLaunchLightWarsAr,
                     spotlightState = spotlightState
                 )
             }
