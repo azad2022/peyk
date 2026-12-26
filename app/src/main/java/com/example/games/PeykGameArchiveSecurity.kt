@@ -103,7 +103,8 @@ internal object PeykGameArchiveSecurity {
         if (manifest.gameId == BUILT_IN_TICTACTOE_ID ||
             manifest.gameId == BUILT_IN_CHESS_ID ||
             manifest.gameId == BUILT_IN_CHUZAN_ID ||
-            manifest.gameId == BUILT_IN_LIGHT_WARS_AR_ID
+            manifest.gameId == BUILT_IN_LIGHT_WARS_AR_ID ||
+            manifest.gameId == BUILT_IN_LASERTAG_AR_ID
         ) {
             return "شناسه ${manifest.gameId} رزرو شده است."
         }

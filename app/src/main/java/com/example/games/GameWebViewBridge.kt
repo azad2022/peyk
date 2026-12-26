@@ -199,13 +199,24 @@ internal fun emptyStatusResponse(code: Int, reason: String): WebResourceResponse
         ByteArrayInputStream(ByteArray(0))
     )
 
+internal interface PeykARBridgeDelegate {
+    fun getCapabilitiesJson(): String
+    fun getTrackingStateJson(): String
+    fun getMotionStateJson(): String
+    fun requestCameraPermission(onResult: (Boolean) -> Unit)
+    fun startTracking(optionsJson: String): Result<String>
+    fun stopTracking()
+    fun calibrate()
+}
+
 internal fun handleGameWebMessage(
     rawMessage: String,
     context: Context,
     scope: CoroutineScope,
     snapshotProvider: () -> ActiveGameSession,
     sessionManager: GameSessionManager,
-    replyCallback: (String) -> Unit
+    replyCallback: (String) -> Unit,
+    arBridge: PeykARBridgeDelegate? = null
 ) {
     if (GameUtf8.exceedsLimit(rawMessage, GameEngineConstants.MAX_BRIDGE_MESSAGE_BYTES)) {
         sessionManager.appendConsoleLog("WARN", "Bridge", "پیام ارسالی از بازی بیش از سقف مجاز است و رد شد.")
@@ -344,6 +355,46 @@ internal fun handleGameWebMessage(
                 )
             }
         }
+        "ar.getCapabilities" -> {
+            val bridge = arBridge
+            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
+            else sendOk(runCatching { JSONObject(bridge.getCapabilitiesJson()) }.getOrDefault(JSONObject()))
+        }
+        "ar.requestCamera" -> {
+            val bridge = arBridge
+            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
+            else bridge.requestCameraPermission { granted ->
+                sendOk(JSONObject().put("granted", granted))
+            }
+        }
+        "ar.startTracking" -> {
+            val bridge = arBridge
+            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
+            else {
+                val optsJson = params.optString("optionsJson", "{}")
+                bridge.startTracking(optsJson)
+                    .onSuccess { stateJson -> sendOk(runCatching { JSONObject(stateJson) }.getOrDefault(JSONObject())) }
+                    .onFailure { err -> sendErr(err.message ?: "دسترسی AR رد شد") }
+            }
+        }
+        "ar.stopTracking" -> {
+            arBridge?.stopTracking()
+            sendOk(true)
+        }
+        "ar.getTrackingState" -> {
+            val bridge = arBridge
+            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
+            else sendOk(runCatching { JSONObject(bridge.getTrackingStateJson()) }.getOrDefault(JSONObject()))
+        }
+        "ar.getMotionState" -> {
+            val bridge = arBridge
+            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
+            else sendOk(runCatching { JSONObject(bridge.getMotionStateJson()) }.getOrDefault(JSONObject()))
+        }
+        "ar.calibrate" -> {
+            arBridge?.calibrate()
+            sendOk(true)
+        }
     }
 }
 
@@ -442,6 +493,18 @@ window.PeykGame={
     setKeepScreenOn:function(v){post('display.update',{keepScreenOn:!!v});},
     setOrientation:function(o){post('display.update',{orientation:String(o||'any')});},
     setFullscreen:function(v){post('display.update',{fullscreen:!!v});}
+  },
+  ar:{
+    getCapabilities:function(){return callRpc('ar.getCapabilities',{});},
+    requestCamera:function(){return callRpc('ar.requestCamera',{});},
+    startTracking:function(opts){return callRpc('ar.startTracking',{optionsJson:JSON.stringify(opts||{})});},
+    stopTracking:function(){return callRpc('ar.stopTracking',{});},
+    getTrackingState:function(){return callRpc('ar.getTrackingState',{});},
+    getMotionState:function(){return callRpc('ar.getMotionState',{});},
+    calibrate:function(){post('ar.calibrate',{});},
+    onTrackingUpdate:function(cb){if(typeof cb==='function')listeners.push(function(ev){if(ev&&ev.type==='AR_TRACKING_UPDATE')cb(ev.state);});},
+    onTargetDetected:function(cb){if(typeof cb==='function')listeners.push(function(ev){if(ev&&ev.type==='AR_TARGET_DETECTED')cb(ev.state);});},
+    onTargetLost:function(cb){if(typeof cb==='function')listeners.push(function(ev){if(ev&&ev.type==='AR_TARGET_LOST')cb(ev.state);});}
   }
 };
 window.addEventListener('error',function(e){

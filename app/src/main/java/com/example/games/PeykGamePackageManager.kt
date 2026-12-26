@@ -206,7 +206,12 @@ class PeykGamePackageManager(
                 trustTier = trustEval.tier.name,
                 publisherId = manifest.publisher?.id,
                 publicKeyBase64 = manifest.publisher?.publicKeyBase64,
-                signatureBase64 = manifest.signature?.valueBase64
+                signatureBase64 = manifest.signature?.valueBase64,
+                capabilitiesCsv = manifest.capabilities
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() && it.length <= 32 }
+                    .distinct()
+                    .joinToString(",")
             )
             installedGameDao.upsertGame(entity)
             Result.success(entity)

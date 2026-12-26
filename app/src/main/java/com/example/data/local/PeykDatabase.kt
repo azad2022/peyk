@@ -77,7 +77,7 @@ class PeykTypeConverters {
         GameStorageEntity::class,
         GameStatsEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 @TypeConverters(PeykTypeConverters::class)
@@ -450,6 +450,12 @@ abstract class PeykDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `installed_games` ADD COLUMN `capabilitiesCsv` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun build(context: Context): PeykDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -464,7 +470,8 @@ abstract class PeykDatabase : RoomDatabase() {
                     MIGRATION_7_8,
                     MIGRATION_8_9,
                     MIGRATION_9_10,
-                    MIGRATION_10_11
+                    MIGRATION_10_11,
+                    MIGRATION_11_12
                 )
                 .build()
         }

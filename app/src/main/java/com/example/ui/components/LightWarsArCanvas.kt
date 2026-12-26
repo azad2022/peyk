@@ -28,6 +28,7 @@ import com.example.games.ArTargetKind
 import com.example.games.ArWeaponType
 import com.example.games.LightWarsArMath
 import com.example.games.LightWarsState
+import com.example.games.ar.PeykARDeviceTier
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -65,6 +66,7 @@ internal fun LightWarsArWorldCanvas(
     explosions: List<ArExplosionRing>,
     popups: List<ArFloatingPopup>,
     textMeasurer: TextMeasurer,
+    deviceTier: PeykARDeviceTier = PeykARDeviceTier.MEDIUM,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
@@ -76,6 +78,25 @@ internal fun LightWarsArWorldCanvas(
             x = sin(animTimeSec * 90f) * shakeMag,
             y = cos(animTimeSec * 77f) * shakeMag
         )
+
+        // Subtle atmospheric parallax energy motes scaled by device tier
+        val moteCount = when (deviceTier) {
+            PeykARDeviceTier.HIGH -> 20
+            PeykARDeviceTier.MEDIUM -> 10
+            PeykARDeviceTier.LOW -> 0
+        }
+        if (moteCount > 0) {
+            for (i in 0 until moteCount) {
+                val mx = ((i * 173f - aimAzimuthDeg * 6.5f + animTimeSec * 14f) % w + w) % w
+                val my = ((i * 97f + aimElevationDeg * 5.2f + sin(animTimeSec + i) * 18f) % h + h) % h
+                val mr = if (i % 3 == 0) 2.6f else 1.5f
+                drawCircle(
+                    color = (if (i % 2 == 0) ArNeonCyan else ArNeonMagenta).copy(alpha = 0.24f),
+                    radius = mr,
+                    center = Offset(mx, my)
+                )
+            }
+        }
 
         // Active shield energy rim around viewport
         if (shieldActive) {
@@ -109,7 +130,7 @@ internal fun LightWarsArWorldCanvas(
                     ArTargetKind.ARMOR_DRONE -> baseRadius * 1.15f
                     else -> baseRadius
                 }
-                drawArTarget(target, pos, radius, animTimeSec)
+                drawArTarget(target, pos, radius, animTimeSec, deviceTier)
             } else {
                 drawOffscreenIndicator(
                     center = center,
@@ -323,7 +344,8 @@ private fun DrawScope.drawArTarget(
     target: ArTarget,
     center: Offset,
     radius: Float,
-    timeSec: Float
+    timeSec: Float,
+    deviceTier: PeykARDeviceTier
 ) {
     val isFlashing = target.hitFlashMs > 0L
     val mainColor = when {
@@ -336,16 +358,38 @@ private fun DrawScope.drawArTarget(
         else -> ArNeonCyan
     }
 
+    // Grounded parallax depth shadow beneath hovering 3D drone
+    if (deviceTier != PeykARDeviceTier.LOW) {
+        drawOval(
+            color = Color.Black.copy(alpha = 0.28f),
+            topLeft = Offset(center.x - radius * 0.78f, center.y + radius * 1.05f),
+            size = Size(radius * 1.56f, radius * 0.28f)
+        )
+    }
+
     // Ambient holographic halo
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(mainColor.copy(alpha = 0.42f), mainColor.copy(alpha = 0.06f), Color.Transparent),
+            colors = listOf(mainColor.copy(alpha = 0.44f), mainColor.copy(alpha = 0.08f), Color.Transparent),
             center = center,
-            radius = radius * 1.65f
+            radius = radius * 1.70f
         ),
-        radius = radius * 1.65f,
+        radius = radius * 1.70f,
         center = center
     )
+
+    // Upper-left specular rim highlight for pseudo-3D volume
+    if (deviceTier == PeykARDeviceTier.HIGH) {
+        drawArc(
+            color = Color.White.copy(alpha = 0.42f),
+            startAngle = 200f,
+            sweepAngle = 72f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius * 0.66f, center.y - radius * 0.66f),
+            size = Size(radius * 1.32f, radius * 1.32f),
+            style = Stroke(width = 3.2f, cap = StrokeCap.Round)
+        )
+    }
 
     // Enemy attack telegraph ring (fills red before firing!)
     if (target.kind.canAttack && target.attackProgress > 0.12f) {

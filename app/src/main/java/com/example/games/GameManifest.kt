@@ -6,6 +6,7 @@ const val BUILT_IN_TICTACTOE_ID = "peyk.builtin.tictactoe"
 const val BUILT_IN_CHESS_ID = "peyk.builtin.chess3d"
 const val BUILT_IN_CHUZAN_ID = "peyk.builtin.chuzan"
 const val BUILT_IN_LIGHT_WARS_AR_ID = "peyk.builtin.lightwars_ar"
+const val BUILT_IN_LASERTAG_AR_ID = "peyk.builtin.lasertag_ar"
 const val GAME_PACKAGE_EXTENSION = "peykgame"
 const val GAME_PACKAGE_MIME = "application/vnd.peyk.game+zip"
 const val TYPE_GAME_PACKAGE = "GAME_PACKAGE"
@@ -30,7 +31,7 @@ data class PeykGameManifest(
     val keepScreenOn: Boolean = true,
     val supportsPrivateState: Boolean = false,
     val supportsSpectators: Boolean = false,
-    val capabilities: List<String> = emptyList(), // "storage", "haptics", "audio", "privateState", "fullscreen"
+    val capabilities: List<String> = emptyList(), // "storage", "haptics", "audio", "privateState", "fullscreen", "camera", "motionSensors", "bodyTracking", "markerTracking", "spatialTracking", "arCore"
     val minApiVersion: Int = 1,
     val targetFps: Int = 60,
     val maxStateBytes: Int = 65_536,
@@ -131,6 +132,14 @@ object PeykGameStandardSpec {
 - `PeykGame.display.setFullscreen(true | false)`
 - `PeykGame.log("LOG" | "WARN" | "ERROR", message)` -> نمایش در کنسول Debug پیک
 
+قابلیت‌های واقعیت افزوده و دوربین (`PeykGame.ar` — فقط در صورت تعریف در `capabilities` مانیفست و رضایت کاربر؛ بدون دسترسی به تصویر خام دوربین):
+- `await PeykGame.ar.getCapabilities()` -> وضعیت دوربین، حسگرهای حرکتی، ردیابی بدن/نشانگر و ARCore
+- `await PeykGame.ar.requestCamera()` -> درخواست مجوز دوربین در زمان اجرا
+- `await PeykGame.ar.startTracking(options)` / `PeykGame.ar.stopTracking()`
+- `await PeykGame.ar.getTrackingState()` / `await PeykGame.ar.getMotionState()`
+- `PeykGame.ar.calibrate()`
+- `PeykGame.ar.onTrackingUpdate(cb)` / `.onTargetDetected(cb)` / `.onTargetLost(cb)`
+
 رویدادها (`PeykGame.onEvent(cb)`):
 - `INIT`, `PLAYER_JOINED`, `PLAYER_LEFT`, `PLAYER_DISCONNECTED`, `PLAYER_RECONNECTED`
 - `ACTION` (`senderPeerId`, `senderName`, `seq`, `actionId`, `payload`)
@@ -138,6 +147,7 @@ object PeykGameStandardSpec {
 - `STATE` (`version`, `turnPeerId`, `state`)
 - `STATE_PATCH` (`version`, `turnPeerId`, `patch`)
 - `PRIVATE_STATE` (`version`, `state`)
+- `AR_TRACKING_UPDATE`, `AR_TARGET_DETECTED`, `AR_TARGET_LOST`
 - `PING_UPDATE` (`rttMs`)
 - `REMATCH_REQUESTED` (`requesterPeerId`, `requesterName`)
 - `GAME_END` (`winnerPeerId`, `winnerName`, `summaryText`, `scores`)

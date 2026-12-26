@@ -503,6 +503,11 @@ fun PeykNavGraph(
                         navController.navigate(GamePlayRoute(sessionId))
                     }
                 },
+                onLaunchLaserTagAr = { mode ->
+                    vm.launchBuiltInLaserTagAr(mode, route.chatId) { sessionId ->
+                        navController.navigate(GamePlayRoute(sessionId))
+                    }
+                },
                 onLaunchCustomGame = { game, multiplayer ->
                     vm.launchCustomGame(game, multiplayer, route.chatId) { sessionId ->
                         navController.navigate(GamePlayRoute(sessionId))

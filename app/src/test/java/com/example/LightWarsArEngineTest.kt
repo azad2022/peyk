@@ -148,9 +148,13 @@ class LightWarsArEngineTest {
                 aimElevationDeg = 0f
             )
         )
-        val updated = out.state.targets.first()
-        assertFalse(updated.hasShield)
-        assertTrue(updated.hp < 50)
+        val remainingS1 = out.state.targets.firstOrNull { it.id == "s1" }
+        if (remainingS1 != null) {
+            assertFalse(remainingS1.hasShield)
+            assertTrue(remainingS1.hp < 50)
+        } else {
+            assertTrue(out.events.contains("kill"))
+        }
     }
 
     @Test

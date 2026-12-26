@@ -2,8 +2,10 @@ package com.example.ui.components
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -57,7 +59,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +75,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -78,7 +83,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.games.ActiveGameSession
 import com.example.games.ArExplosionRing
 import com.example.games.ArFloatingPopup
@@ -89,11 +99,14 @@ import com.example.games.GameBridgeEvent
 import com.example.games.GameHapticsHelper
 import com.example.games.GameSessionManager
 import com.example.games.LightWarsAction
-import com.example.games.LightWarsArAudio
 import com.example.games.LightWarsArCodec
 import com.example.games.LightWarsArEngine
 import com.example.games.LightWarsArMath
 import com.example.games.LightWarsState
+import com.example.games.ar.PeykARManager
+import com.example.games.ar.PeykARSfx
+import com.example.games.ar.PeykARSoundPool
+import com.example.games.ar.PeykARTrackingOptions
 import kotlinx.coroutines.delay
 
 @Composable
@@ -104,8 +117,13 @@ fun LightWarsArGameView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val textMeasurer = rememberTextMeasurer()
-    val audio = remember { LightWarsArAudio() }
+    val soundPool = remember(context) { PeykARSoundPool(context) }
+    val arManager = remember(session.sessionId) { PeykARManager(context) }
+    val arState by arManager.trackingState.collectAsStateWithLifecycle()
+    val tracking = arState.motion
 
     val arMode = remember(session.isLocalOnly) {
         if (session.isLocalOnly) ArGameMode.SOLO_WAVES else ArGameMode.MULTIPLAYER_ARENA
@@ -117,32 +135,68 @@ fun LightWarsArGameView(
         )
     }
     var cameraEnabled by remember { mutableStateOf(true) }
-    var cameraHardwareAvailable by remember { mutableStateOf(true) }
+    var cameraHardwareAvailable by remember { mutableStateOf(arManager.capabilities.hasCamera) }
     var isMuted by remember { mutableStateOf(false) }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+        arManager.setCameraPermissionGranted(granted)
         if (granted) cameraEnabled = true
     }
 
     LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
+        arManager.setCameraPermissionGranted(hasCameraPermission)
+        arManager.startTracking(
+            options = PeykARTrackingOptions(
+                enableCamera = hasCameraPermission && cameraEnabled,
+                enableBodyTracking = false,
+                enableMarkerTracking = false,
+                enableMotionSensors = true
+            ),
+            viewProvider = { view }
+        )
+        if (!hasCameraPermission && arManager.capabilities.hasCamera) {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
-    val (trackingState, orientationController) = rememberArOrientationTracker(enabled = true)
-    val tracking by trackingState
+    var cameraResumeGen by remember { mutableIntStateOf(0) }
+    var pausedOnce by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner, arManager, soundPool) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    pausedOnce = true
+                    arManager.stopCameraOnly()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    if (pausedOnce) {
+                        pausedOnce = false
+                        cameraResumeGen++
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            arManager.release()
+            soundPool.release()
+        }
+    }
 
     var selectedWeapon by remember { mutableStateOf(ArWeaponType.PULSE_LASER) }
     var gameState by remember(session.sessionId) {
         mutableStateOf(
-            LightWarsArEngine.createInitialState(
-                mode = arMode,
-                playerSpecs = session.players.map { it.peerId to it.name }
-            )
+            LightWarsArCodec.decodeState(session.stateJson)
+                ?: LightWarsArEngine.createInitialState(
+                    mode = arMode,
+                    playerSpecs = session.players.map { it.peerId to it.name }
+                )
         )
     }
 
@@ -163,13 +217,8 @@ fun LightWarsArGameView(
     val fireInteraction = remember { MutableInteractionSource() }
     val isFirePressed by fireInteraction.collectIsPressedAsState()
 
-    // Cleanup synthesized audio engine on exit
-    DisposableEffect(audio) {
-        onDispose { audio.release() }
-    }
-
     LaunchedEffect(isMuted) {
-        audio.isMuted = isMuted
+        soundPool.isMuted = isMuted
     }
 
     // Load saved best score from Room storage
@@ -189,29 +238,29 @@ fun LightWarsArGameView(
         }
         if ("hit" in out.events) {
             hitMarkerPulse = 1f
-            audio.playHit(isCrit = false)
+            soundPool.play(PeykARSfx.HIT_BODY)
             GameHapticsHelper.trigger(context, "light")
         }
         if ("crit" in out.events) {
             hitMarkerPulse = 1f
-            audio.playHit(isCrit = true)
+            soundPool.play(PeykARSfx.HIT_CRIT)
             GameHapticsHelper.trigger(context, "medium")
         }
         if ("kill" in out.events) {
             hitMarkerPulse = 1f
-            audio.playKill()
+            soundPool.play(PeykARSfx.PLAYER_ELIMINATED)
             GameHapticsHelper.trigger(context, "success")
         }
         if ("shield" in out.events) {
-            audio.playShield()
+            soundPool.play(PeykARSfx.SHIELD_ACTIVATE)
             GameHapticsHelper.trigger(context, "heavy")
         }
         if ("wave" in out.events) {
-            audio.playWave()
+            soundPool.play(PeykARSfx.WAVE_CLEAR)
         }
         if (out.incomingDamageToLocal > 0) {
             damageFlash = 1f
-            audio.playDamage()
+            soundPool.play(PeykARSfx.DAMAGE_TAKEN)
             GameHapticsHelper.trigger(context, "error")
         }
     }
@@ -227,7 +276,7 @@ fun LightWarsArGameView(
         )
         gameState = fresh
         if (session.isHost && !session.isLocalOnly) {
-            sessionManager.broadcastState(session.myPeerId, LightWarsArCodec.encodeState(fresh))
+            sessionManager.broadcastState(session.myPeerId, LightWarsArCodec.encodeState(fresh), force = true)
         }
     }
 
@@ -255,7 +304,13 @@ fun LightWarsArGameView(
             claimedPlayerId = previewHit.hitPlayerId
         )
 
-        audio.playShot(selectedWeapon)
+        soundPool.play(
+            when (selectedWeapon) {
+                ArWeaponType.PULSE_LASER -> PeykARSfx.FIRE_PULSE
+                ArWeaponType.PLASMA_BURST -> PeykARSfx.FIRE_PLASMA
+                ArWeaponType.RAIL_BEAM -> PeykARSfx.FIRE_RAIL
+            }
+        )
         recoilPulse = 1f
 
         if (session.isHost || session.isLocalOnly) {
@@ -263,7 +318,7 @@ fun LightWarsArGameView(
             gameState = out.state
             applyFeedback(out)
             if (!session.isLocalOnly) {
-                sessionManager.broadcastState(session.myPeerId, LightWarsArCodec.encodeState(out.state))
+                sessionManager.broadcastState(session.myPeerId, LightWarsArCodec.encodeState(out.state), force = true)
                 lastBroadcastAtMs = now
             }
         } else {
@@ -299,10 +354,39 @@ fun LightWarsArGameView(
             gameState = out.state
             applyFeedback(out)
             if (!session.isLocalOnly) {
-                sessionManager.broadcastState(session.myPeerId, LightWarsArCodec.encodeState(out.state))
+                sessionManager.broadcastState(session.myPeerId, LightWarsArCodec.encodeState(out.state), force = true)
             }
         } else {
             sessionManager.sendAction(LightWarsArCodec.encodeAction(action), reliable = true)
+        }
+    }
+
+    // Reconcile any player that joined before bridgeEvents collector started
+    LaunchedEffect(session.players, session.isHost, session.isLocalOnly) {
+        if (session.isHost && !session.isLocalOnly && arMode == ArGameMode.MULTIPLAYER_ARENA) {
+            val missing = session.players.filter { sp -> gameState.players.none { it.peerId == sp.peerId } }
+            if (missing.isNotEmpty()) {
+                val merged = gameState.players.toMutableList()
+                missing.forEach { sp ->
+                    val nextSeat = merged.size
+                    merged.add(
+                        com.example.games.ArPlayerState(
+                            peerId = sp.peerId,
+                            name = sp.name,
+                            seat = nextSeat,
+                            beaconAzimuthDeg = LightWarsArMath.normalizeAzimuth(nextSeat * 180f)
+                        )
+                    )
+                }
+                val updated = gameState.copy(
+                    phase = if (merged.size >= 2 && gameState.phase == "waiting") "playing" else gameState.phase,
+                    players = merged,
+                    waveBannerText = "${missing.last().name} وارد میدان شد!",
+                    waveBannerMs = 2_400L
+                )
+                gameState = updated
+                sessionManager.broadcastState(session.myPeerId, LightWarsArCodec.encodeState(updated), force = true)
+            }
         }
     }
 
@@ -330,7 +414,7 @@ fun LightWarsArGameView(
                                 waveBannerMs = 2_400L
                             )
                             gameState = updated
-                            sessionManager.broadcastState(session.myPeerId, LightWarsArCodec.encodeState(updated))
+                            sessionManager.broadcastState(session.myPeerId, LightWarsArCodec.encodeState(updated), force = true)
                         }
                     }
                 }
@@ -341,7 +425,7 @@ fun LightWarsArGameView(
                         gameState = out.state
                         applyFeedback(out)
                         if (action.type != "POSE") {
-                            sessionManager.broadcastState(session.myPeerId, LightWarsArCodec.encodeState(out.state))
+                            sessionManager.broadcastState(session.myPeerId, LightWarsArCodec.encodeState(out.state), force = true)
                             lastBroadcastAtMs = System.currentTimeMillis()
                         }
                     }
@@ -349,7 +433,15 @@ fun LightWarsArGameView(
                 is GameBridgeEvent.State -> {
                     if (!session.isHost) {
                         val remote = LightWarsArCodec.decodeState(event.stateJson) ?: return@collect
+                        val prevPhase = gameState.phase
                         gameState = remote
+                        if (prevPhase == "ended" && remote.phase == "playing") {
+                            reportedEnd = false
+                            activeBeams.clear()
+                            activeExplosions.clear()
+                            activePopups.clear()
+                            lastFireAtMs = 0L
+                        }
                         remote.lastShotEvent?.let { shot ->
                             if (shot.ownerPeerId != session.myPeerId && activeBeams.none { it.id == shot.id }) {
                                 activeBeams.add(shot)
@@ -368,9 +460,12 @@ fun LightWarsArGameView(
                         val updated = gameState.copy(
                             players = remaining,
                             phase = if (remaining.size < 2 && gameState.phase == "playing") "ended" else gameState.phase,
+                            winnerPeerId = if (remaining.size == 1 && gameState.phase == "playing") remaining.first().peerId else gameState.winnerPeerId,
+                            winnerName = if (remaining.size == 1 && gameState.phase == "playing") remaining.first().name else gameState.winnerName,
                             endReason = if (remaining.size < 2) "حریف میدان نبرد را ترک کرد." else gameState.endReason
                         )
                         gameState = updated
+                        sessionManager.broadcastState(session.myPeerId, LightWarsArCodec.encodeState(updated), force = true)
                     }
                 }
                 else -> Unit
@@ -460,34 +555,24 @@ fun LightWarsArGameView(
         }
     }
 
-    // Persist end-of-game stats once per match
+    // Persist end-of-game stats once per match (guest stats are recorded by GameSessionManager.EndReceived)
     LaunchedEffect(gameState.phase) {
         if (gameState.phase == "ended" && !reportedEnd) {
             reportedEnd = true
             val local = gameState.players.firstOrNull { it.peerId == session.myPeerId }
             val myScore = local?.score ?: 0
             if (myScore > bestScore) bestScore = myScore
-            val won = when (arMode) {
-                ArGameMode.SOLO_WAVES -> gameState.wave >= 3
-                ArGameMode.MULTIPLAYER_ARENA -> gameState.winnerPeerId == session.myPeerId
-            }
             if (session.isHost || session.isLocalOnly) {
+                val scoresObj = org.json.JSONObject().apply {
+                    gameState.players.forEach { p -> put(p.peerId, p.score) }
+                    put("wave", gameState.wave)
+                }
                 sessionManager.finishGame(
                     winnerPeerId = gameState.winnerPeerId,
                     winnerName = gameState.winnerName.ifBlank { session.myName },
                     summaryText = gameState.endReason,
-                    scoresJson = "{\"${session.myPeerId}\":$myScore,\"wave\":${gameState.wave}}"
+                    scoresJson = scoresObj.toString()
                 )
-            } else {
-                runCatching {
-                    sessionManager.storageRepository.recordMatchResult(
-                        gameId = session.gameId,
-                        isWin = won,
-                        isDraw = false,
-                        myScore = myScore,
-                        winnerName = gameState.winnerName
-                    )
-                }
             }
         }
     }
@@ -507,6 +592,12 @@ fun LightWarsArGameView(
 
     val showingRealCamera = hasCameraPermission && cameraEnabled && cameraHardwareAvailable
 
+    LaunchedEffect(showingRealCamera) {
+        if (!showingRealCamera) {
+            arManager.stopCameraOnly()
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -514,7 +605,7 @@ fun LightWarsArGameView(
             .pointerInput(Unit) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
-                    orientationController.applyDragDelta(
+                    arManager.applyDragDelta(
                         deltaAzDeg = -dragAmount.x * 0.14f,
                         deltaElDeg = dragAmount.y * 0.11f
                     )
@@ -522,12 +613,34 @@ fun LightWarsArGameView(
             }
             .testTag("lightwars_ar_root")
     ) {
-        // Layer 1: Live CameraX feed or holographic AR horizon grid
+        // Layer 1: Live CameraX feed (powered by PeykARManager + ImageAnalysis) or tactical grid fallback
         if (showingRealCamera) {
-            ArCameraPreviewLayer(
-                modifier = Modifier.fillMaxSize(),
-                onCameraUnavailable = { cameraHardwareAvailable = false }
-            )
+            key(cameraResumeGen) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        PreviewView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            scaleType = PreviewView.ScaleType.FILL_CENTER
+                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                            arManager.bindCameraPreview(
+                                lifecycleOwner = lifecycleOwner,
+                                previewView = this,
+                                options = PeykARTrackingOptions(
+                                    enableCamera = true,
+                                    enableBodyTracking = false,
+                                    enableMarkerTracking = false,
+                                    enableMotionSensors = true
+                                ),
+                                onCameraError = { cameraHardwareAvailable = false }
+                            )
+                        }
+                    }
+                )
+            }
             // Subtle dark contrast scrim for vivid neon readability over daylight cameras
             Box(
                 modifier = Modifier
@@ -560,6 +673,7 @@ fun LightWarsArGameView(
             explosions = activeExplosions,
             popups = activePopups,
             textMeasurer = textMeasurer,
+            deviceTier = arState.deviceTier,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -692,18 +806,33 @@ fun LightWarsArGameView(
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = ArHudBg,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                    border = BorderStroke(
+                        1.dp,
+                        when {
+                            showingRealCamera -> ArNeonGreen.copy(alpha = 0.50f)
+                            else -> Color.White.copy(alpha = 0.22f)
+                        }
+                    )
                 ) {
                     Text(
                         text = buildString {
-                            append(if (showingRealCamera) "دوربین واقعی" else "گرید AR")
+                            append(
+                                when {
+                                    arState.arCoreAvailable && showingRealCamera -> "ARCore فعال"
+                                    showingRealCamera -> "دوربین + حسگر"
+                                    else -> "گرید شبیه‌ساز (بدون دوربین)"
+                                }
+                            )
                             append(" • ")
                             append(tracking.sensorLabel)
+                            if (showingRealCamera && arState.analysisFps >= 1f) {
+                                append(" • ${arState.analysisFps.toInt()}Hz")
+                            }
                             if (!session.isLocalOnly && session.rttMs >= 0) {
                                 append(" • ${session.rttMs}ms")
                             }
                         },
-                        color = Color.White.copy(alpha = 0.90f),
+                        color = Color.White.copy(alpha = 0.92f),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -724,6 +853,23 @@ fun LightWarsArGameView(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                         )
                     }
+                }
+            }
+
+            // Live environmental warning chip from PeykARFrameAnalyzer (low-light / blur)
+            if (showingRealCamera && (arState.isLowLight || arState.isBlurry)) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xCC3B1D0A),
+                    border = BorderStroke(1.dp, ArNeonGold.copy(alpha = 0.72f))
+                ) {
+                    Text(
+                        text = if (arState.isLowLight) "نور محیط کم است؛ برای دید بهتر نور را افزایش دهید." else "تصویر تار است؛ گوشی را ثابت‌تر نگه دارید.",
+                        color = ArNeonGold,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
                 }
             }
 
@@ -978,7 +1124,7 @@ fun LightWarsArGameView(
                 ) {
                     // Recenter Camera Button
                     Surface(
-                        onClick = { orientationController.recenter() },
+                        onClick = { arManager.calibrate() },
                         shape = RoundedCornerShape(16.dp),
                         color = ArHudBg,
                         border = BorderStroke(1.dp, ArNeonCyan.copy(alpha = 0.45f)),

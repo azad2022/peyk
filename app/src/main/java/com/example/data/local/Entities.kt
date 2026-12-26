@@ -179,7 +179,8 @@ data class InstalledGameEntity(
     val trustTier: String = "UNVERIFIED",
     val publisherId: String? = null,
     val publicKeyBase64: String? = null,
-    val signatureBase64: String? = null
+    val signatureBase64: String? = null,
+    val capabilitiesCsv: String = ""
 )
 
 @Serializable

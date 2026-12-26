@@ -248,6 +248,9 @@ fun ArCameraPreviewLayer(
         return
     }
 
+    var isDisposed by remember { mutableStateOf(false) }
+    var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -261,8 +264,14 @@ fun ArCameraPreviewLayer(
             }
             val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
             cameraProviderFuture.addListener({
+                if (isDisposed) return@addListener
                 runCatching {
                     val provider = cameraProviderFuture.get()
+                    cameraProviderRef = provider
+                    if (isDisposed) {
+                        provider.unbindAll()
+                        return@addListener
+                    }
                     val preview = Preview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
                     }
@@ -274,19 +283,23 @@ fun ArCameraPreviewLayer(
                     provider.unbindAll()
                     provider.bindToLifecycle(lifecycleOwner, selector, preview)
                 }.onFailure {
-                    cameraFailed = true
-                    onCameraUnavailable()
+                    if (!isDisposed) {
+                        cameraFailed = true
+                        onCameraUnavailable()
+                    }
                 }
             }, ContextCompat.getMainExecutor(ctx))
             previewView
         }
     )
 
-    DisposableEffect(context, lifecycleOwner) {
+    DisposableEffect(lifecycleOwner) {
         onDispose {
+            isDisposed = true
             runCatching {
-                ProcessCameraProvider.getInstance(context).get().unbindAll()
+                cameraProviderRef?.unbindAll()
             }
+            cameraProviderRef = null
         }
     }
 }

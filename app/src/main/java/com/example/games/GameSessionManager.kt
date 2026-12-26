@@ -330,9 +330,9 @@ class GameSessionManager(
             players = playersList,
             turnPeerId = myId,
             installedGame = resolvedGame,
-            renderer = resolvedGame?.renderer ?: if (gameId == BUILT_IN_CHESS_ID || gameId == BUILT_IN_LIGHT_WARS_AR_ID) "webgl2" else "canvas2d",
-            orientation = resolvedGame?.orientation ?: if (gameId == BUILT_IN_LIGHT_WARS_AR_ID) "portrait" else "any",
-            fullscreen = resolvedGame?.fullscreen ?: (gameId == BUILT_IN_LIGHT_WARS_AR_ID),
+            renderer = resolvedGame?.renderer ?: if (gameId == BUILT_IN_CHESS_ID || gameId == BUILT_IN_LIGHT_WARS_AR_ID || gameId == BUILT_IN_LASERTAG_AR_ID) "webgl2" else "canvas2d",
+            orientation = resolvedGame?.orientation ?: if (gameId == BUILT_IN_LIGHT_WARS_AR_ID || gameId == BUILT_IN_LASERTAG_AR_ID) "portrait" else "any",
+            fullscreen = resolvedGame?.fullscreen ?: (gameId == BUILT_IN_LIGHT_WARS_AR_ID || gameId == BUILT_IN_LASERTAG_AR_ID),
             keepScreenOn = resolvedGame?.keepScreenOn ?: true,
             trustTier = if (isBuiltIn) GameTrustTier.OFFICIAL.name else (resolvedGame?.trustTier ?: GameTrustTier.UNVERIFIED.name)
         )
@@ -387,9 +387,9 @@ class GameSessionManager(
                 "هشدار: دستگاه دیگری از طریق Wi-Fi Direct متصل نیست."
             },
             installedGame = resolvedGame,
-            renderer = resolvedGame?.renderer ?: if (gameId == BUILT_IN_CHESS_ID || gameId == BUILT_IN_LIGHT_WARS_AR_ID) "webgl2" else "canvas2d",
-            orientation = resolvedGame?.orientation ?: if (gameId == BUILT_IN_LIGHT_WARS_AR_ID) "portrait" else "any",
-            fullscreen = resolvedGame?.fullscreen ?: (gameId == BUILT_IN_LIGHT_WARS_AR_ID),
+            renderer = resolvedGame?.renderer ?: if (gameId == BUILT_IN_CHESS_ID || gameId == BUILT_IN_LIGHT_WARS_AR_ID || gameId == BUILT_IN_LASERTAG_AR_ID) "webgl2" else "canvas2d",
+            orientation = resolvedGame?.orientation ?: if (gameId == BUILT_IN_LIGHT_WARS_AR_ID || gameId == BUILT_IN_LASERTAG_AR_ID) "portrait" else "any",
+            fullscreen = resolvedGame?.fullscreen ?: (gameId == BUILT_IN_LIGHT_WARS_AR_ID || gameId == BUILT_IN_LASERTAG_AR_ID),
             keepScreenOn = resolvedGame?.keepScreenOn ?: true,
             trustTier = if (isBuiltIn) GameTrustTier.OFFICIAL.name else (resolvedGame?.trustTier ?: GameTrustTier.UNVERIFIED.name)
         )
@@ -567,7 +567,7 @@ class GameSessionManager(
         }
     }
 
-    fun broadcastState(turnPeerId: String, stateJson: String) {
+    fun broadcastState(turnPeerId: String, stateJson: String, force: Boolean = false) {
         val current = _activeSession.value ?: return
         if (!current.isHost) {
             appendConsoleLog("WARN", "Security", "فقط میزبان مجاز به انتشار وضعیت عمومی بازی است.")
@@ -578,9 +578,10 @@ class GameSessionManager(
             appendConsoleLog("ERROR", "Bridge", "حجم وضعیت بازی ($bytes بایت) از سقف مجاز ۱۲۸KB بیشتر است.")
             return
         }
-        if (!stateRateLimiter.allow("host_state")) {
+        if (!force && !stateRateLimiter.allow("host_state")) {
             return
         }
+        if (force) stateRateLimiter.allow("host_state")
         val nextVer = current.stateVersion + 1
         _activeSession.update {
             it?.copy(

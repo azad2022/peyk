@@ -97,6 +97,7 @@ fun GamesHubScreen(
     onLaunchChess: (GameLaunchMode) -> Unit = {},
     onLaunchChuzan: (GameLaunchMode) -> Unit = {},
     onLaunchLightWarsAr: (GameLaunchMode) -> Unit = {},
+    onLaunchLaserTagAr: (GameLaunchMode) -> Unit = {},
     completedSpotlightSections: Set<String> = emptySet(),
     isPreferencesHydrated: Boolean = false,
     onCompleteSpotlightSection: (String) -> Unit = {}
@@ -290,6 +291,15 @@ fun GamesHubScreen(
                 FeaturedLightWarsArCard(
                     accent = palette.accent,
                     onLaunchLightWarsAr = onLaunchLightWarsAr,
+                    spotlightState = spotlightState
+                )
+            }
+
+            // 0.6 Standalone Laser Tag AR Two-Player Camera Duel Card
+            item {
+                FeaturedLaserTagArCard(
+                    accent = palette.accent,
+                    onLaunchLaserTagAr = onLaunchLaserTagAr,
                     spotlightState = spotlightState
                 )
             }

@@ -242,6 +242,154 @@ internal fun FeaturedLightWarsArCard(
     }
 }
 
+@Composable
+internal fun MiniLaserTagArEmblem() {
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(Color(0xFF28071E), Color(0xFF151238), Color(0xFF06253A))
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+            val c = Offset(size.width * 0.5f, size.height * 0.5f)
+            val r = size.width * 0.36f
+            // Torso target silhouette bracket
+            drawRect(
+                color = Color(0xFFFF2E93),
+                topLeft = Offset(c.x - r * 0.85f, c.y - r * 0.72f),
+                size = Size(r * 1.7f, r * 1.44f),
+                style = Stroke(width = 2.6f)
+            )
+            // Precision chest lock bullseye
+            drawCircle(color = Color(0xFFFFD166), radius = r * 0.42f, center = c, style = Stroke(width = 2.6f))
+            drawCircle(color = Color(0xFF00E5FF), radius = r * 0.16f, center = c)
+        }
+    }
+}
+
+@Composable
+internal fun FeaturedLaserTagArCard(
+    accent: Color,
+    onLaunchLaserTagAr: (GameLaunchMode) -> Unit,
+    spotlightState: SpotlightTourState? = null
+) {
+    val neonRose = Color(0xFFFF2E93)
+    val neonCyan = Color(0xFF00E5FF)
+    val neonGold = Color(0xFFFFD166)
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.3.dp, neonRose.copy(alpha = 0.62f)),
+        shadowElevation = 12.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 600.dp)
+            .testTag("builtin_lasertag_ar_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(Color(0xFF21071C), Color(0xFF141132), Color(0xFF071D34))
+                    )
+                )
+                .padding(18.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    MiniLaserTagArEmblem()
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "دوئل لیزری AR",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = neonCyan.copy(alpha = 0.20f),
+                                border = BorderStroke(1.dp, neonCyan.copy(alpha = 0.65f))
+                            ) {
+                                Text(
+                                    text = "نبرد واقعی • ۲ نفره",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = neonGold,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "نبرد مجازی بالاتنه با دوربین واقعی دو گوشی و نشانگر QR آفلاین؛ کاملاً بدون اینترنت و بدون لیزر فیزیکی",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.84f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = { onLaunchLaserTagAr(GameLaunchMode.MULTIPLAYER_P2P) },
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = neonRose,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("play_lasertag_multiplayer_button")
+                ) {
+                    Icon(Icons.Filled.WifiTethering, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "شروع دوئل ۲ نفره با Wi-Fi Direct",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ArcadeSecondaryModeButton(
+                        icon = Icons.Filled.CameraAlt,
+                        label = "تمرین کالیبراسیون",
+                        iconTint = neonCyan,
+                        onClick = { onLaunchLaserTagAr(GameLaunchMode.VS_BOT) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("play_lasertag_practice_button")
+                    )
+                }
+            }
+        }
+    }
+}
+
 
 @Composable
 internal fun FeaturedChuzanCard(
