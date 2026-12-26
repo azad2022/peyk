@@ -159,7 +159,9 @@ data class ArPlayerState(
     val beaconAzimuthDeg: Float = 180f,
     val beaconElevationDeg: Float = 2f,
     val respawnMs: Long = 0L,
-    val isEliminated: Boolean = false
+    val isEliminated: Boolean = false,
+    val heat: Float = 0f,
+    val overheated: Boolean = false
 ) {
     val isShieldActive: Boolean get() = shieldActiveMs > 0L
 }
@@ -563,6 +565,20 @@ object LightWarsArEngine {
 
             "EMP_SHIELD" -> handleEmpShield(state, playerIdx, random)
 
+            "VENT" -> {
+                val updatedPlayers = state.players.toMutableList()
+                val cooled = (shooter.heat - 48f).coerceAtLeast(0f)
+                updatedPlayers[playerIdx] = shooter.copy(
+                    heat = cooled,
+                    overheated = cooled > 25f && shooter.overheated,
+                    energy = min(shooter.maxEnergy, shooter.energy + 12f)
+                )
+                SimulationOutput(
+                    state = state.copy(players = updatedPlayers),
+                    events = listOf("vent")
+                )
+            }
+
             "FIRE" -> handleFire(state, playerIdx, action, random)
 
             else -> SimulationOutput(state)
@@ -638,7 +654,7 @@ object LightWarsArEngine {
     ): SimulationOutput {
         val shooter = state.players[playerIdx]
         val weapon = action.weapon
-        if (shooter.energy < weapon.energyCost) {
+        if (shooter.overheated || shooter.energy < weapon.energyCost) {
             return SimulationOutput(state)
         }
 
@@ -674,8 +690,17 @@ object LightWarsArEngine {
         } else null
 
         val updatedPlayers = state.players.toMutableList()
+        val heatGain = when (weapon) {
+            ArWeaponType.PULSE_LASER -> 6.5f
+            ArWeaponType.PLASMA_BURST -> 15f
+            ArWeaponType.RAIL_BEAM -> 26f
+        }
+        val nextHeat = (shooter.heat + heatGain).coerceIn(0f, 100f)
+        val nowOverheated = nextHeat >= 99.5f
         var nextShooter = shooter.copy(
             energy = (shooter.energy - weapon.energyCost).coerceAtLeast(0f),
+            heat = nextHeat,
+            overheated = nowOverheated,
             aimAzimuthDeg = aimAz,
             aimElevationDeg = aimEl
         )
@@ -777,7 +802,44 @@ object LightWarsArEngine {
                     )
                     events += if (isCrit) "crit" else "hit"
                 }
-                updatedTargets = mutableTargets
+                // PLASMA_BURST AoE splash damages nearby clustered drones within 14 degrees
+                if (weapon == ArWeaponType.PLASMA_BURST) {
+                    val splashDmg = (dmg * 0.45f).toInt().coerceAtLeast(8)
+                    val survivors = mutableListOf<ArTarget>()
+                    for (other in mutableTargets) {
+                        if (other.id != resolvedTargetId &&
+                            LightWarsArMath.angularDistance(other.azimuthDeg, other.elevationDeg, target.azimuthDeg, target.elevationDeg) <= 14.5f
+                        ) {
+                            val rem = other.hp - splashDmg
+                            if (rem <= 0) {
+                                nextShooter = nextShooter.copy(
+                                    score = nextShooter.score + other.kind.scoreValue,
+                                    kills = nextShooter.kills + 1
+                                )
+                                explosions += ArExplosionRing(
+                                    id = "spl_${other.id}",
+                                    azimuthDeg = other.azimuthDeg,
+                                    elevationDeg = other.elevationDeg,
+                                    colorKey = "amber"
+                                )
+                                popups += ArFloatingPopup(
+                                    id = "sp_${random.nextInt(99999)}",
+                                    text = "SPLASH +${other.kind.scoreValue}",
+                                    azimuthDeg = other.azimuthDeg,
+                                    elevationDeg = other.elevationDeg,
+                                    isKill = true
+                                )
+                            } else {
+                                survivors += other.copy(hp = rem, hitFlashMs = 130L)
+                            }
+                        } else {
+                            survivors += other
+                        }
+                    }
+                    updatedTargets = survivors
+                } else {
+                    updatedTargets = mutableTargets
+                }
             }
         } else if (resolvedPlayerId != null) {
             val victimIdx = updatedPlayers.indexOfFirst { it.peerId == resolvedPlayerId }
@@ -905,11 +967,16 @@ object LightWarsArEngine {
             val nextComboTimer = (p.comboTimerMs - deltaMs).coerceAtLeast(0L)
             val nextCombo = if (nextComboTimer == 0L) 0 else p.combo
             val nextEnergy = (p.energy + ENERGY_REGEN_PER_SEC * dtSec).coerceAtMost(p.maxEnergy)
+            val coolRate = if (p.overheated) 24f else 18f
+            val nextHeat = (p.heat - coolRate * dtSec).coerceAtLeast(0f)
+            val nextOverheated = if (p.overheated && nextHeat <= 25f) false else p.overheated
             val nextRespawn = (p.respawnMs - deltaMs).coerceAtLeast(0L)
             val respawnedHp = if (p.respawnMs > 0L && nextRespawn == 0L) p.maxHp else p.hp
             p.copy(
                 hp = respawnedHp,
                 energy = nextEnergy,
+                heat = nextHeat,
+                overheated = nextOverheated,
                 combo = nextCombo,
                 comboTimerMs = nextComboTimer,
                 shieldActiveMs = nextShield,

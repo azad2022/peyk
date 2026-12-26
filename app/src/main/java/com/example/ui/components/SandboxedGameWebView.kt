@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
+import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -143,12 +144,17 @@ fun SandboxedGameWebView(
     }
     val arManager = remember(session.sessionId) { PeykARManager(context) }
     var arCameraRequested by remember(session.sessionId) { mutableStateOf(false) }
+    var arUseArCoreSurface by remember(session.sessionId) { mutableStateOf(false) }
     var pendingCamCallback by remember(session.sessionId) { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var arCameraActiveBadge by remember(session.sessionId) { mutableStateOf(false) }
     var arCameraResumeGen by remember(session.sessionId) { mutableIntStateOf(0) }
     var arPausedOnce by remember(session.sessionId) { mutableStateOf(false) }
     var lastArPushMs by remember(session.sessionId) { mutableStateOf(0L) }
     var lastTargetDetectedFlag by remember(session.sessionId) { mutableStateOf(false) }
+    var lastPosePushMs by remember(session.sessionId) { mutableStateOf(0L) }
+    var lastPlanesPushMs by remember(session.sessionId) { mutableStateOf(0L) }
+    var lastDepthPushMs by remember(session.sessionId) { mutableStateOf(0L) }
+    var lastSharedFrameHash by remember(session.sessionId) { mutableIntStateOf(0) }
 
     val arCamPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -173,6 +179,88 @@ fun SandboxedGameWebView(
             override fun getMotionStateJson(): String =
                 PeykARJsonCodec.encodeMotion(arManager.trackingState.value.motion)
 
+            override fun getPoseSkeletonJson(): String =
+                PeykARJsonCodec.encodeSkeleton(arManager.trackingState.value.skeleton)
+
+            override fun getPlanesJson(): String =
+                PeykARJsonCodec.encodePlanes(arManager.planes.value)
+
+            override fun getDepthSummaryJson(): String =
+                PeykARJsonCodec.encodeDepth(arManager.depthSummary.value)
+
+            override fun sampleDepthMeters(normX: Float, normY: Float): Float? =
+                arManager.sampleDepthAt(normX, normY)
+
+            override fun getPointCloudJson(maxPoints: Int): String =
+                PeykARJsonCodec.encodePointCloud(arManager.getPointCloud(maxPoints))
+
+            override fun getSceneMeshJson(): String =
+                arManager.getSceneMesh()?.let { PeykARJsonCodec.encodeMesh(it) } ?: "null"
+
+            override fun hitTest(normX: Float, normY: Float, onResult: (String) -> Unit) {
+                arManager.hitTest(normX, normY) { hits -> onResult(PeykARJsonCodec.encodeHits(hits)) }
+            }
+
+            override fun createAnchor(normX: Float, normY: Float, label: String, onResult: (String?) -> Unit) {
+                if (declaredCaps.none { it in setOf(PeykARCapabilityNames.ANCHORS, PeykARCapabilityNames.SPATIAL_TRACKING, PeykARCapabilityNames.AR_CORE) }) {
+                    onResult(null)
+                    return
+                }
+                arManager.createAnchorAtScreen(normX, normY, label, session.myPeerId) { info ->
+                    onResult(info?.let { PeykARJsonCodec.encodeAnchors(listOf(it)).removePrefix("[").removeSuffix("]") })
+                }
+            }
+
+            override fun createAnchorAtPose(poseJson: String, label: String, onResult: (String?) -> Unit) {
+                if (declaredCaps.none { it in setOf(PeykARCapabilityNames.ANCHORS, PeykARCapabilityNames.SPATIAL_TRACKING, PeykARCapabilityNames.AR_CORE) }) {
+                    onResult(null)
+                    return
+                }
+                val pose = PeykARJsonCodec.decodeRigidPose(poseJson)
+                if (pose == null) {
+                    onResult(null)
+                    return
+                }
+                arManager.createAnchorAtPose(pose, label, session.myPeerId) { info ->
+                    onResult(info?.let { PeykARJsonCodec.encodeAnchors(listOf(it)).removePrefix("[").removeSuffix("]") })
+                }
+            }
+
+            override fun moveAnchor(anchorId: String, poseJson: String, onResult: (Boolean) -> Unit) {
+                val pose = PeykARJsonCodec.decodeRigidPose(poseJson)
+                if (pose == null) {
+                    onResult(false)
+                    return
+                }
+                arManager.moveAnchor(anchorId, pose, onResult)
+            }
+
+            override fun removeAnchor(anchorId: String): Boolean = arManager.removeAnchor(anchorId)
+
+            override fun listAnchorsJson(): String = PeykARJsonCodec.encodeAnchors(arManager.anchors.value)
+
+            override fun alignSharedFrame(method: String, markerSizeCm: Float): String =
+                PeykARJsonCodec.encodeSharedFrame(arManager.alignSharedFrameManual(session.sessionId, markerSizeCm, method))
+
+            override fun getSharedFrameStateJson(): String =
+                PeykARJsonCodec.encodeSharedFrame(arManager.sharedFrame.getState())
+
+            override fun toSharedPoseJson(localPoseJson: String): String? {
+                val local = PeykARJsonCodec.decodeRigidPose(localPoseJson) ?: return null
+                return arManager.sharedFrame.localToSharedPose(local)?.let { PeykARJsonCodec.encodeRigidPose(it) }
+            }
+
+            override fun toLocalPoseJson(sharedPoseJson: String): String? {
+                val shared = PeykARJsonCodec.decodeRigidPose(sharedPoseJson) ?: return null
+                return arManager.sharedFrame.sharedToLocalPose(shared)?.let { PeykARJsonCodec.encodeRigidPose(it) }
+            }
+
+            override fun getAimStateJson(): String =
+                PeykARJsonCodec.encodeAim(arManager.trackingState.value.aim)
+
+            override fun buildShotProofJson(weaponId: String): String =
+                PeykARJsonCodec.encodeShotProof(arManager.buildShotProof(weaponId))
+
             override fun requestCameraPermission(onResult: (Boolean) -> Unit) {
                 val allowedByManifest = declaredCaps.any { it in PeykARCapabilityNames.CAMERA_REQUIRED }
                 if (!allowedByManifest) {
@@ -193,8 +281,9 @@ fun SandboxedGameWebView(
             }
 
             override fun startTracking(optionsJson: String): Result<String> {
-                val opts = PeykARJsonCodec.decodeOptions(optionsJson)
-                val wantsCamera = opts.enableCamera || opts.enableBodyTracking || opts.enableMarkerTracking
+                val opts = PeykARJsonCodec.decodeOptions(optionsJson).copy(sessionId = session.sessionId)
+                val wantsCamera = opts.enableCamera || opts.enableBodyTracking || opts.enablePoseEstimation ||
+                    opts.enableMarkerTracking || opts.enableSpatialTracking || opts.enableDepth || opts.enablePlanes
                 if (wantsCamera && declaredCaps.none { it in PeykARCapabilityNames.CAMERA_REQUIRED }) {
                     return Result.failure(SecurityException("این بازی مجوز دوربین/AR را در manifest.json اعلام نکرده است."))
                 }
@@ -214,6 +303,8 @@ fun SandboxedGameWebView(
                     viewProvider = { webViewRef }
                 )
                 if (wantsCamera && camGranted) {
+                    val wantsArCore = opts.enableSpatialTracking || opts.enableDepth || opts.enablePlanes || opts.enablePointCloud || opts.enableSceneMesh
+                    arUseArCoreSurface = wantsArCore && arManager.capabilities.arCoreAvailable
                     arCameraRequested = true
                     arCameraActiveBadge = true
                 }
@@ -222,6 +313,7 @@ fun SandboxedGameWebView(
 
             override fun stopTracking() {
                 arCameraRequested = false
+                arUseArCoreSurface = false
                 arCameraActiveBadge = false
                 arManager.stopTracking()
             }
@@ -312,6 +404,37 @@ fun SandboxedGameWebView(
             if (now - lastArPushMs >= 75L) {
                 lastArPushMs = now
                 dispatchJsEvent(wv, JSONObject().put("type", "AR_TRACKING_UPDATE").put("state", stateJson))
+            }
+            st.skeleton?.let { sk ->
+                if (now - lastPosePushMs >= 90L) {
+                    lastPosePushMs = now
+                    val skJson = runCatching { JSONObject(PeykARJsonCodec.encodeSkeleton(sk)) }.getOrNull()
+                    if (skJson != null) {
+                        dispatchJsEvent(wv, JSONObject().put("type", "AR_POSE_UPDATE").put("skeleton", skJson))
+                    }
+                }
+            }
+            val sfHash = st.sharedFrame.hashCode()
+            if (sfHash != lastSharedFrameHash) {
+                lastSharedFrameHash = sfHash
+                val sfJson = runCatching { JSONObject(PeykARJsonCodec.encodeSharedFrame(st.sharedFrame)) }.getOrNull()
+                if (sfJson != null) {
+                    dispatchJsEvent(wv, JSONObject().put("type", "AR_SHARED_FRAME_UPDATE").put("sharedFrame", sfJson))
+                }
+            }
+            if (st.planeCount > 0 && now - lastPlanesPushMs >= 400L) {
+                lastPlanesPushMs = now
+                val plJson = runCatching { JSONArray(PeykARJsonCodec.encodePlanes(arManager.planes.value)) }.getOrNull()
+                if (plJson != null) {
+                    dispatchJsEvent(wv, JSONObject().put("type", "AR_PLANES_UPDATE").put("planes", plJson))
+                }
+            }
+            if (st.depthActive && now - lastDepthPushMs >= 220L) {
+                lastDepthPushMs = now
+                val dpJson = runCatching { JSONObject(PeykARJsonCodec.encodeDepth(arManager.depthSummary.value)) }.getOrNull()
+                if (dpJson != null) {
+                    dispatchJsEvent(wv, JSONObject().put("type", "AR_DEPTH_UPDATE").put("depth", dpJson))
+                }
             }
         }
     }
@@ -468,14 +591,14 @@ fun SandboxedGameWebView(
                         Lifecycle.Event.ON_PAUSE -> {
                             runCatching { wv.onPause() }
                             if (arCameraRequested) arPausedOnce = true
-                            arManager.stopCameraOnly()
+                            if (arUseArCoreSurface) arManager.pauseArCore() else arManager.stopCameraOnly()
                             arCameraActiveBadge = false
                         }
                         Lifecycle.Event.ON_RESUME -> {
                             runCatching { wv.onResume() }
                             if (arPausedOnce && arCameraRequested) {
                                 arPausedOnce = false
-                                arCameraResumeGen += 1
+                                if (arUseArCoreSurface) arManager.resumeArCore() else arCameraResumeGen += 1
                                 arCameraActiveBadge = true
                             }
                         }
@@ -582,26 +705,59 @@ fun SandboxedGameWebView(
                     installedGame.entryPoint.trimStart('/')
                 }
 
-                // Behind WebView: mount CameraX PreviewView ONLY when game declared camera capability and received consent
+                // Behind WebView: mount real Google ARCore GLSurfaceView (when supported & requested) OR CameraX PreviewView fallback
                 if (arCameraRequested) {
-                    key(arCameraResumeGen) {
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { ctx ->
-                                PreviewView(ctx).apply {
-                                    layoutParams = ViewGroup.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT
-                                    )
-                                    scaleType = PreviewView.ScaleType.FILL_CENTER
-                                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                                    arManager.bindCameraPreview(lifecycleOwner, this) {
-                                        arCameraRequested = false
-                                        arCameraActiveBadge = false
+                    key(arCameraResumeGen, arUseArCoreSurface) {
+                        if (arUseArCoreSurface) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { ctx ->
+                                    GLSurfaceView(ctx).apply {
+                                        layoutParams = ViewGroup.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT
+                                        )
+                                        val bound = arManager.bindArCoreSurfaceView(
+                                            surfaceView = this,
+                                            options = com.example.games.ar.PeykARTrackingOptions(
+                                                enableCamera = true,
+                                                enableSpatialTracking = true,
+                                                enableDepth = true,
+                                                enablePlanes = true,
+                                                enablePointCloud = true,
+                                                enableSceneMesh = true,
+                                                enablePoseEstimation = true,
+                                                enableMarkerTracking = true,
+                                                sessionId = session.sessionId
+                                            ),
+                                            onError = {
+                                                // Graceful runtime fallback to CameraX if ARCore fails to open
+                                                arUseArCoreSurface = false
+                                            }
+                                        )
+                                        if (!bound) arUseArCoreSurface = false
                                     }
                                 }
-                            }
-                        )
+                            )
+                        } else {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { ctx ->
+                                    PreviewView(ctx).apply {
+                                        layoutParams = ViewGroup.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT
+                                        )
+                                        scaleType = PreviewView.ScaleType.FILL_CENTER
+                                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                                        arManager.bindCameraPreview(lifecycleOwner, this) {
+                                            arCameraRequested = false
+                                            arCameraActiveBadge = false
+                                        }
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
 

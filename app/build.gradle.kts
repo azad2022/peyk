@@ -87,6 +87,9 @@ android {
     compose = true
     buildConfig = true
   }
+  androidResources {
+    noCompress += listOf("task", "tflite", "binarypb")
+  }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
@@ -119,6 +122,8 @@ dependencies {
   // implementation(libs.androidx.camera.mlkit.vision)
   // implementation(libs.mlkit.barcode.scanning)
   implementation(libs.zxing.core)
+  implementation(libs.google.ar.core)
+  implementation(libs.mediapipe.tasks.vision)
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)

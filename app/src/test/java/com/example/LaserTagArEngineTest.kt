@@ -5,6 +5,7 @@ import com.example.games.LaserTagArEngine
 import com.example.games.LaserTagCodec
 import com.example.games.LaserTagLockLevel
 import com.example.games.LaserTagWeapon
+import com.example.games.ar.PeykARShotProof
 import com.example.games.ar.PeykARTargetBox
 import com.example.games.ar.PeykARTrackingMode
 import org.junit.Assert.assertEquals
@@ -303,5 +304,191 @@ class LaserTagArEngineTest {
         assertTrue(rematch.seenShotIds.isEmpty())
         assertTrue(rematch.recentShots.isEmpty())
         assertEquals(100, rematch.players.first { it.peerId == "p2" }.hp)
+    }
+
+    @Test
+    fun shotProof_rejectsStaleAndTargetMismatchProofs() {
+        val state = readyDuelState()
+        val staleProof = PeykARShotProof(
+            shotId = "stale_proof",
+            weaponId = LaserTagWeapon.PULSE.name,
+            trackingAgeMs = 1200L,
+            markerPeerId = "p2",
+            markerVerified = true,
+            confidence = 0.9f
+        )
+        val afterStale = LaserTagArEngine.applyAction(
+            state = state,
+            senderPeerId = "p1",
+            action = LaserTagAction(
+                type = "FIRE",
+                shotId = "stale_proof",
+                weapon = LaserTagWeapon.PULSE,
+                aimX = 0.50f,
+                aimY = 0.50f,
+                targetBox = sampleTorso(),
+                confidence = 0.92f,
+                trackingAgeMs = 40L,
+                markerVerified = true,
+                markerPeerId = "p2",
+                shotProof = staleProof
+            ),
+            nowMs = 60_000L
+        )
+        assertFalse(afterStale.lastShotEvent!!.hit)
+
+        val mismatchProof = PeykARShotProof(
+            shotId = "mismatch_proof",
+            weaponId = LaserTagWeapon.PULSE.name,
+            trackingAgeMs = 40L,
+            markerPeerId = "p3",
+            markerVerified = true,
+            confidence = 0.9f
+        )
+        val afterMismatch = LaserTagArEngine.applyAction(
+            state = state,
+            senderPeerId = "p1",
+            action = LaserTagAction(
+                type = "FIRE",
+                shotId = "mismatch_proof",
+                weapon = LaserTagWeapon.PULSE,
+                aimX = 0.50f,
+                aimY = 0.50f,
+                targetBox = sampleTorso(markerPeerId = "p2"),
+                confidence = 0.92f,
+                trackingAgeMs = 40L,
+                markerVerified = true,
+                markerPeerId = "p2",
+                shotProof = mismatchProof
+            ),
+            nowMs = 61_000L
+        )
+        assertFalse(afterMismatch.lastShotEvent!!.hit)
+    }
+
+    @Test
+    fun verifiedDepth_appliesOptimalRangeBonusesForPlasmaAndRail() {
+        val state = readyDuelState()
+        val closeBox = sampleTorso().copy(estimatedDistanceM = 2.6f, depthVerified = true)
+        val plasmaClose = LaserTagArEngine.applyAction(
+            state = state,
+            senderPeerId = "p1",
+            action = LaserTagAction(
+                type = "FIRE",
+                shotId = "plasma_close",
+                weapon = LaserTagWeapon.PLASMA,
+                aimX = 0.50f,
+                aimY = 0.50f,
+                targetBox = closeBox,
+                confidence = 0.92f,
+                trackingAgeMs = 40L,
+                markerVerified = true,
+                markerPeerId = "p2",
+                distanceM = 2.6f,
+                depthVerified = true
+            ),
+            nowMs = 70_000L
+        )
+        assertTrue(plasmaClose.lastShotEvent!!.hit)
+        assertTrue(plasmaClose.lastShotEvent.depthVerified)
+        assertTrue(plasmaClose.lastShotEvent.rangeBonusApplied)
+
+        val plasmaFar = LaserTagArEngine.applyAction(
+            state = state,
+            senderPeerId = "p1",
+            action = LaserTagAction(
+                type = "FIRE",
+                shotId = "plasma_far",
+                weapon = LaserTagWeapon.PLASMA,
+                aimX = 0.50f,
+                aimY = 0.50f,
+                targetBox = sampleTorso().copy(estimatedDistanceM = 6.0f, depthVerified = true),
+                confidence = 0.92f,
+                trackingAgeMs = 40L,
+                markerVerified = true,
+                markerPeerId = "p2",
+                distanceM = 6.0f,
+                depthVerified = true
+            ),
+            nowMs = 72_000L
+        )
+        assertFalse(plasmaFar.lastShotEvent!!.rangeBonusApplied)
+        assertTrue(plasmaClose.lastShotEvent.damage > plasmaFar.lastShotEvent.damage)
+
+        val railFar = LaserTagArEngine.applyAction(
+            state = state,
+            senderPeerId = "p1",
+            action = LaserTagAction(
+                type = "FIRE",
+                shotId = "rail_far",
+                weapon = LaserTagWeapon.RAIL,
+                aimX = 0.50f,
+                aimY = 0.50f,
+                targetBox = sampleTorso().copy(estimatedDistanceM = 5.2f, depthVerified = true),
+                confidence = 0.95f,
+                trackingAgeMs = 40L,
+                markerVerified = true,
+                markerPeerId = "p2",
+                distanceM = 5.2f,
+                depthVerified = true
+            ),
+            nowMs = 74_000L
+        )
+        assertTrue(railFar.lastShotEvent!!.rangeBonusApplied)
+        assertTrue(railFar.lastShotEvent.depthVerified)
+    }
+
+    @Test
+    fun hitStreak_incrementsOnHitsResetsOnMissAndRematch() {
+        var s = readyDuelState()
+        var now = 80_000L
+        // Hit 1
+        s = LaserTagArEngine.applyAction(
+            s, "p1",
+            LaserTagAction(
+                type = "FIRE", shotId = "st_1", weapon = LaserTagWeapon.PULSE,
+                aimX = 0.50f, aimY = 0.50f, targetBox = sampleTorso(),
+                confidence = 0.9f, trackingAgeMs = 30L, markerVerified = true, markerPeerId = "p2"
+            ),
+            nowMs = now
+        )
+        assertEquals(1, s.players.first { it.peerId == "p1" }.streak)
+        assertEquals(1, s.players.first { it.peerId == "p1" }.bestStreak)
+
+        // Cooldown and Hit 2
+        repeat(6) { s = LaserTagArEngine.tick(s, 100L) }
+        now += 700L
+        s = LaserTagArEngine.applyAction(
+            s, "p1",
+            LaserTagAction(
+                type = "FIRE", shotId = "st_2", weapon = LaserTagWeapon.PULSE,
+                aimX = 0.50f, aimY = 0.50f, targetBox = sampleTorso(),
+                confidence = 0.9f, trackingAgeMs = 30L, markerVerified = true, markerPeerId = "p2"
+            ),
+            nowMs = now
+        )
+        assertEquals(2, s.players.first { it.peerId == "p1" }.streak)
+        assertEquals(2, s.players.first { it.peerId == "p1" }.bestStreak)
+
+        // Miss resets current streak while preserving bestStreak
+        repeat(6) { s = LaserTagArEngine.tick(s, 100L) }
+        now += 700L
+        s = LaserTagArEngine.applyAction(
+            s, "p1",
+            LaserTagAction(
+                type = "FIRE", shotId = "st_miss", weapon = LaserTagWeapon.PULSE,
+                aimX = 0.05f, aimY = 0.05f, targetBox = sampleTorso(),
+                confidence = 0.9f, trackingAgeMs = 30L, markerVerified = true, markerPeerId = "p2"
+            ),
+            nowMs = now
+        )
+        assertFalse(s.lastShotEvent!!.hit)
+        assertEquals(0, s.players.first { it.peerId == "p1" }.streak)
+        assertEquals(2, s.players.first { it.peerId == "p1" }.bestStreak)
+
+        // Rematch clears both streak and bestStreak
+        val rematch = LaserTagArEngine.applyAction(s, "p1", LaserTagAction(type = "REMATCH"))
+        assertEquals(0, rematch.players.first { it.peerId == "p1" }.streak)
+        assertEquals(0, rematch.players.first { it.peerId == "p1" }.bestStreak)
     }
 }

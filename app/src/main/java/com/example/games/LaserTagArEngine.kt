@@ -1,5 +1,6 @@
 package com.example.games
 
+import com.example.games.ar.PeykARShotProof
 import com.example.games.ar.PeykARTargetBox
 import com.example.games.ar.PeykARTrackingMode
 import kotlinx.serialization.Serializable
@@ -51,7 +52,9 @@ data class LaserTagPlayerState(
     val hitFlashMs: Long = 0L,
     val lastFireAtMs: Long = 0L,
     val isConnected: Boolean = true,
-    val isCalibrated: Boolean = false
+    val isCalibrated: Boolean = false,
+    val streak: Int = 0,
+    val bestStreak: Int = 0
 ) {
     val isShieldActive: Boolean get() = shieldRemainingMs > 0L
     val isAlive: Boolean get() = hp > 0
@@ -74,7 +77,10 @@ data class LaserTagShotEvent(
     val rejectReason: String = "",
     val trackingMode: String = "body_heuristic",
     val confidence: Float = 0f,
-    val timestampMs: Long = 0L
+    val timestampMs: Long = 0L,
+    val distanceM: Float? = null,
+    val depthVerified: Boolean = false,
+    val rangeBonusApplied: Boolean = false
 )
 
 @Serializable
@@ -91,7 +97,10 @@ data class LaserTagAction(
     val multipleTargetsDetected: Boolean = false,
     val markerVerified: Boolean = false,
     val markerPeerId: String? = null,
-    val clientTimestampMs: Long = 0L
+    val clientTimestampMs: Long = 0L,
+    val distanceM: Float? = null,
+    val depthVerified: Boolean = false,
+    val shotProof: PeykARShotProof? = null
 )
 
 @Serializable
@@ -296,7 +305,9 @@ object LaserTagArEngine {
                         shieldCooldownMs = 0L,
                         hitFlashMs = 0L,
                         lastFireAtMs = 0L,
-                        isCalibrated = true
+                        isCalibrated = true,
+                        streak = 0,
+                        bestStreak = 0
                     )
                 }
                 state.copy(
@@ -351,10 +362,17 @@ object LaserTagArEngine {
         val isMarker = action.markerVerified || targetBox?.source == PeykARTrackingMode.MARKER.wireName
         val minConfidence = if (isMarker) MIN_MARKER_CONFIDENCE else MIN_HEURISTIC_CONFIDENCE
 
+        val proofAgeBad = action.shotProof != null && action.shotProof.trackingAgeMs > MAX_TRACKING_AGE_MS
+        val proofTargetMismatch = action.shotProof != null &&
+            !action.shotProof.markerPeerId.isNullOrBlank() &&
+            !action.markerPeerId.isNullOrBlank() &&
+            action.shotProof.markerPeerId != action.markerPeerId
+
         val rejectReason = when {
             state.isSoloPractice -> ""
             targetBox == null -> "هدفی در کادر دیده نشد"
-            !fresh -> "داده ردیابی قدیمی است"
+            !fresh || proofAgeBad -> "داده ردیابی قدیمی است"
+            proofTargetMismatch -> "گواهی هدف (ShotProof) با نشانگر همخوان نیست"
             action.multipleTargetsDetected && !action.markerVerified -> "چند نفر در کادر؛ حریف را انتخاب یا نشانگر اسکن کنید"
             action.confidence < minConfidence -> "اطمینان قفل پایین است"
             !targetBox.containsTorsoHit(aimX, aimY, weapon.lockToleranceBonus) -> "نشانه خارج از ناحیه بالاتنه است"
@@ -376,6 +394,10 @@ object LaserTagArEngine {
         var winnerName = state.winnerName
         var endReason = state.endReason
 
+        var rangeBonusApplied = false
+        val effDistM = action.distanceM ?: targetBox?.estimatedDistanceM
+        val isDepthVerified = action.depthVerified || targetBox?.depthVerified == true
+
         if (state.isSoloPractice) {
             // Practice virtual torso silhouette moves across viewport
             val dx = abs(aimX - state.practiceTargetCenterX)
@@ -393,6 +415,7 @@ object LaserTagArEngine {
                     nextPracticeHp = state.practiceTargetMaxHp
                 }
             }
+            val nextStreak = if (isHit) shooter.streak + 1 else 0
             updatedPlayers[shooterIdx] = shooter.copy(
                 energy = (shooter.energy - weapon.energyCost).coerceAtLeast(0f),
                 shotsFired = shooter.shotsFired + 1,
@@ -400,6 +423,8 @@ object LaserTagArEngine {
                 critsLanded = shooter.critsLanded + if (isCrit) 1 else 0,
                 score = shooter.score + (if (isCrit) damage * 2 else damage),
                 eliminations = nextPracticeElims,
+                streak = nextStreak,
+                bestStreak = maxOf(shooter.bestStreak, nextStreak),
                 lastFireAtMs = nowMs
             )
         } else {
@@ -415,13 +440,24 @@ object LaserTagArEngine {
                 val victim = updatedPlayers[candidateVictimIdx]
                 isHit = true
                 isCrit = targetBox.isPreciseCoreHit(aimX, aimY, radius = 0.075f)
-                val baseDmg = if (isCrit) (weapon.damage * weapon.critMultiplier).toInt() else weapon.damage
+                var baseDmg = if (isCrit) (weapon.damage * weapon.critMultiplier).toInt() else weapon.damage
+                // Optimal depth-range tactical bonus when depth is genuinely verified
+                if (isDepthVerified && effDistM != null) {
+                    if (weapon == LaserTagWeapon.PLASMA && effDistM <= 3.5f) {
+                        baseDmg = (baseDmg * 1.22f).toInt()
+                        rangeBonusApplied = true
+                    } else if (weapon == LaserTagWeapon.RAIL && isCrit && effDistM >= 4.0f) {
+                        baseDmg = (baseDmg * 1.20f).toInt()
+                        rangeBonusApplied = true
+                    }
+                }
                 blockedByShield = victim.isShieldActive
                 damage = if (blockedByShield) (baseDmg * SHIELD_DAMAGE_FACTOR).toInt().coerceAtLeast(2) else baseDmg
                 victimPeerId = victim.peerId
                 victimName = victim.name
                 val nextHp = (victim.hp - damage).coerceAtLeast(0)
                 val eliminated = nextHp <= 0
+                val nextStreak = shooter.streak + 1
                 updatedPlayers[candidateVictimIdx] = victim.copy(
                     hp = nextHp,
                     hitFlashMs = 360L
@@ -433,6 +469,8 @@ object LaserTagArEngine {
                     critsLanded = shooter.critsLanded + if (isCrit) 1 else 0,
                     score = shooter.score + (if (isCrit) damage * 2 else damage) + (if (eliminated) 100 else 0),
                     eliminations = shooter.eliminations + if (eliminated) 1 else 0,
+                    streak = nextStreak,
+                    bestStreak = maxOf(shooter.bestStreak, nextStreak),
                     lastFireAtMs = nowMs
                 )
                 val alivePlayers = updatedPlayers.filter { it.isAlive }
@@ -441,12 +479,13 @@ object LaserTagArEngine {
                     nextPhase = "ended"
                     winnerId = soleWinner.peerId
                     winnerName = soleWinner.name
-                    endReason = "${soleWinner.name} در دوئل لیزری AR پیروز شد!"
+                    endReason = "${soleWinner.name} در دوئل تاکتیکی AR پیروز شد!"
                 }
             } else {
                 updatedPlayers[shooterIdx] = shooter.copy(
                     energy = (shooter.energy - weapon.energyCost).coerceAtLeast(0f),
                     shotsFired = shooter.shotsFired + 1,
+                    streak = 0,
                     lastFireAtMs = nowMs
                 )
             }
@@ -468,7 +507,10 @@ object LaserTagArEngine {
             rejectReason = if (isHit) "" else rejectReason,
             trackingMode = action.trackingMode,
             confidence = action.confidence,
-            timestampMs = nowMs
+            timestampMs = nowMs,
+            distanceM = effDistM,
+            depthVerified = isDepthVerified,
+            rangeBonusApplied = rangeBonusApplied
         )
 
         val nextSeen = (state.seenShotIds + shotId).takeLast(MAX_SEEN_SHOT_IDS)

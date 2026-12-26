@@ -258,4 +258,124 @@ class LightWarsArEngineTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun turretHeat_overheatsBlocksFireCoolsPassivelyAndVentCoolsImmediately() {
+        var state = LightWarsArEngine.createInitialState(
+            mode = ArGameMode.SOLO_WAVES,
+            playerSpecs = listOf("p1" to "خلبان")
+        ).copy(
+            players = listOf(
+                ArPlayerState(peerId = "p1", name = "خلبان", seat = 0, energy = 100f, heat = 85f, overheated = false)
+            ),
+            targets = listOf(
+                ArTarget(
+                    id = "d1",
+                    kind = ArTargetKind.SCOUT_DRONE,
+                    azimuthDeg = 0f,
+                    elevationDeg = 0f,
+                    distanceM = 7f,
+                    hp = 100,
+                    maxHp = 100
+                )
+            )
+        )
+
+        // Rail beam adds 26 heat -> 85 + 26 = 100 -> overheated!
+        val overheatedOut = LightWarsArEngine.applyAction(
+            state = state,
+            senderPeerId = "p1",
+            action = LightWarsAction(type = "FIRE", weapon = ArWeaponType.RAIL_BEAM, aimAzimuthDeg = 0f, aimElevationDeg = 0f)
+        )
+        val pAfterRail = overheatedOut.state.players.first()
+        assertEquals(100f, pAfterRail.heat, 0.01f)
+        assertTrue(pAfterRail.overheated)
+
+        // Firing while overheated must be blocked
+        val blockedOut = LightWarsArEngine.applyAction(
+            state = overheatedOut.state,
+            senderPeerId = "p1",
+            action = LightWarsAction(type = "FIRE", weapon = ArWeaponType.PULSE_LASER, aimAzimuthDeg = 0f, aimElevationDeg = 0f)
+        )
+        assertEquals(overheatedOut.state.totalShots, blockedOut.state.totalShots)
+
+        // Active VENT drops heat by 48 (100 -> 52), still > 25 so still overheated
+        val ventOnce = LightWarsArEngine.applyAction(
+            state = overheatedOut.state,
+            senderPeerId = "p1",
+            action = LightWarsAction(type = "VENT")
+        )
+        assertTrue("vent" in ventOnce.events)
+        assertEquals(52f, ventOnce.state.players.first().heat, 0.5f)
+        assertTrue(ventOnce.state.players.first().overheated)
+
+        // Second VENT drops heat to 4f (<= 25f) -> clears overheat!
+        val ventTwice = LightWarsArEngine.applyAction(
+            state = ventOnce.state,
+            senderPeerId = "p1",
+            action = LightWarsAction(type = "VENT")
+        )
+        assertFalse(ventTwice.state.players.first().overheated)
+        assertEquals(4f, ventTwice.state.players.first().heat, 0.5f)
+
+        // Also confirm passive cooling clears overheat once heat <= 25f
+        var coolingState = overheatedOut.state
+        repeat(40) {
+            coolingState = LightWarsArEngine.tick(coolingState, 100L, localPeerId = "p1").state
+        }
+        assertFalse(coolingState.players.first().overheated)
+        assertTrue(coolingState.players.first().heat <= 25f)
+    }
+
+    @Test
+    fun plasmaBurst_dealsAoeSplashDamageToAdjacentDrone() {
+        val primary = ArTarget(
+            id = "primary",
+            kind = ArTargetKind.ARMOR_DRONE,
+            azimuthDeg = 0f,
+            elevationDeg = 0f,
+            distanceM = 7f,
+            hp = 120,
+            maxHp = 120
+        )
+        val nearby = ArTarget(
+            id = "nearby",
+            kind = ArTargetKind.SCOUT_DRONE,
+            azimuthDeg = 10f, // within 14.5 deg splash radius
+            elevationDeg = 0f,
+            distanceM = 7f,
+            hp = 100,
+            maxHp = 100
+        )
+        val far = ArTarget(
+            id = "far",
+            kind = ArTargetKind.SCOUT_DRONE,
+            azimuthDeg = 40f, // outside splash radius
+            elevationDeg = 0f,
+            distanceM = 7f,
+            hp = 100,
+            maxHp = 100
+        )
+        val state = LightWarsArEngine.createInitialState(
+            mode = ArGameMode.SOLO_WAVES,
+            playerSpecs = listOf("p1" to "خلبان")
+        ).copy(targets = listOf(primary, nearby, far))
+
+        val out = LightWarsArEngine.applyAction(
+            state = state,
+            senderPeerId = "p1",
+            action = LightWarsAction(
+                type = "FIRE",
+                weapon = ArWeaponType.PLASMA_BURST,
+                aimAzimuthDeg = 0f,
+                aimElevationDeg = 0f
+            )
+        )
+        val nextPrimary = out.state.targets.first { it.id == "primary" }
+        val nextNearby = out.state.targets.first { it.id == "nearby" }
+        val nextFar = out.state.targets.first { it.id == "far" }
+        assertTrue(nextPrimary.hp < 120)
+        assertTrue(nextNearby.hp < 100)
+        assertEquals(100, nextFar.hp)
+    }
 }

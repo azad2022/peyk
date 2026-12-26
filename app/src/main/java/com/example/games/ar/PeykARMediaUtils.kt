@@ -29,12 +29,15 @@ import kotlin.math.sin
  * Zero internet or external assets needed; displays directly inside PEYK or can be printed.
  */
 object PeykARMarkerGenerator {
-    fun generateMarkerBitmap(peerId: String, sizePx: Int = 512): Bitmap? = runCatching {
-        val payload = PeykARMarkerCodec.buildPayload(peerId)
+    fun generateMarkerBitmap(peerId: String, sizePx: Int = 512): Bitmap? =
+        encodeQrBitmap(PeykARMarkerCodec.buildPayload(peerId), sizePx)
+
+    fun generateSpatialAnchorBitmap(sessionId: String, markerSizeCm: Float = 16f, sizePx: Int = 512): Bitmap? =
+        encodeQrBitmap(PeykARMarkerCodec.buildSpatialAnchorPayload(sessionId, markerSizeCm), sizePx)
+
+    private fun encodeQrBitmap(payload: String, sizePx: Int): Bitmap? = runCatching {
         val writer = QRCodeWriter()
-        val hints = mapOf(
-            EncodeHintType.MARGIN to 2
-        )
+        val hints = mapOf(EncodeHintType.MARGIN to 2)
         val matrix = writer.encode(payload, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
         val pixels = IntArray(sizePx * sizePx)
         for (y in 0 until sizePx) {

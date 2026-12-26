@@ -51,6 +51,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -199,9 +200,13 @@ fun LaserTagArGameView(
             options = PeykARTrackingOptions(
                 enableCamera = hasCameraPermission && cameraEnabled && !showSafetyDialog,
                 enableBodyTracking = true,
+                enablePoseEstimation = true,
                 enableMarkerTracking = true,
                 enableMotionSensors = true,
-                expectedOpponentPeerId = opponentPeerId
+                enableDepth = true,
+                enablePlanes = false,
+                expectedOpponentPeerId = opponentPeerId,
+                sessionId = session.sessionId
             ),
             viewProvider = { view }
         )
@@ -277,13 +282,14 @@ fun LaserTagArGameView(
                     LaserTagFloatingCallout(
                         id = "c_${shot.shotId}",
                         text = buildString {
-                            append(if (shot.isCrit) "CRIT! -" else "HIT -")
+                            append(if (shot.isCrit) "CORE! -" else "TAG -")
                             append(shot.damage)
-                            if (shot.blockedByShield) append(" (سپر)")
+                            if (shot.rangeBonusApplied) append(" (+برد)")
+                            if (shot.blockedByShield) append(" (جلیقه)")
                         },
                         x = shot.aimX,
                         y = shot.aimY,
-                        color = if (shot.isCrit) Color(0xFFFFD166) else Color(0xFF22E58B),
+                        color = if (shot.isCrit) TagAmber else TagEmerald,
                         remainingMs = 820L,
                         totalMs = 820L
                     )
@@ -361,12 +367,13 @@ fun LaserTagArGameView(
                 LaserTagWeapon.RAIL -> PeykARSfx.FIRE_RAIL
             }
         )
+        val proof = arManager.buildShotProof(selectedWeapon.name)
         val action = LaserTagAction(
             type = "FIRE",
             shotId = shotId,
             weapon = selectedWeapon,
-            aimX = 0.5f,
-            aimY = 0.5f,
+            aimX = arState.aim.aimScreenX.coerceIn(0.2f, 0.8f),
+            aimY = arState.aim.aimScreenY.coerceIn(0.2f, 0.8f),
             targetBox = activeTarget,
             confidence = arState.confidence,
             trackingAgeMs = trackingAge,
@@ -374,7 +381,10 @@ fun LaserTagArGameView(
             multipleTargetsDetected = arState.multipleTargetsDetected,
             markerVerified = markerVerified,
             markerPeerId = activeTarget?.markerPeerId,
-            clientTimestampMs = now
+            clientTimestampMs = now,
+            distanceM = activeTarget?.estimatedDistanceM ?: arState.centerDepthM,
+            depthVerified = activeTarget?.depthVerified == true || arState.depthActive,
+            shotProof = proof
         )
         sendOrApplyAction(action)
     }
@@ -628,17 +638,53 @@ fun LaserTagArGameView(
 
     // Offline QR Chest Marker Modal (`PEYK_AR:v1:<peerId>`)
     if (showMarkerDialog) {
-        val qrBitmap = remember(session.myPeerId) { PeykARMarkerGenerator.generateMarkerBitmap(session.myPeerId, 512) }
+        var showSpatialTab by remember(session.sessionId) { mutableStateOf(false) }
+        val qrBitmap = remember(session.myPeerId, session.sessionId, showSpatialTab) {
+            if (showSpatialTab) {
+                PeykARMarkerGenerator.generateSpatialAnchorBitmap(session.sessionId, 20f, 512)
+            } else {
+                PeykARMarkerGenerator.generateMarkerBitmap(session.myPeerId, 512)
+            }
+        }
+        val payloadText = if (showSpatialTab) {
+            PeykARMarkerCodec.buildSpatialAnchorPayload(session.sessionId, 20f)
+        } else {
+            PeykARMarkerCodec.buildPayload(session.myPeerId)
+        }
         AlertDialog(
             onDismissRequest = { showMarkerDialog = false },
             icon = { Icon(Icons.Filled.QrCode2, contentDescription = null, tint = Color(0xFF00A8E8)) },
-            title = { Text("نشانگر سینه‌ای آفلاین شما", fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    if (showSpatialTab) "نشانگر مشترک فضایی (Arena QR)" else "نشانگر سینه‌ای آفلاین شما",
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!isSoloPractice) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = !showSpatialTab,
+                                onClick = { showSpatialTab = false },
+                                label = { Text("سینه‌ای") },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            )
+                            FilterChip(
+                                selected = showSpatialTab,
+                                onClick = { showSpatialTab = true },
+                                label = { Text("فضای مشترک") },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            )
+                        }
+                    }
                     if (qrBitmap != null) {
                         Image(
                             bitmap = qrBitmap.asImageBitmap(),
-                            contentDescription = "کد QR نشانگر بازیکن",
+                            contentDescription = if (showSpatialTab) "کد QR مرجع فضایی مشترک" else "کد QR نشانگر بازیکن",
                             modifier = Modifier
                                 .size(210.dp)
                                 .clip(RoundedCornerShape(12.dp))
@@ -647,12 +693,16 @@ fun LaserTagArGameView(
                         )
                     }
                     Text(
-                        text = PeykARMarkerCodec.buildPayload(session.myPeerId),
+                        text = payloadText,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "در محیط شلوغ یا روی گوشی‌های ضعیف‌تر، این کد را روی لباس/گوشی نشان دهید تا قفل دقیق‌تر روی بالاتنه انجام شود.",
+                        text = if (showSpatialTab) {
+                            "هر دو گوشی این کد مشترک را اسکن کنند تا مختصات سه‌بعدی محیط با تبدیل SE(3) هم‌مرجع شود."
+                        } else {
+                            "در محیط شلوغ یا روی گوشی‌های ضعیف‌تر، این کد را روی لباس/گوشی نشان دهید تا قفل دقیق‌تر روی بالاتنه انجام شود."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center
                     )
@@ -692,9 +742,12 @@ fun LaserTagArGameView(
                                 options = PeykARTrackingOptions(
                                     enableCamera = true,
                                     enableBodyTracking = true,
+                                    enablePoseEstimation = true,
                                     enableMarkerTracking = true,
                                     enableMotionSensors = true,
-                                    expectedOpponentPeerId = opponentPeerId
+                                    enableDepth = true,
+                                    expectedOpponentPeerId = opponentPeerId,
+                                    sessionId = session.sessionId
                                 ),
                                 onCameraError = { cameraHardwareAvailable = false }
                             )
@@ -702,19 +755,23 @@ fun LaserTagArGameView(
                     }
                 )
             }
-            Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.16f)))
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.14f)))
         } else {
-            HolographicArGridBackdrop(
-                azimuthDeg = arState.motion.azimuthDeg,
-                elevationDeg = arState.motion.elevationDeg,
-                modifier = Modifier.fillMaxSize()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(listOf(Color(0xFF0A100E), Color(0xFF101916), Color(0xFF070B0A)))
+                    )
             )
         }
 
-        // Layer 2: Laser Tag AR torso brackets, beams, hit popups, reticle & damage vignette
+        // Layer 2: Bio-Lock Smart Scope Overlay (33-joint MediaPipe skeleton, face exclusion halo, depth tag, lead dot)
         LaserTagArOverlayCanvas(
             activeTarget = arState.target,
             allCandidates = arState.candidates,
+            skeleton = arState.skeleton,
+            aimState = arState.aim,
             isSoloPractice = isSoloPractice,
             practiceTargetX = gameState.practiceTargetCenterX,
             practiceTargetY = gameState.practiceTargetCenterY,
@@ -747,47 +804,63 @@ fun LaserTagArGameView(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(shape = CircleShape, color = ArHudBg, border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))) {
+                Surface(shape = RoundedCornerShape(12.dp), color = TagHudCarbon, border = BorderStroke(1.dp, TagSlate.copy(alpha = 0.22f))) {
                     IconButton(
                         onClick = onRequestExit,
                         modifier = Modifier.size(48.dp).testTag("lasertag_exit_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "خروج", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "خروج", tint = TagSlate)
                     }
                 }
 
-                // Match timer + mode pill
+                // Sports Esports Match Scoreboard Pill
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = ArHudBg,
-                    border = BorderStroke(1.dp, Color(0xFFFF2E93).copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(14.dp),
+                    color = TagHudCarbon,
+                    border = BorderStroke(1.2.dp, TagEmerald.copy(alpha = 0.58f)),
                     modifier = Modifier.weight(1f, fill = false).padding(horizontal = 6.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = if (isSoloPractice) "تمرین • حذف ${gameState.practiceEliminations}" else LaserTagArEngine.formatMatchTime(gameState.remainingMatchMs),
-                            color = Color(0xFFFFD166),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = lockLevel.labelFa,
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("شما", color = TagEmerald, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text("${localPlayer?.score ?: 0}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = if (isSoloPractice) "تمرین" else LaserTagArEngine.formatMatchTime(gameState.remainingMatchMs),
+                                color = TagAmber,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = lockLevel.labelFa,
+                                color = TagSlate.copy(alpha = 0.85f),
+                                fontSize = 9.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (!isSoloPractice && opponentPlayer != null) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("حریف", color = TagCrimson, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text("${opponentPlayer.score}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("حذف", color = TagAmber, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text("${gameState.practiceEliminations}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
                     }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Surface(shape = CircleShape, color = ArHudBg, border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = TagHudCarbon, border = BorderStroke(1.dp, TagSlate.copy(alpha = 0.22f))) {
                         IconButton(
                             onClick = {
                                 if (!hasCameraPermission) {
@@ -800,20 +873,20 @@ fun LaserTagArGameView(
                         ) {
                             Icon(
                                 imageVector = if (showingRealCamera) Icons.Filled.CameraAlt else Icons.Filled.GridOn,
-                                contentDescription = if (showingRealCamera) "تغییر به حالت بدون دوربین" else "فعال‌سازی دوربین AR",
-                                tint = if (showingRealCamera) Color(0xFF22E58B) else Color(0xFF00E5FF)
+                                contentDescription = if (showingRealCamera) "حالت بدون دوربین" else "فعال‌سازی دوربین",
+                                tint = if (showingRealCamera) TagEmerald else TagAmber
                             )
                         }
                     }
-                    Surface(shape = CircleShape, color = ArHudBg, border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.55f))) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = TagHudCarbon, border = BorderStroke(1.dp, TagEmerald.copy(alpha = 0.55f))) {
                         IconButton(
                             onClick = { showMarkerDialog = true },
                             modifier = Modifier.size(48.dp).testTag("lasertag_show_marker_button")
                         ) {
-                            Icon(Icons.Filled.QrCode2, contentDescription = "نمایش نشانگر QR من", tint = Color(0xFF00E5FF))
+                            Icon(Icons.Filled.QrCode2, contentDescription = "نشانگر QR و فضای مشترک", tint = TagEmerald)
                         }
                     }
-                    Surface(shape = CircleShape, color = ArHudBg, border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = TagHudCarbon, border = BorderStroke(1.dp, TagSlate.copy(alpha = 0.22f))) {
                         IconButton(
                             onClick = { isMuted = !isMuted },
                             modifier = Modifier.size(48.dp).testTag("lasertag_mute_button")
@@ -821,50 +894,70 @@ fun LaserTagArGameView(
                             Icon(
                                 imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                                 contentDescription = if (isMuted) "فعال‌سازی صدا" else "قطع صدا",
-                                tint = if (isMuted) ArNeonRed else Color.White
+                                tint = if (isMuted) TagCrimson else TagSlate
                             )
                         }
                     }
                 }
             }
 
-            // Honest tracking status & active camera privacy indicator
+            // Live Bio-Lock / MediaPipe Pose / Depth / SE(3) Shared Frame Telemetry Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(50),
-                    color = ArHudBg,
-                    border = BorderStroke(1.dp, if (showingRealCamera) Color(0xFF22E58B).copy(alpha = 0.65f) else Color.White.copy(alpha = 0.22f))
+                    shape = RoundedCornerShape(8.dp),
+                    color = TagHudCarbon,
+                    border = BorderStroke(1.dp, if (showingRealCamera) TagEmerald.copy(alpha = 0.55f) else TagSlate.copy(alpha = 0.22f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.CameraAlt,
-                            contentDescription = null,
-                            tint = if (showingRealCamera) Color(0xFF22E58B) else Color(0xFFFFD166),
-                            modifier = Modifier.size(12.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (showingRealCamera) TagEmerald else TagAmber)
                         )
-                        val label = when {
-                            !showingRealCamera -> "حالت بدون دوربین (شبیه‌ساز)"
-                            arState.trackingMode == PeykARTrackingMode.MARKER -> "دوربین فعال • نشانگر QR"
-                            arState.trackingMode == PeykARTrackingMode.ARCORE_SPATIAL -> "ARCore فعال"
-                            else -> "دوربین فعال • بالاتنه (Heuristic)"
+                        val baseLabel = when {
+                            !showingRealCamera -> "شبیه‌ساز آفلاین"
+                            arState.arCoreActive && arState.poseEngineActive == "mediapipe_pose_landmarker_lite" -> "ARCore + Pose 33"
+                            arState.trackingMode == PeykARTrackingMode.MARKER -> "QR قفل سینه‌ای"
+                            arState.trackingMode == PeykARTrackingMode.POSE_MEDIAPIPE -> "MediaPipe Pose"
+                            arState.trackingMode == PeykARTrackingMode.ARCORE_SPATIAL -> "ARCore Spatial"
+                            else -> "ردیابی بالاتنه"
                         }
-                        Text(label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        val depthSuffix = if (showingRealCamera && arState.depthActive && arState.centerDepthM != null) {
+                            " • ${"%.1f".format(java.util.Locale.US, arState.centerDepthM)}m"
+                        } else ""
+                        val sharedSuffix = if (arState.sharedFrame.aligned) " • SE(3) ✓" else ""
+                        Text(baseLabel + depthSuffix + sharedSuffix, color = TagSlate, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
-                if (!isSoloPractice && session.rttMs >= 0) {
-                    Surface(shape = RoundedCornerShape(50), color = ArHudBg) {
+                if ((localPlayer?.streak ?: 0) >= 2) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = TagAmber.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, TagAmber)
+                    ) {
+                        Text(
+                            text = "رگبار ${localPlayer?.streak}×",
+                            color = TagAmber,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
+                } else if (!isSoloPractice && session.rttMs >= 0) {
+                    Surface(shape = RoundedCornerShape(8.dp), color = TagHudCarbon) {
                         Text(
                             text = "${session.rttMs}ms",
-                            color = Color(0xFF00E5FF),
+                            color = TagEmerald,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -873,50 +966,50 @@ fun LaserTagArGameView(
                 }
             }
 
-            // Opponent HP bar in duel mode
+            // Opponent Armor bar in duel mode
             if (!isSoloPractice && opponentPlayer != null) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = ArHudBg,
-                    border = BorderStroke(1.dp, ArNeonRed.copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(8.dp),
+                    color = TagHudCarbon,
+                    border = BorderStroke(1.dp, TagCrimson.copy(alpha = 0.55f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(opponentPlayer.name, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("HP ${opponentPlayer.hp}/${opponentPlayer.maxHp}", color = ArNeonRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("جلیقه حریف • ${opponentPlayer.name}", color = TagSlate, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${opponentPlayer.hp}%", color = TagCrimson, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                         }
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         LinearProgressIndicator(
                             progress = { opponentPlayer.hp.toFloat() / opponentPlayer.maxHp.coerceAtLeast(1) },
-                            color = ArNeonRed,
-                            trackColor = Color.White.copy(alpha = 0.16f),
-                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                            color = TagCrimson,
+                            trackColor = Color.White.copy(alpha = 0.14f),
+                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
                         )
                     }
                 }
             }
 
-            // Low-light / Blur / Multi-person warnings
+            // Low-light / Blur / Multi-person safety warnings
             AnimatedVisibility(visible = showingRealCamera && (arState.isLowLight || arState.isBlurry || arState.multipleTargetsDetected)) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xCC3B1D0A),
-                    border = BorderStroke(1.dp, Color(0xFFFFD166).copy(alpha = 0.72f))
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xD9241D07),
+                    border = BorderStroke(1.dp, TagAmber.copy(alpha = 0.72f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Filled.Warning, contentDescription = null, tint = Color(0xFFFFD166), modifier = Modifier.size(14.dp))
+                        Icon(Icons.Filled.Warning, contentDescription = null, tint = TagAmber, modifier = Modifier.size(14.dp))
                         Text(
                             text = when {
-                                arState.isLowLight -> "نور محیط کم است؛ تصویر تحلیل‌پذیری پایینی دارد."
+                                arState.isLowLight -> "نور محیط کم است؛ نور را افزایش دهید."
                                 arState.isBlurry -> "تصویر تار است؛ گوشی را ثابت نگه دارید."
-                                else -> "چند نفر دیده شدند؛ هدف را انتخاب یا کد QR حریف را اسکن کنید."
+                                else -> "چند نفر دیده شدند؛ هدف را انتخاب یا QR حریف را اسکن کنید."
                             },
-                            color = Color(0xFFFFD166),
+                            color = TagAmber,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -931,13 +1024,13 @@ fun LaserTagArGameView(
                         val isSelected = arState.target?.id == cand.id
                         Surface(
                             onClick = { arManager.selectTargetCandidate(cand.id) },
-                            shape = RoundedCornerShape(50),
-                            color = if (isSelected) Color(0xFF00E5FF).copy(alpha = 0.35f) else ArHudBg,
-                            border = BorderStroke(1.dp, if (isSelected) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.3f)),
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isSelected) TagEmerald.copy(alpha = 0.28f) else TagHudCarbon,
+                            border = BorderStroke(1.dp, if (isSelected) TagEmerald else TagSlate.copy(alpha = 0.3f)),
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                                Text("هدف ${idx + 1}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("بازیکن ${idx + 1}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -950,9 +1043,9 @@ fun LaserTagArGameView(
             "waiting", "calibration" -> {
                 val meCalibrated = localPlayer?.isCalibrated == true
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = Color(0xE0071224),
-                    border = BorderStroke(1.3.dp, Color(0xFF00E5FF).copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(16.dp),
+                    color = TagHudCarbon,
+                    border = BorderStroke(1.3.dp, TagEmerald.copy(alpha = 0.7f)),
                     modifier = Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 360.dp)
                 ) {
                     Column(
@@ -961,9 +1054,9 @@ fun LaserTagArGameView(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (gameState.phase == "waiting") {
-                            CircularProgressIndicator(color = Color(0xFF00E5FF), modifier = Modifier.size(36.dp))
+                            CircularProgressIndicator(color = TagEmerald, modifier = Modifier.size(36.dp))
                         } else {
-                            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = if (meCalibrated) Color(0xFF22E58B) else Color(0xFF00E5FF), modifier = Modifier.size(40.dp))
+                            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = if (meCalibrated) TagEmerald else TagAmber, modifier = Modifier.size(40.dp))
                         }
                         Text(
                             text = if (gameState.phase == "waiting") "در انتظار حریف Wi-Fi Direct..." else "کالیبراسیون دوئل لیزری AR",
@@ -974,7 +1067,7 @@ fun LaserTagArGameView(
                         )
                         Text(
                             text = gameState.statusBanner,
-                            color = Color.White.copy(alpha = 0.84f),
+                            color = TagSlate.copy(alpha = 0.88f),
                             style = MaterialTheme.typography.bodySmall,
                             textAlign = TextAlign.Center
                         )
@@ -985,7 +1078,8 @@ fun LaserTagArGameView(
                                     sendOrApplyAction(LaserTagAction(type = "CALIBRATE"))
                                 },
                                 enabled = !meCalibrated,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22E58B), contentColor = Color(0xFF041421)),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = TagEmerald, contentColor = TagHudCarbon),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("lasertag_ready_button")
                             ) {
                                 Text(if (meCalibrated) "آماده شدید؛ منتظر حریف..." else "دوربین آماده است، شروع دوئل!", fontWeight = FontWeight.ExtraBold)
@@ -998,7 +1092,7 @@ fun LaserTagArGameView(
                 val sec = ((gameState.countdownMs + 999L) / 1000L).toInt().coerceAtLeast(1)
                 Text(
                     text = "$sec",
-                    color = Color(0xFFFFD166),
+                    color = TagEmerald,
                     fontSize = 86.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.align(Alignment.Center)
@@ -1007,149 +1101,180 @@ fun LaserTagArGameView(
             "reconnecting" -> {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = Color(0xE02A1215),
-                    border = BorderStroke(1.2.dp, ArNeonRed),
+                    color = TagHudCarbon,
+                    border = BorderStroke(1.2.dp, TagCrimson),
                     modifier = Modifier.align(Alignment.Center).padding(24.dp)
                 ) {
                     Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircularProgressIndicator(color = ArNeonRed, modifier = Modifier.size(32.dp))
+                        CircularProgressIndicator(color = TagCrimson, modifier = Modifier.size(32.dp))
                         Text("قطع موقت ارتباط با ${gameState.disconnectedPeerName}", color = Color.White, fontWeight = FontWeight.Bold)
-                        Text("زمان انتظار: ${(gameState.reconnectGraceMs / 1000L)} ثانیه", color = Color(0xFFFFD166), fontSize = 12.sp)
+                        Text("زمان انتظار: ${(gameState.reconnectGraceMs / 1000L)} ثانیه", color = TagAmber, fontSize = 12.sp)
                     }
                 }
             }
         }
 
-        // Layer 4: Bottom Combat Console
+        // Layer 4: Ergonomic Sports Tag Controller (distinct LEFT roles + CENTER tools + RIGHT round trigger orb!)
         if (gameState.phase != "ended") {
-            Column(
+            val shieldCdSec = (((localPlayer?.shieldCooldownMs ?: 0L) + 999L) / 1000L).toInt()
+            val shieldReady = shieldCdSec == 0
+            val wCol = laserWeaponColor(selectedWeapon)
+            val readyFire = lockLevel == LaserTagLockLevel.READY || lockLevel == LaserTagLockLevel.LOCKED
+
+            Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
             ) {
-                // Weapons Row
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // LEFT: Vertical Tactical Role Selector + Compact Armor/Battery Readout
+                Column(
+                    modifier = Modifier.width(126.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
                     LaserTagWeapon.entries.forEach { weapon ->
                         val selected = selectedWeapon == weapon
-                        val wCol = laserWeaponColor(weapon)
+                        val wc = laserWeaponColor(weapon)
+                        val roleLabel = when (weapon) {
+                            LaserTagWeapon.PULSE -> "کاربین دقیق"
+                            LaserTagWeapon.PLASMA -> "شاتگان ≤۳.۵m"
+                            LaserTagWeapon.RAIL -> "تک‌تیر ≥۴m"
+                        }
                         Surface(
                             onClick = {
                                 selectedWeapon = weapon
                                 soundPool.play(PeykARSfx.WEAPON_SELECT)
                             },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) wCol.copy(alpha = 0.25f) else ArHudBg,
-                            border = BorderStroke(if (selected) 1.6.dp else 1.dp, if (selected) wCol else Color.White.copy(alpha = 0.22f)),
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("lasertag_weapon_${weapon.name.lowercase()}")
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) wc.copy(alpha = 0.28f) else TagHudCarbon,
+                            border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) wc else TagSlate.copy(alpha = 0.2f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("lasertag_weapon_${weapon.name.lowercase()}")
                         ) {
-                            Column(
-                                modifier = Modifier.padding(vertical = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(weapon.labelFa, color = Color.White, fontSize = 11.sp, fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold, maxLines = 1)
-                                Text("${weapon.damage} DMG", color = wCol, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text(roleLabel, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                                Text("${weapon.damage}", color = wc, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }
                 }
 
-                // Local HP & Energy
-                Surface(shape = RoundedCornerShape(14.dp), color = ArHudBg, border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)), modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("سلامت", color = Color(0xFF22E58B), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                Text("${localPlayer?.hp ?: 100}/${localPlayer?.maxHp ?: 100}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                // CENTER: Compact Vertical Armor/Battery + Calibrate & Shield Square Utilities
+                Column(
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = TagHudCarbon,
+                        border = BorderStroke(1.dp, TagSlate.copy(alpha = 0.2f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("جلیقه", color = TagEmerald, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text("${localPlayer?.hp ?: 100}%", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                             }
                             LinearProgressIndicator(
                                 progress = { ((localPlayer?.hp ?: 100).toFloat() / (localPlayer?.maxHp ?: 100).coerceAtLeast(1)).coerceIn(0f, 1f) },
-                                color = if ((localPlayer?.hp ?: 100) < 35) ArNeonRed else Color(0xFF22E58B),
+                                color = if ((localPlayer?.hp ?: 100) < 35) TagCrimson else TagEmerald,
                                 trackColor = Color.White.copy(alpha = 0.14f),
-                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
                             )
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("انرژی", color = laserWeaponColor(selectedWeapon), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                Text("${(localPlayer?.energy ?: 100f).toInt()}%", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("باتری", color = wCol, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text("${(localPlayer?.energy ?: 100f).toInt()}%", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                             }
                             LinearProgressIndicator(
                                 progress = { ((localPlayer?.energy ?: 100f) / (localPlayer?.maxEnergy ?: 100f).coerceAtLeast(1f)).coerceIn(0f, 1f) },
-                                color = laserWeaponColor(selectedWeapon),
+                                color = wCol,
                                 trackColor = Color.White.copy(alpha = 0.14f),
-                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
                             )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            onClick = { arManager.calibrate() },
+                            shape = RoundedCornerShape(10.dp),
+                            color = TagHudCarbon,
+                            border = BorderStroke(1.dp, TagEmerald.copy(alpha = 0.45f)),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("lasertag_calibrate_button")
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                Icon(Icons.Filled.CameraAlt, contentDescription = "کالیبره دید", tint = TagEmerald, modifier = Modifier.size(16.dp))
+                                Text("صفر", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Surface(
+                            onClick = { if (shieldReady) sendOrApplyAction(LaserTagAction(type = "EMP_SHIELD")) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (localPlayer?.isShieldActive == true) TagEmerald.copy(alpha = 0.30f) else TagHudCarbon,
+                            border = BorderStroke(1.2.dp, if (shieldReady) TagAmber else TagSlate.copy(alpha = 0.2f)),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("lasertag_shield_button")
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                Icon(if (shieldReady) Icons.Filled.Shield else Icons.Filled.Bolt, contentDescription = "جلیقه سپر", tint = if (shieldReady) TagAmber else TagSlate.copy(alpha = 0.45f), modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = when {
+                                        localPlayer?.isShieldActive == true -> "فعال"
+                                        shieldReady -> "سپر"
+                                        else -> "${shieldCdSec}ث"
+                                    },
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
 
-                // Trigger Bar: Marker | FIRE | Shield
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                // RIGHT: Oversized Ergonomic Round Thumb Trigger Orb
+                Surface(
+                    onClick = { triggerFire() },
+                    interactionSource = fireInteraction,
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    border = BorderStroke(if (readyFire) 3.5.dp else 2.dp, if (readyFire) TagCrimson else wCol),
+                    shadowElevation = 14.dp,
+                    modifier = Modifier.size(98.dp).testTag("lasertag_fire_button")
                 ) {
-                    Surface(
-                        onClick = { arManager.calibrate() },
-                        shape = RoundedCornerShape(16.dp),
-                        color = ArHudBg,
-                        border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.45f)),
-                        modifier = Modifier.size(width = 86.dp, height = 56.dp).testTag("lasertag_calibrate_button")
+                    Box(
+                        modifier = Modifier.fillMaxSize().background(
+                            Brush.radialGradient(
+                                listOf(
+                                    (if (readyFire) TagCrimson else wCol).copy(alpha = if (isFirePressed) 0.92f else 0.50f),
+                                    Color(0xE00A0F0E)
+                                )
+                            )
+                        ),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Icon(Icons.Filled.CameraAlt, contentDescription = "کالیبره دوربین", tint = Color(0xFF00E5FF), modifier = Modifier.size(20.dp))
-                            Text("کالیبره", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    val wCol = laserWeaponColor(selectedWeapon)
-                    val readyFire = lockLevel == LaserTagLockLevel.READY || lockLevel == LaserTagLockLevel.LOCKED
-                    Surface(
-                        onClick = { triggerFire() },
-                        interactionSource = fireInteraction,
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        border = BorderStroke(if (readyFire) 3.dp else 2.dp, wCol),
-                        shadowElevation = 12.dp,
-                        modifier = Modifier.size(84.dp).testTag("lasertag_fire_button")
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxSize().background(
-                                Brush.radialGradient(listOf(wCol.copy(alpha = if (isFirePressed) 0.9f else 0.5f), Color(0xD9061326)))
-                            ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Icons.Filled.GpsFixed, contentDescription = "شلیک لیزر مجازی", tint = Color.White, modifier = Modifier.size(28.dp))
-                                Text(if (readyFire) "قفل!" else "شلیک", color = if (readyFire) Color(0xFFFFD166) else Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                            }
-                        }
-                    }
-
-                    val shieldCdSec = (((localPlayer?.shieldCooldownMs ?: 0L) + 999L) / 1000L).toInt()
-                    val shieldReady = shieldCdSec == 0
-                    Surface(
-                        onClick = { if (shieldReady) sendOrApplyAction(LaserTagAction(type = "EMP_SHIELD")) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (localPlayer?.isShieldActive == true) Color(0xFF00E5FF).copy(alpha = 0.35f) else ArHudBg,
-                        border = BorderStroke(1.2.dp, if (shieldReady) Color(0xFFFFD166) else Color.White.copy(alpha = 0.22f)),
-                        modifier = Modifier.size(width = 86.dp, height = 56.dp).testTag("lasertag_shield_button")
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Icon(if (shieldReady) Icons.Filled.Shield else Icons.Filled.Bolt, contentDescription = "سپر EMP", tint = if (shieldReady) Color(0xFFFFD166) else Color.White.copy(alpha = 0.45f), modifier = Modifier.size(20.dp))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Filled.GpsFixed, contentDescription = "تگ لیزری هدف", tint = Color.White, modifier = Modifier.size(30.dp))
                             Text(
-                                text = when {
-                                    localPlayer?.isShieldActive == true -> "فعال!"
-                                    shieldReady -> "سپر EMP"
-                                    else -> "${shieldCdSec}ث"
-                                },
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
+                                text = if (readyFire) "تگ!" else "شلیک",
+                                color = if (readyFire) TagAmber else Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
                             )
                         }
                     }
@@ -1162,36 +1287,61 @@ fun LaserTagArGameView(
             val acc = if ((localPlayer?.shotsFired ?: 0) > 0) {
                 (((localPlayer?.hitsLanded ?: 0) * 100f) / (localPlayer?.shotsFired ?: 1)).toInt()
             } else 0
-            Box(modifier = Modifier.fillMaxSize().background(Color(0xB8040812)), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxSize().background(Color(0xC2050A09)), contentAlignment = Alignment.Center) {
                 Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = Color(0xFF0A1629),
-                    border = BorderStroke(1.5.dp, Color(0xFFFF2E93).copy(alpha = 0.72f)),
-                    modifier = Modifier.padding(24.dp).fillMaxWidth().widthIn(max = 380.dp).testTag("lasertag_gameover_card")
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF0B1311),
+                    border = BorderStroke(1.6.dp, TagEmerald.copy(alpha = 0.78f)),
+                    modifier = Modifier.padding(24.dp).fillMaxWidth().widthIn(max = 390.dp).testTag("lasertag_gameover_card")
                 ) {
-                    Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = Color(0xFFFFD166), modifier = Modifier.size(48.dp))
-                        Text("پایان دوئل لیزری AR", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                        Text(gameState.endReason, color = Color(0xFF00E5FF), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                    Column(modifier = Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = TagEmerald.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, TagEmerald.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = "گزارش مسابقه تگ لیزری",
+                                color = TagEmerald,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                            )
+                        }
+                        Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = TagAmber, modifier = Modifier.size(44.dp))
+                        Text(
+                            text = if (gameState.winnerPeerId == session.myPeerId) "برد قاطع تاکتیکی" else "پایان دوئل لیزری AR",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(gameState.endReason, color = TagSlate.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            LaserStatPill("امتیاز", "${localPlayer?.score ?: 0}", Color(0xFFFFD166))
-                            LaserStatPill("بهترین", "$bestScore", Color(0xFF22E58B))
-                            LaserStatPill("دقت", "$acc%", Color(0xFF00E5FF))
+                            LaserStatPill("امتیاز", "${localPlayer?.score ?: 0}", TagAmber)
+                            LaserStatPill("رگبار", "${localPlayer?.bestStreak ?: 0}×", TagCrimson)
+                            LaserStatPill("بهترین", "$bestScore", TagEmerald)
+                            LaserStatPill("دقت", "$acc%", TagSlate)
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(onClick = onRequestExit, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("خروج", color = Color.White) }
+                            OutlinedButton(
+                                onClick = onRequestExit,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, TagSlate.copy(alpha = 0.35f)),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            ) { Text("خروج", color = Color.White) }
                             Button(
                                 onClick = {
                                     if (session.isHost || isSoloPractice) sendOrApplyAction(LaserTagAction(type = "REMATCH"))
                                     else sessionManager.requestRematch()
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF2E93), contentColor = Color.White),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = TagEmerald, contentColor = TagHudCarbon),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("lasertag_rematch_button")
                             ) {
                                 Icon(Icons.Filled.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("دوئل مجدد", fontWeight = FontWeight.Bold)
+                                Text("دوئل مجدد", fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }

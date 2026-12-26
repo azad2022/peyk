@@ -35,17 +35,18 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-internal val ArNeonCyan = Color(0xFF00E5FF)
-internal val ArNeonMagenta = Color(0xFFFF2E93)
-internal val ArNeonGold = Color(0xFFFFD166)
-internal val ArNeonGreen = Color(0xFF22E58B)
-internal val ArNeonRed = Color(0xFFFF4D6D)
-internal val ArHudBg = Color(0x9E06101F)
+internal val ArNeonCyan = Color(0xFF2CF0FF)
+internal val ArNeonMagenta = Color(0xFFFF6B3D)
+internal val ArNeonGold = Color(0xFFFFA92E)
+internal val ArNeonGreen = Color(0xFF2EF5A5)
+internal val ArNeonRed = Color(0xFFFF3B5C)
+internal val ArHudBg = Color(0xB8050912)
+internal val LwSolarAmber = Color(0xFFFF9E2C)
 
 internal fun weaponAccentColor(weapon: ArWeaponType): Color = when (weapon) {
-    ArWeaponType.PULSE_LASER -> ArNeonCyan
-    ArWeaponType.PLASMA_BURST -> ArNeonMagenta
-    ArWeaponType.RAIL_BEAM -> ArNeonGold
+    ArWeaponType.PULSE_LASER -> Color(0xFFFFB74D)
+    ArWeaponType.PLASMA_BURST -> Color(0xFFFF6B3D)
+    ArWeaponType.RAIL_BEAM -> Color(0xFF2CF0FF)
 }
 
 @Composable
@@ -54,6 +55,10 @@ internal fun LightWarsArWorldCanvas(
     localPeerId: String,
     aimAzimuthDeg: Float,
     aimElevationDeg: Float,
+    rollDeg: Float = 0f,
+    energyFrac: Float = 1f,
+    heatFrac: Float = 0f,
+    overheated: Boolean = false,
     activeWeapon: ArWeaponType,
     isTargetLocked: Boolean,
     lockedIsCrit: Boolean,
@@ -91,10 +96,29 @@ internal fun LightWarsArWorldCanvas(
                 val my = ((i * 97f + aimElevationDeg * 5.2f + sin(animTimeSec + i) * 18f) % h + h) % h
                 val mr = if (i % 3 == 0) 2.6f else 1.5f
                 drawCircle(
-                    color = (if (i % 2 == 0) ArNeonCyan else ArNeonMagenta).copy(alpha = 0.24f),
+                    color = (if (i % 2 == 0) LwSolarAmber else ArNeonCyan).copy(alpha = 0.24f),
                     radius = mr,
                     center = Offset(mx, my)
                 )
+            }
+        }
+
+        // Fighter-cockpit gyro horizon pitch ladder banking smoothly with live rollDeg
+        rotate(degrees = (-rollDeg).coerceIn(-26f, 26f), pivot = center) {
+            val ladderW = w * 0.16f
+            val ladderGap = w * 0.13f
+            val pitchShift = (aimElevationDeg * 3.8f).coerceIn(-h * 0.25f, h * 0.25f)
+            val horizonY = center.y + pitchShift
+            val horizonColor = LwSolarAmber.copy(alpha = 0.24f)
+            drawLine(horizonColor, Offset(center.x - ladderGap - ladderW, horizonY), Offset(center.x - ladderGap, horizonY), strokeWidth = 2f)
+            drawLine(horizonColor, Offset(center.x + ladderGap, horizonY), Offset(center.x + ladderGap + ladderW, horizonY), strokeWidth = 2f)
+            for (step in listOf(-2, -1, 1, 2)) {
+                val py = horizonY + step * (h * 0.068f)
+                if (py in (h * 0.16f)..(h * 0.78f)) {
+                    val rw = ladderW * 0.45f
+                    drawLine(horizonColor.copy(alpha = 0.16f), Offset(center.x - ladderGap - rw, py), Offset(center.x - ladderGap, py), strokeWidth = 1.4f)
+                    drawLine(horizonColor.copy(alpha = 0.16f), Offset(center.x + ladderGap, py), Offset(center.x + ladderGap + rw, py), strokeWidth = 1.4f)
+                }
             }
         }
 
@@ -185,6 +209,7 @@ internal fun LightWarsArWorldCanvas(
             val t = (1f - (exp.remainingMs.toFloat() / exp.totalMs.coerceAtLeast(1L).toFloat())).coerceIn(0f, 1f)
             val color = when (exp.colorKey) {
                 "magenta" -> ArNeonMagenta
+                "amber" -> LwSolarAmber
                 "gold" -> ArNeonGold
                 "green" -> ArNeonGreen
                 "red" -> ArNeonRed
@@ -239,8 +264,9 @@ internal fun LightWarsArWorldCanvas(
             } else {
                 val bColor = weaponAccentColor(beam.weapon)
                 val targetPt = center
-                val leftNozzle = Offset(w * 0.14f, h * 0.90f)
-                val rightNozzle = Offset(w * 0.86f, h * 0.90f)
+                // Outer rotary wing-cannon pylons (distinct from Laser Tag's centered optic beam)
+                val leftNozzle = Offset(w * 0.05f, h * 0.72f)
+                val rightNozzle = Offset(w * 0.95f, h * 0.72f)
                 val beamWidth = when (beam.weapon) {
                     ArWeaponType.PULSE_LASER -> 12f
                     ArWeaponType.PLASMA_BURST -> 20f
@@ -317,10 +343,55 @@ internal fun LightWarsArWorldCanvas(
             )
         }
 
-        // Dynamic sci-fi aiming reticle
+        // Dynamic Orbital Cockpit aiming reticle with curved Heat & Energy arcs
+        val arcR = 76f + recoilPulse * 10f
+        // Left arc: Energy Capacitor
+        drawArc(
+            color = Color.White.copy(alpha = 0.14f),
+            startAngle = 142f,
+            sweepAngle = 76f,
+            useCenter = false,
+            topLeft = Offset(center.x - arcR, center.y - arcR),
+            size = Size(arcR * 2f, arcR * 2f),
+            style = Stroke(width = 5f, cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = ArNeonCyan,
+            startAngle = 218f - 76f * energyFrac.coerceIn(0f, 1f),
+            sweepAngle = 76f * energyFrac.coerceIn(0f, 1f),
+            useCenter = false,
+            topLeft = Offset(center.x - arcR, center.y - arcR),
+            size = Size(arcR * 2f, arcR * 2f),
+            style = Stroke(width = 5f, cap = StrokeCap.Round)
+        )
+        // Right arc: Turret Thermal Heat Core
+        drawArc(
+            color = Color.White.copy(alpha = 0.14f),
+            startAngle = -38f,
+            sweepAngle = 76f,
+            useCenter = false,
+            topLeft = Offset(center.x - arcR, center.y - arcR),
+            size = Size(arcR * 2f, arcR * 2f),
+            style = Stroke(width = 5f, cap = StrokeCap.Round)
+        )
+        val heatColor = when {
+            overheated -> ArNeonRed
+            heatFrac > 0.72f -> Color(0xFFFF6D00)
+            else -> LwSolarAmber
+        }
+        drawArc(
+            color = heatColor,
+            startAngle = 38f - 76f * heatFrac.coerceIn(0f, 1f),
+            sweepAngle = 76f * heatFrac.coerceIn(0f, 1f),
+            useCenter = false,
+            topLeft = Offset(center.x - arcR, center.y - arcR),
+            size = Size(arcR * 2f, arcR * 2f),
+            style = Stroke(width = 5f, cap = StrokeCap.Round)
+        )
+
         drawArReticle(
             center = center,
-            accent = if (lockedIsCrit) ArNeonGold else weaponAccentColor(activeWeapon),
+            accent = if (overheated) ArNeonRed else if (lockedIsCrit) ArNeonGold else weaponAccentColor(activeWeapon),
             isLocked = isTargetLocked,
             recoilPulse = recoilPulse,
             hitMarkerPulse = hitMarkerPulse,
@@ -744,5 +815,101 @@ internal fun ArMiniRadarCompass(
         }
 
         drawCircle(color = Color.White, radius = 3.2f, center = c)
+    }
+}
+
+/**
+ * Fighter-jet style 360° scrolling horizontal azimuth heading tape for Light Wars AR.
+ * Shows cardinal markers, active drone blips, and coral warning ticks for charging threats.
+ */
+@Composable
+internal fun OrbitalAzimuthTape(
+    state: LightWarsState,
+    aimAzimuthDeg: Float,
+    localPeerId: String,
+    textMeasurer: TextMeasurer,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val fovHalf = 65f
+
+        // Recessed cockpit tape rail
+        drawRoundRect(
+            color = Color(0xBD050912),
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(14f, 14f)
+        )
+        drawRoundRect(
+            color = LwSolarAmber.copy(alpha = 0.42f),
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(14f, 14f),
+            style = Stroke(width = 1.6f)
+        )
+
+        // Degree ticks every 15°, cardinal letters every 90°
+        for (deg in 0 until 360 step 15) {
+            val delta = LightWarsArMath.signedAngleDiff(aimAzimuthDeg, deg.toFloat())
+            if (kotlin.math.abs(delta) > fovHalf) continue
+            val tx = cx + (delta / fovHalf) * (w * 0.46f)
+            val isMajor = deg % 45 == 0
+            drawLine(
+                color = if (isMajor) LwSolarAmber.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.28f),
+                start = Offset(tx, h - if (isMajor) 14f else 8f),
+                end = Offset(tx, h),
+                strokeWidth = if (isMajor) 2.2f else 1.2f
+            )
+            val label = when (deg) {
+                0 -> "N"
+                90 -> "E"
+                180 -> "S"
+                270 -> "W"
+                else -> if (deg % 45 == 0) "$deg" else null
+            }
+            if (label != null) {
+                val m = textMeasurer.measure(
+                    text = label,
+                    style = TextStyle(color = if (deg % 90 == 0) LwSolarAmber else Color.White.copy(alpha = 0.72f), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                )
+                drawText(m, topLeft = Offset(tx - m.size.width / 2f, 4f))
+            }
+        }
+
+        // Target & charging threat diamonds along tape
+        for (t in state.targets) {
+            val delta = LightWarsArMath.signedAngleDiff(aimAzimuthDeg, t.azimuthDeg)
+            val clampedDelta = delta.coerceIn(-fovHalf, fovHalf)
+            val bx = cx + (clampedDelta / fovHalf) * (w * 0.46f)
+            val isThreat = t.attackProgress > 0.55f || t.kind == ArTargetKind.BOSS_CORE
+            val blipColor = when {
+                t.kind == ArTargetKind.BOSS_CORE -> ArNeonGold
+                t.attackProgress > 0.55f -> ArNeonRed
+                t.kind == ArTargetKind.MEDKIT_ORB -> ArNeonGreen
+                else -> ArNeonCyan
+            }
+            drawCircle(blipColor, radius = if (isThreat) 5.5f else 3.8f, center = Offset(bx, h * 0.62f))
+        }
+
+        // Enemy player beacon in multiplayer
+        if (state.mode == ArGameMode.MULTIPLAYER_ARENA) {
+            state.players.filter { it.peerId != localPeerId && it.hp > 0 }.forEach { enemy ->
+                val delta = LightWarsArMath.signedAngleDiff(aimAzimuthDeg, enemy.beaconAzimuthDeg).coerceIn(-fovHalf, fovHalf)
+                val bx = cx + (delta / fovHalf) * (w * 0.46f)
+                drawCircle(ArNeonRed, radius = 6f, center = Offset(bx, h * 0.62f))
+            }
+        }
+
+        // Center heading caret
+        val caret = Path().apply {
+            moveTo(cx - 5f, h)
+            lineTo(cx + 5f, h)
+            lineTo(cx, h - 8f)
+            close()
+        }
+        drawPath(caret, LwSolarAmber)
     }
 }

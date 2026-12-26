@@ -76,21 +76,25 @@ object PeykARCapabilityDetector {
             else -> PeykARDeviceTier.LOW
         }
 
-        // Honest runtime probe: we do NOT ship Play Services ARCore binary or force AR-Required
+        // Real runtime probe against bundled Google ARCore SDK + MediaPipe offline model
         val arCoreInstalled = runCatching {
             pm.getPackageInfo("com.google.ar.core", 0)
             true
         }.getOrDefault(false)
-        val arCoreSdkLinked = runCatching {
-            Class.forName("com.google.ar.core.ArCoreApk")
-            true
-        }.getOrDefault(false)
-        val arCoreAvailable = arCoreInstalled && arCoreSdkLinked
-        val arCoreStatus = when {
-            arCoreAvailable -> "ready"
-            arCoreInstalled -> "service_installed_sdk_not_bundled"
-            else -> "not_installed_using_camera_sensor_fallback"
+        val arCoreAvailability = runCatching {
+            com.google.ar.core.ArCoreApk.getInstance().checkAvailability(context)
+        }.getOrNull()
+        val arCoreAvailable = arCoreAvailability == com.google.ar.core.ArCoreApk.Availability.SUPPORTED_INSTALLED
+        val arCoreStatus = when (arCoreAvailability) {
+            com.google.ar.core.ArCoreApk.Availability.SUPPORTED_INSTALLED -> "ready"
+            com.google.ar.core.ArCoreApk.Availability.SUPPORTED_NOT_INSTALLED -> "service_not_installed"
+            com.google.ar.core.ArCoreApk.Availability.SUPPORTED_APK_TOO_OLD -> "service_outdated"
+            com.google.ar.core.ArCoreApk.Availability.UNKNOWN_CHECKING -> "checking"
+            else -> "unsupported_using_camera_sensor_fallback"
         }
+        val poseModelBundled = PeykMediaPipePoseTracker.isModelBundled(context)
+        val poseEstimationAvailable = hasCamera && poseModelBundled
+        val bodyEngine = if (poseEstimationAvailable) "mediapipe_pose_landmarker_lite" else "yuv_heuristic_plus_zxing_marker"
 
         val (recW, recH) = when (tier) {
             PeykARDeviceTier.HIGH -> 640 to 480
@@ -104,6 +108,7 @@ object PeykARCapabilityDetector {
             append(if (hasRot) "ژیروسکوپ AR" else if (hasAccel && hasMag) "شتاب‌سنج + قطب‌نما" else "لمسی")
             append(" • ")
             append(if (arCoreAvailable) "ARCore آماده" else "حالت دوربین + حسگر (بدون ARCore)")
+            if (poseEstimationAvailable) append(" • MediaPipe Pose")
         }
 
         return PeykARCapabilities(
@@ -117,10 +122,14 @@ object PeykARCapabilityDetector {
             hasOpenGlEs3 = hasGles3,
             arCoreInstalled = arCoreInstalled,
             arCoreAvailable = arCoreAvailable,
+            arCoreDepthSupported = arCoreAvailable, // Refined dynamically once ARCore Session opens
             arCoreStatus = arCoreStatus,
             bodyTrackingAvailable = hasCamera,
-            bodyTrackingEngine = "yuv_heuristic_plus_zxing_marker",
+            poseEstimationAvailable = poseEstimationAvailable,
+            poseModelBundled = poseModelBundled,
+            bodyTrackingEngine = bodyEngine,
             markerTrackingAvailable = hasCamera,
+            sharedSpatialSupported = hasCamera,
             recommendedAnalysisWidth = recW,
             recommendedAnalysisHeight = recH,
             deviceTier = tier,
@@ -161,6 +170,9 @@ class PeykMotionTrackingProvider(
     private var smoothedAz = 0f
     private var smoothedEl = 0f
     private var smoothedRoll = 0f
+    private var lastMotionTsMs = 0L
+    private var velAzDegSec = 0f
+    private var velElDegSec = 0f
     private var sensorAvailable = false
     private var sensorLabel = "کنترل لمسی"
 
@@ -220,14 +232,25 @@ class PeykMotionTrackingProvider(
             }
             val relAz = LightWarsArMath.normalizeAzimuth((az - referenceAzimuthDeg) + touchOffsetAz)
             val relEl = (el + touchOffsetEl).coerceIn(-46f, 46f)
+            val nowMs = SystemClock.elapsedRealtime()
+            val prevAz = smoothedAz
+            val prevEl = smoothedEl
             smoothedAz = LightWarsArMath.lerpAngleDeg(smoothedAz, relAz, 0.28f)
             smoothedEl += (relEl - smoothedEl) * 0.28f
             smoothedRoll += (roll - smoothedRoll) * 0.22f
+            if (lastMotionTsMs > 0L) {
+                val dtSec = ((nowMs - lastMotionTsMs).coerceIn(8L, 250L)) / 1000f
+                velAzDegSec = velAzDegSec * 0.6f + (PeykSE3Math.shortestAngleDeltaDeg(prevAz, smoothedAz) / dtSec) * 0.4f
+                velElDegSec = velElDegSec * 0.6f + ((smoothedEl - prevEl) / dtSec) * 0.4f
+            }
+            lastMotionTsMs = nowMs
             onMotionUpdate(
                 PeykARMotionState(
                     azimuthDeg = smoothedAz,
                     elevationDeg = smoothedEl.coerceIn(-46f, 46f),
                     rollDeg = smoothedRoll,
+                    angularVelAzDegSec = velAzDegSec,
+                    angularVelElDegSec = velElDegSec,
                     sensorAvailable = true,
                     sensorLabel = sensorLabel
                 )
@@ -334,6 +357,7 @@ data class PeykARAnalyzerOutput(
     val frameResult: PeykARFrameAnalysisResult,
     val markerTarget: PeykARTargetBox?,
     val markerPayload: String?,
+    val spatialMarkerPayload: String? = null,
     val analysisFps: Float
 )
 
@@ -342,12 +366,14 @@ data class PeykARAnalyzerOutput(
  * - Uses STRATEGY_KEEP_ONLY_LATEST to eliminate frame backlog.
  * - Runs all analysis off the UI thread.
  * - Guarantees ImageProxy.close() on every path including exceptions.
- * - Decodes offline ZXing `PEYK_AR:v1:<peerId>` chest markers on Y plane.
+ * - Decodes offline ZXing `PEYK_AR:v1:<peerId>` chest markers & `PEYK_SPATIAL:v1:<session>:<sizeCm>` arena markers.
+ * - Optionally forwards in-memory NV21 frames to MediaPipe Pose Landmarker (never persisted or transmitted).
  */
 class PeykARCameraController(
     private val context: Context,
     private val capabilities: PeykARCapabilities,
     private val onAnalysisResult: (PeykARAnalyzerOutput) -> Unit,
+    private val onPoseFrameNv21: ((nv21: ByteArray, width: Int, height: Int, rotDeg: Int, mirrorX: Boolean) -> Unit)? = null,
     private val onCameraError: (String) -> Unit
 ) {
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
@@ -356,6 +382,7 @@ class PeykARCameraController(
     private val isDisposed = AtomicBoolean(false)
     private var cameraProvider: ProcessCameraProvider? = null
     private var yBuffer = ByteArray(0)
+    private var nv21Buffer = ByteArray(0)
 
     private var lastAnalysisMs = 0L
     private var lastMarkerMs = 0L
@@ -476,8 +503,36 @@ class PeykARCameraController(
                 detectBodyClusters = options.enableBodyTracking
             )
 
+            // Forward in-memory NV21 frame to MediaPipe Pose Landmarker when enabled
+            val poseCb = onPoseFrameNv21
+            if (options.enablePoseEstimation && poseCb != null && !frameRes.isLowLight && imageProxy.planes.size >= 3) {
+                val needSize = width * height + (width * height) / 2
+                if (nv21Buffer.size < needSize) nv21Buffer = ByteArray(needSize)
+                val p0 = imageProxy.planes[0]
+                val p1 = imageProxy.planes[1]
+                val p2 = imageProxy.planes[2]
+                val converted = runCatching {
+                    PeykYuvConverter.yuv420ToNv21(
+                        yBuf = p0.buffer,
+                        uBuf = p1.buffer,
+                        vBuf = p2.buffer,
+                        width = width,
+                        height = height,
+                        yRowStride = p0.rowStride,
+                        yPixelStride = p0.pixelStride,
+                        uvRowStride = p1.rowStride,
+                        uvPixelStride = p1.pixelStride,
+                        out = nv21Buffer
+                    )
+                }.getOrDefault(false)
+                if (converted) {
+                    poseCb(nv21Buffer, width, height, rotDeg, mirrorX)
+                }
+            }
+
             var markerTarget: PeykARTargetBox? = null
             var markerPayload: String? = null
+            var spatialMarkerPayload: String? = null
             if (options.enableMarkerTracking && pixelStride == 1 && !frameRes.isLowLight && (startMs - lastMarkerMs) >= 120L) {
                 lastMarkerMs = startMs
                 val decoded = runCatching {
@@ -495,6 +550,10 @@ class PeykARCameraController(
                 }.getOrNull()
                 qrReader.reset()
                 val text = decoded?.text
+                val spatialParsed = PeykARMarkerCodec.parseSpatialAnchorPayload(text)
+                if (spatialParsed != null) {
+                    spatialMarkerPayload = text
+                }
                 val markerPeerId = PeykARMarkerCodec.parsePeerId(text)
                 if (decoded != null && markerPeerId != null) {
                     val expected = options.expectedOpponentPeerId
@@ -561,6 +620,7 @@ class PeykARCameraController(
                     frameResult = frameRes,
                     markerTarget = markerTarget,
                     markerPayload = markerPayload,
+                    spatialMarkerPayload = spatialMarkerPayload,
                     analysisFps = currentAnalysisFps
                 )
             )

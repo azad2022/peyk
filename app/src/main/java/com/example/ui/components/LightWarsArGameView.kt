@@ -152,8 +152,12 @@ fun LightWarsArGameView(
             options = PeykARTrackingOptions(
                 enableCamera = hasCameraPermission && cameraEnabled,
                 enableBodyTracking = false,
+                enablePoseEstimation = false,
                 enableMarkerTracking = false,
-                enableMotionSensors = true
+                enableMotionSensors = true,
+                enableDepth = false,
+                enablePlanes = false,
+                sessionId = session.sessionId
             ),
             viewProvider = { view }
         )
@@ -255,6 +259,10 @@ fun LightWarsArGameView(
             soundPool.play(PeykARSfx.SHIELD_ACTIVATE)
             GameHapticsHelper.trigger(context, "heavy")
         }
+        if ("vent" in out.events) {
+            soundPool.play(PeykARSfx.COUNTDOWN_TICK)
+            GameHapticsHelper.trigger(context, "light")
+        }
         if ("wave" in out.events) {
             soundPool.play(PeykARSfx.WAVE_CLEAR)
         }
@@ -285,7 +293,7 @@ fun LightWarsArGameView(
         val now = System.currentTimeMillis()
         if (now - lastFireAtMs < selectedWeapon.cooldownMs) return
         val localPlayer = gameState.players.firstOrNull { it.peerId == session.myPeerId }
-        if (localPlayer == null || localPlayer.hp <= 0 || localPlayer.energy < selectedWeapon.energyCost) return
+        if (localPlayer == null || localPlayer.hp <= 0 || localPlayer.overheated || localPlayer.energy < selectedWeapon.energyCost) return
 
         lastFireAtMs = now
         val aimAz = tracking.azimuthDeg
@@ -349,6 +357,23 @@ fun LightWarsArGameView(
             aimAzimuthDeg = tracking.azimuthDeg,
             aimElevationDeg = tracking.elevationDeg
         )
+        if (session.isHost || session.isLocalOnly) {
+            val out = LightWarsArEngine.applyAction(gameState, session.myPeerId, action)
+            gameState = out.state
+            applyFeedback(out)
+            if (!session.isLocalOnly) {
+                sessionManager.broadcastState(session.myPeerId, LightWarsArCodec.encodeState(out.state), force = true)
+            }
+        } else {
+            sessionManager.sendAction(LightWarsArCodec.encodeAction(action), reliable = true)
+        }
+    }
+
+    fun triggerVent() {
+        if (gameState.phase != "playing") return
+        val localPlayer = gameState.players.firstOrNull { it.peerId == session.myPeerId } ?: return
+        if (localPlayer.heat <= 5f) return
+        val action = LightWarsAction(type = "VENT")
         if (session.isHost || session.isLocalOnly) {
             val out = LightWarsArEngine.applyAction(gameState, session.myPeerId, action)
             gameState = out.state
@@ -655,12 +680,16 @@ fun LightWarsArGameView(
             )
         }
 
-        // Layer 2: 3D-projected AR targets, lasers, explosions, popups & dynamic reticle
+        // Layer 2: 3D-projected AR targets, gyro horizon, curved heat/energy reticle, rotary wing beams
         LightWarsArWorldCanvas(
             state = gameState,
             localPeerId = session.myPeerId,
             aimAzimuthDeg = tracking.azimuthDeg,
             aimElevationDeg = tracking.elevationDeg,
+            rollDeg = tracking.rollDeg,
+            energyFrac = ((localPlayer?.energy ?: 100f) / (localPlayer?.maxEnergy ?: 100f).coerceAtLeast(1f)).coerceIn(0f, 1f),
+            heatFrac = ((localPlayer?.heat ?: 0f) / 100f).coerceIn(0f, 1f),
+            overheated = localPlayer?.overheated == true,
             activeWeapon = selectedWeapon,
             isTargetLocked = isLocked,
             lockedIsCrit = aimLock.isCrit,
@@ -797,57 +826,72 @@ fun LightWarsArGameView(
                 }
             }
 
-            // Status / Mode / Combo chip row
+            // Fighter-Jet 360° Scrolling Azimuth Heading Tape
+            OrbitalAzimuthTape(
+                state = gameState,
+                aimAzimuthDeg = tracking.azimuthDeg,
+                localPeerId = session.myPeerId,
+                textMeasurer = textMeasurer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+            )
+
+            // Status / Threat Warning / Combo strip
+            val urgentThreat = remember(gameState.targets, tracking.azimuthDeg) {
+                gameState.targets
+                    .filter { it.attackProgress > 0.50f || it.kind == com.example.games.ArTargetKind.BOSS_CORE }
+                    .maxByOrNull { it.attackProgress }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(50),
+                    shape = RoundedCornerShape(8.dp),
                     color = ArHudBg,
-                    border = BorderStroke(
-                        1.dp,
-                        when {
-                            showingRealCamera -> ArNeonGreen.copy(alpha = 0.50f)
-                            else -> Color.White.copy(alpha = 0.22f)
-                        }
-                    )
+                    border = BorderStroke(1.dp, if (showingRealCamera) LwSolarAmber.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.22f))
                 ) {
                     Text(
                         text = buildString {
-                            append(
-                                when {
-                                    arState.arCoreAvailable && showingRealCamera -> "ARCore فعال"
-                                    showingRealCamera -> "دوربین + حسگر"
-                                    else -> "گرید شبیه‌ساز (بدون دوربین)"
-                                }
-                            )
-                            append(" • ")
-                            append(tracking.sensorLabel)
-                            if (showingRealCamera && arState.analysisFps >= 1f) {
-                                append(" • ${arState.analysisFps.toInt()}Hz")
-                            }
-                            if (!session.isLocalOnly && session.rttMs >= 0) {
-                                append(" • ${session.rttMs}ms")
-                            }
+                            append(if (showingRealCamera) (if (arState.arCoreAvailable) "دوربین ARCore" else "دفاع مداری ۳۶۰°") else "گرید شبیه‌ساز")
+                            append(" • ${tracking.azimuthDeg.toInt()}°")
+                            if (!session.isLocalOnly && session.rttMs >= 0) append(" • ${session.rttMs}ms")
                         },
                         color = Color.White.copy(alpha = 0.92f),
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     )
                 }
 
-                if ((localPlayer?.combo ?: 0) >= 2) {
+                if (urgentThreat != null) {
+                    val rel = LightWarsArMath.signedAngleDiff(tracking.azimuthDeg, urgentThreat.azimuthDeg)
+                    if (kotlin.math.abs(rel) > 28f) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = ArNeonRed.copy(alpha = 0.28f),
+                            border = BorderStroke(1.dp, ArNeonRed)
+                        ) {
+                            Text(
+                                text = if (rel < 0f) "◄ خطر چپ ${(-rel).toInt()}°" else "خطر راست ${rel.toInt()}° ►",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                } else if ((localPlayer?.combo ?: 0) >= 2) {
                     Surface(
-                        shape = RoundedCornerShape(50),
-                        color = ArNeonGold.copy(alpha = 0.24f),
-                        border = BorderStroke(1.dp, ArNeonGold)
+                        shape = RoundedCornerShape(8.dp),
+                        color = LwSolarAmber.copy(alpha = 0.24f),
+                        border = BorderStroke(1.dp, LwSolarAmber)
                     ) {
                         Text(
                             text = "کمبو ×${localPlayer?.combo}",
-                            color = ArNeonGold,
+                            color = LwSolarAmber,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
@@ -995,230 +1039,237 @@ fun LightWarsArGameView(
             }
         }
 
-        // Layer 4: Bottom Combat Console (HP, Energy, Weapons, Recenter, Shield, Fire Trigger)
+        // Layer 4: Asymmetric Orbital Turret Cockpit Deck (totally distinct from Laser Tag!)
         if (gameState.phase != "ended") {
-            Column(
+            val heatVal = localPlayer?.heat ?: 0f
+            val isOverheated = localPlayer?.overheated == true
+            val shieldCdSec = (((localPlayer?.shieldCooldownMs ?: 0L) + 999L) / 1000L).toInt()
+            val shieldReady = shieldCdSec == 0
+
+            Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Bottom
             ) {
-                // Weapon Selector Bar
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // LEFT DECK: Hull/Energy Telemetry + Turret Ordnance Modes + Support Keys
+                Column(
+                    modifier = Modifier.weight(1.35f),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    ArWeaponType.entries.forEach { weapon ->
-                        val selected = selectedWeapon == weapon
-                        val wColor = weaponAccentColor(weapon)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ArHudBg,
+                        border = BorderStroke(1.dp, LwSolarAmber.copy(alpha = 0.35f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("بدنه سفینه", color = ArNeonGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("${localPlayer?.hp ?: 0}%", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            LinearProgressIndicator(
+                                progress = { ((localPlayer?.hp ?: 0).toFloat() / (localPlayer?.maxHp ?: 100).coerceAtLeast(1)).coerceIn(0f, 1f) },
+                                color = if ((localPlayer?.hp ?: 100) < 35) ArNeonRed else ArNeonGreen,
+                                trackColor = Color.White.copy(alpha = 0.14f),
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    if (isOverheated) "داغ شد! خنک کنید" else "حرارت توپ",
+                                    color = if (isOverheated) ArNeonRed else LwSolarAmber,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text("${heatVal.toInt()}%", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            LinearProgressIndicator(
+                                progress = { (heatVal / 100f).coerceIn(0f, 1f) },
+                                color = if (isOverheated) ArNeonRed else if (heatVal > 70f) Color(0xFFFF6D00) else LwSolarAmber,
+                                trackColor = Color.White.copy(alpha = 0.14f),
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                            )
+                        }
+                    }
+
+                    // 3 Turret Modes (angled cockpit chips)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        ArWeaponType.entries.forEach { weapon ->
+                            val selected = selectedWeapon == weapon
+                            val wColor = weaponAccentColor(weapon)
+                            val shortTitle = when (weapon) {
+                                ArWeaponType.PULSE_LASER -> "پالس"
+                                ArWeaponType.PLASMA_BURST -> "خمپاره"
+                                ArWeaponType.RAIL_BEAM -> "توپ ریل"
+                            }
+                            val subTag = when (weapon) {
+                                ArWeaponType.PULSE_LASER -> "سریع"
+                                ArWeaponType.PLASMA_BURST -> "AoE"
+                                ArWeaponType.RAIL_BEAM -> "ضدسپر"
+                            }
+                            Surface(
+                                onClick = { selectedWeapon = weapon },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) wColor.copy(alpha = 0.28f) else ArHudBg,
+                                border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) wColor else Color.White.copy(alpha = 0.18f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("lightwars_weapon_${weapon.name.lowercase()}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Text(shortTitle, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                                    Text(subTag, color = wColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    // Support Utility Keys: Recenter & EMP Wave Shield
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Surface(
-                            onClick = { selectedWeapon = weapon },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) wColor.copy(alpha = 0.25f) else ArHudBg,
-                            border = BorderStroke(
-                                width = if (selected) 1.6.dp else 1.dp,
-                                color = if (selected) wColor else Color.White.copy(alpha = 0.22f)
-                            ),
+                            onClick = { arManager.calibrate() },
+                            shape = RoundedCornerShape(10.dp),
+                            color = ArHudBg,
+                            border = BorderStroke(1.dp, ArNeonCyan.copy(alpha = 0.42f)),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
-                                .testTag("lightwars_weapon_${weapon.name.lowercase()}")
+                                .testTag("lightwars_recenter_button")
                         ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Icon(Icons.Filled.CenterFocusStrong, contentDescription = "صفر کردن افق", tint = ArNeonCyan, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("کالیبره", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                        Surface(
+                            onClick = { triggerEmpShield() },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (localPlayer?.isShieldActive == true) ArNeonCyan.copy(alpha = 0.30f) else ArHudBg,
+                            border = BorderStroke(1.2.dp, if (shieldReady) ArNeonGold else Color.White.copy(alpha = 0.2f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("lightwars_shield_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    if (shieldReady) Icons.Filled.Shield else Icons.Filled.Bolt,
+                                    contentDescription = "سپر موج EMP",
+                                    tint = if (shieldReady) ArNeonGold else Color.White.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = weapon.labelFa,
-                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.80f),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    text = if (localPlayer?.isShieldActive == true) "فعال" else if (shieldReady) "موج EMP" else "${shieldCdSec}ث",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 1
                                 )
-                                Text(
-                                    text = "${weapon.damage} DMG",
-                                    color = wColor,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
                             }
                         }
                     }
                 }
 
-                // HP & Energy Meters
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = ArHudBg,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-                    modifier = Modifier.fillMaxWidth()
+                // RIGHT DECK: Active Vent Button + Wide Rectangular Cockpit Fire Joystick Pad
+                Column(
+                    modifier = Modifier.weight(0.9f),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Row(
+                    Surface(
+                        onClick = { triggerVent() },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isOverheated || heatVal > 55f) ArNeonCyan.copy(alpha = 0.26f) else ArHudBg,
+                        border = BorderStroke(1.2.dp, if (isOverheated) ArNeonRed else ArNeonCyan.copy(alpha = 0.55f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .heightIn(min = 48.dp)
+                            .testTag("lightwars_vent_button")
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("سلامت", color = ArNeonGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                Text(
-                                    "${localPlayer?.hp ?: 0}/${localPlayer?.maxHp ?: 100}",
-                                    color = Color.White,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            LinearProgressIndicator(
-                                progress = {
-                                    ((localPlayer?.hp ?: 0).toFloat() / (localPlayer?.maxHp ?: 100).coerceAtLeast(1)).coerceIn(0f, 1f)
-                                },
-                                color = if ((localPlayer?.hp ?: 100) < 35) ArNeonRed else ArNeonGreen,
-                                trackColor = Color.White.copy(alpha = 0.14f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(7.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("انرژی لیزر", color = weaponAccentColor(selectedWeapon), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                Text(
-                                    "${(localPlayer?.energy ?: 0f).toInt()}%",
-                                    color = Color.White,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            LinearProgressIndicator(
-                                progress = {
-                                    ((localPlayer?.energy ?: 0f) / (localPlayer?.maxEnergy ?: 100f).coerceAtLeast(1f)).coerceIn(0f, 1f)
-                                },
-                                color = weaponAccentColor(selectedWeapon),
-                                trackColor = Color.White.copy(alpha = 0.14f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(7.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                            )
-                        }
-                    }
-                }
-
-                // Primary Triggers Row: Recenter | FIRE | EMP Shield
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Recenter Camera Button
-                    Surface(
-                        onClick = { arManager.calibrate() },
-                        shape = RoundedCornerShape(16.dp),
-                        color = ArHudBg,
-                        border = BorderStroke(1.dp, ArNeonCyan.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .size(width = 86.dp, height = 58.dp)
-                            .testTag("lightwars_recenter_button")
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.CenterFocusStrong, contentDescription = "کالیبره دید", tint = ArNeonCyan, modifier = Modifier.size(22.dp))
-                            Text("کالیبره", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Filled.Refresh, contentDescription = "تخلیه حرارت توپ", tint = ArNeonCyan, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (isOverheated) "خنک‌سازی فوری" else "تخلیه حرارت",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
                         }
                     }
 
-                    // Giant Tactile Glowing Fire Trigger (Hold for rapid fire!)
-                    val fireColor = weaponAccentColor(selectedWeapon)
+                    val fireColor = if (isOverheated) ArNeonRed else weaponAccentColor(selectedWeapon)
                     Surface(
                         onClick = { triggerFire() },
                         interactionSource = fireInteraction,
-                        shape = CircleShape,
+                        shape = RoundedCornerShape(22.dp),
                         color = Color.Transparent,
                         border = BorderStroke(if (isLocked) 3.dp else 2.dp, fireColor),
-                        shadowElevation = 12.dp,
+                        shadowElevation = 14.dp,
                         modifier = Modifier
-                            .size(84.dp)
+                            .fillMaxWidth()
+                            .height(104.dp)
                             .testTag("lightwars_fire_button")
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(
-                                    Brush.radialGradient(
+                                    Brush.verticalGradient(
                                         colors = listOf(
-                                            fireColor.copy(alpha = if (isFirePressed) 0.85f else 0.48f),
-                                            Color(0xD9061326)
+                                            fireColor.copy(alpha = if (isFirePressed) 0.85f else 0.42f),
+                                            Color(0xE00A101A)
                                         )
                                     )
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Icon(
                                     imageVector = Icons.Filled.GpsFixed,
-                                    contentDescription = "شلیک لیزر",
+                                    contentDescription = "آتش توپخانه مداری",
                                     tint = Color.White,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(30.dp)
                                 )
                                 Text(
-                                    text = if (isLocked) "قفل!" else "شلیک",
-                                    color = if (isLocked) ArNeonGold else Color.White,
-                                    fontSize = 11.sp,
+                                    text = when {
+                                        isOverheated -> "OVERHEAT"
+                                        isLocked -> "شـلـیـک قـفـل!"
+                                        else -> "آتـش تـوپ"
+                                    },
+                                    color = if (isLocked && !isOverheated) ArNeonGold else Color.White,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             }
-                        }
-                    }
-
-                    // EMP Shield Skill Button
-                    val shieldCdSec = (((localPlayer?.shieldCooldownMs ?: 0L) + 999L) / 1000L).toInt()
-                    val shieldReady = shieldCdSec == 0
-                    Surface(
-                        onClick = { triggerEmpShield() },
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (localPlayer?.isShieldActive == true) ArNeonCyan.copy(alpha = 0.35f) else ArHudBg,
-                        border = BorderStroke(
-                            1.2.dp,
-                            if (shieldReady) ArNeonGold else Color.White.copy(alpha = 0.22f)
-                        ),
-                        modifier = Modifier
-                            .size(width = 86.dp, height = 58.dp)
-                            .testTag("lightwars_shield_button")
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = if (shieldReady) Icons.Filled.Shield else Icons.Filled.Bolt,
-                                contentDescription = "سپر EMP",
-                                tint = if (shieldReady) ArNeonGold else Color.White.copy(alpha = 0.45f),
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Text(
-                                text = when {
-                                    localPlayer?.isShieldActive == true -> "فعال!"
-                                    shieldReady -> "سپر EMP"
-                                    else -> "${shieldCdSec}ثانیه"
-                                },
-                                color = if (shieldReady) Color.White else Color.White.copy(alpha = 0.6f),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
                         }
                     }
                 }
@@ -1230,17 +1281,17 @@ fun LightWarsArGameView(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xB8040812)),
+                    .background(Color(0xC205070B)),
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = Color(0xFF0A1629),
-                    border = BorderStroke(1.5.dp, ArNeonCyan.copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color(0xFF0A0E16),
+                    border = BorderStroke(1.6.dp, LwSolarAmber.copy(alpha = 0.78f)),
                     modifier = Modifier
                         .padding(24.dp)
                         .fillMaxWidth()
-                        .widthIn(max = 380.dp)
+                        .widthIn(max = 390.dp)
                         .testTag("lightwars_gameover_card")
                 ) {
                     Column(
@@ -1252,20 +1303,20 @@ fun LightWarsArGameView(
                             modifier = Modifier
                                 .size(64.dp)
                                 .clip(CircleShape)
-                                .background(ArNeonGold.copy(alpha = 0.2f)),
+                                .background(LwSolarAmber.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = ArNeonGold, modifier = Modifier.size(34.dp))
+                            Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = LwSolarAmber, modifier = Modifier.size(34.dp))
                         }
                         Text(
-                            text = "پایان نبرد نوری AR",
+                            text = "پایان نبرد مداری AR",
                             color = Color.White,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
                             text = gameState.endReason.ifBlank { "امتیاز نهایی ثبت شد" },
-                            color = ArNeonCyan,
+                            color = LwSolarAmber,
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center
                         )
@@ -1276,7 +1327,8 @@ fun LightWarsArGameView(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
-                            StatPill("امتیاز", "${localPlayer?.score ?: 0}", ArNeonGold)
+                            StatPill("امتیاز", "${localPlayer?.score ?: 0}", LwSolarAmber)
+                            StatPill("موج", "${gameState.wave}", ArNeonRed)
                             StatPill("بهترین", "$bestScore", ArNeonGreen)
                             StatPill("دقت", "$accuracy%", ArNeonCyan)
                         }
@@ -1287,6 +1339,8 @@ fun LightWarsArGameView(
                         ) {
                             OutlinedButton(
                                 onClick = onRequestExit,
+                                shape = RoundedCornerShape(18.dp),
+                                border = BorderStroke(1.dp, LwSolarAmber.copy(alpha = 0.4f)),
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
@@ -1301,7 +1355,8 @@ fun LightWarsArGameView(
                                         sessionManager.requestRematch()
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = ArNeonCyan, contentColor = Color(0xFF041421)),
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = LwSolarAmber, contentColor = Color(0xFF140C02)),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .weight(1f)
@@ -1310,7 +1365,7 @@ fun LightWarsArGameView(
                             ) {
                                 Icon(Icons.Filled.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("بازی مجدد", fontWeight = FontWeight.Bold)
+                                Text("سورتی جدید", fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }
