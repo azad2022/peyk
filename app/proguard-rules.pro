@@ -69,10 +69,3 @@
 -keepclassmembers class * implements android.os.Parcelable {
     public static final ** CREATOR;
 }
-
-# 9. Google ARCore & MediaPipe Tasks Vision (native JNI callbacks)
--keep class com.google.ar.core.** { *; }
--dontwarn com.google.ar.core.**
--keep class com.google.mediapipe.** { *; }
--dontwarn com.google.mediapipe.**
-

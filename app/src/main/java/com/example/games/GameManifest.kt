@@ -5,8 +5,6 @@ import kotlinx.serialization.Serializable
 const val BUILT_IN_TICTACTOE_ID = "peyk.builtin.tictactoe"
 const val BUILT_IN_CHESS_ID = "peyk.builtin.chess3d"
 const val BUILT_IN_CHUZAN_ID = "peyk.builtin.chuzan"
-const val BUILT_IN_LIGHT_WARS_AR_ID = "peyk.builtin.lightwars_ar"
-const val BUILT_IN_LASERTAG_AR_ID = "peyk.builtin.lasertag_ar"
 const val GAME_PACKAGE_EXTENSION = "peykgame"
 const val GAME_PACKAGE_MIME = "application/vnd.peyk.game+zip"
 const val TYPE_GAME_PACKAGE = "GAME_PACKAGE"
@@ -31,7 +29,7 @@ data class PeykGameManifest(
     val keepScreenOn: Boolean = true,
     val supportsPrivateState: Boolean = false,
     val supportsSpectators: Boolean = false,
-    val capabilities: List<String> = emptyList(), // "storage", "haptics", "audio", "privateState", "fullscreen", "camera", "motionSensors", "bodyTracking", "markerTracking", "spatialTracking", "arCore"
+    val capabilities: List<String> = emptyList(), // "storage", "haptics", "audio", "privateState", "fullscreen"
     val minApiVersion: Int = 1,
     val targetFps: Int = 60,
     val maxStateBytes: Int = 65_536,
@@ -132,18 +130,6 @@ object PeykGameStandardSpec {
 - `PeykGame.display.setFullscreen(true | false)`
 - `PeykGame.log("LOG" | "WARN" | "ERROR", message)` -> نمایش در کنسول Debug پیک
 
-قابلیت‌های واقعیت افزوده و دوربین (`PeykGame.ar` — فقط در صورت تعریف در `capabilities` مانیفست و رضایت کاربر؛ پردازش کاملاً آفلاین بدون ذخیره یا ارسال تصویر خام دوربین):
-- `await PeykGame.ar.getCapabilities()` -> وضعیت دوربین، ARCore، Depth، Plane، PointCloud، Mesh، Pose آفلاین MediaPipe و حسگرها
-- `await PeykGame.ar.requestCamera()` -> درخواست مجوز دوربین در زمان اجرا
-- `await PeykGame.ar.startTracking(options)` / `PeykGame.ar.stopTracking()`
-- `await PeykGame.ar.getTrackingState()` / `await PeykGame.ar.getMotionState()` / `await PeykGame.ar.getAimState()` / `await PeykGame.ar.getPose()`
-- `await PeykGame.ar.hitTest(normX, normY)` / `await PeykGame.ar.getPlanes()` / `await PeykGame.ar.getDepthSummary()` / `await PeykGame.ar.sampleDepth(normX, normY)`
-- `await PeykGame.ar.getPointCloud(maxPoints)` / `await PeykGame.ar.getSceneMesh()`
-- `await PeykGame.ar.createAnchor(normX, normY, label)` / `await PeykGame.ar.createAnchorAtPose(poseObj, label)` / `await PeykGame.ar.moveAnchor(id, poseObj)` / `await PeykGame.ar.removeAnchor(id)` / `await PeykGame.ar.getAnchors()`
-- `await PeykGame.ar.getSharedFrame()` / `await PeykGame.ar.alignSharedFrame(sessionId, markerPoseObj)` / `await PeykGame.ar.toSharedPose(localPoseObj)` / `await PeykGame.ar.toLocalPose(sharedPoseObj)`
-- `await PeykGame.ar.buildShotProof(targetId)` / `PeykGame.ar.calibrate()`
-- `PeykGame.ar.onTrackingUpdate(cb)` / `.onTargetDetected(cb)` / `.onTargetLost(cb)` / `.onPoseUpdate(cb)` / `.onPlanesUpdate(cb)` / `.onDepthUpdate(cb)` / `.onSharedFrameUpdate(cb)` / `.onAnchorsUpdate(cb)`
-
 رویدادها (`PeykGame.onEvent(cb)`):
 - `INIT`, `PLAYER_JOINED`, `PLAYER_LEFT`, `PLAYER_DISCONNECTED`, `PLAYER_RECONNECTED`
 - `ACTION` (`senderPeerId`, `senderName`, `seq`, `actionId`, `payload`)
@@ -151,7 +137,6 @@ object PeykGameStandardSpec {
 - `STATE` (`version`, `turnPeerId`, `state`)
 - `STATE_PATCH` (`version`, `turnPeerId`, `patch`)
 - `PRIVATE_STATE` (`version`, `state`)
-- `AR_TRACKING_UPDATE`, `AR_TARGET_DETECTED`, `AR_TARGET_LOST`, `AR_POSE_UPDATE`, `AR_PLANES_UPDATE`, `AR_DEPTH_UPDATE`, `AR_SHARED_FRAME_UPDATE`, `AR_ANCHORS_UPDATE`
 - `PING_UPDATE` (`rttMs`)
 - `REMATCH_REQUESTED` (`requesterPeerId`, `requesterName`)
 - `GAME_END` (`winnerPeerId`, `winnerName`, `summaryText`, `scores`)

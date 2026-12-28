@@ -45,8 +45,6 @@ credentials = "1.5.0"
 googleid = "1.1.1"
 kotlinxSerializationJson = "1.7.3"
 webkit = "1.13.0"
-arcore = "1.50.0"
-mediapipeTasksVision = "0.10.33"
 
 
 [libraries]
@@ -106,8 +104,6 @@ androidx-credentials-play-services = { group = "androidx.credentials", name = "c
 googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
 androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
-google-ar-core = { group = "com.google.ar", name = "core", version.ref = "arcore" }
-mediapipe-tasks-vision = { group = "com.google.mediapipe", name = "tasks-vision", version.ref = "mediapipeTasksVision" }
 
 
 [plugins]

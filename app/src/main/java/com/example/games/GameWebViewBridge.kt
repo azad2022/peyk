@@ -199,42 +199,13 @@ internal fun emptyStatusResponse(code: Int, reason: String): WebResourceResponse
         ByteArrayInputStream(ByteArray(0))
     )
 
-internal interface PeykARBridgeDelegate {
-    fun getCapabilitiesJson(): String
-    fun getTrackingStateJson(): String
-    fun getMotionStateJson(): String
-    fun getPoseSkeletonJson(): String
-    fun getPlanesJson(): String
-    fun getDepthSummaryJson(): String
-    fun sampleDepthMeters(normX: Float, normY: Float): Float?
-    fun getPointCloudJson(maxPoints: Int): String
-    fun getSceneMeshJson(): String
-    fun hitTest(normX: Float, normY: Float, onResult: (String) -> Unit)
-    fun createAnchor(normX: Float, normY: Float, label: String, onResult: (String?) -> Unit)
-    fun createAnchorAtPose(poseJson: String, label: String, onResult: (String?) -> Unit)
-    fun moveAnchor(anchorId: String, poseJson: String, onResult: (Boolean) -> Unit)
-    fun removeAnchor(anchorId: String): Boolean
-    fun listAnchorsJson(): String
-    fun alignSharedFrame(method: String, markerSizeCm: Float): String
-    fun getSharedFrameStateJson(): String
-    fun toSharedPoseJson(localPoseJson: String): String?
-    fun toLocalPoseJson(sharedPoseJson: String): String?
-    fun getAimStateJson(): String
-    fun buildShotProofJson(weaponId: String): String
-    fun requestCameraPermission(onResult: (Boolean) -> Unit)
-    fun startTracking(optionsJson: String): Result<String>
-    fun stopTracking()
-    fun calibrate()
-}
-
 internal fun handleGameWebMessage(
     rawMessage: String,
     context: Context,
     scope: CoroutineScope,
     snapshotProvider: () -> ActiveGameSession,
     sessionManager: GameSessionManager,
-    replyCallback: (String) -> Unit,
-    arBridge: PeykARBridgeDelegate? = null
+    replyCallback: (String) -> Unit
 ) {
     if (GameUtf8.exceedsLimit(rawMessage, GameEngineConstants.MAX_BRIDGE_MESSAGE_BYTES)) {
         sessionManager.appendConsoleLog("WARN", "Bridge", "پیام ارسالی از بازی بیش از سقف مجاز است و رد شد.")
@@ -373,188 +344,6 @@ internal fun handleGameWebMessage(
                 )
             }
         }
-        "ar.getCapabilities" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else sendOk(runCatching { JSONObject(bridge.getCapabilitiesJson()) }.getOrDefault(JSONObject()))
-        }
-        "ar.requestCamera" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else bridge.requestCameraPermission { granted ->
-                sendOk(JSONObject().put("granted", granted))
-            }
-        }
-        "ar.startTracking" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else {
-                val optsJson = params.optString("optionsJson", "{}")
-                bridge.startTracking(optsJson)
-                    .onSuccess { stateJson -> sendOk(runCatching { JSONObject(stateJson) }.getOrDefault(JSONObject())) }
-                    .onFailure { err -> sendErr(err.message ?: "دسترسی AR رد شد") }
-            }
-        }
-        "ar.stopTracking" -> {
-            arBridge?.stopTracking()
-            sendOk(true)
-        }
-        "ar.getTrackingState" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else sendOk(runCatching { JSONObject(bridge.getTrackingStateJson()) }.getOrDefault(JSONObject()))
-        }
-        "ar.getMotionState" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else sendOk(runCatching { JSONObject(bridge.getMotionStateJson()) }.getOrDefault(JSONObject()))
-        }
-        "ar.calibrate" -> {
-            arBridge?.calibrate()
-            sendOk(true)
-        }
-        "ar.getPoseSkeleton" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else {
-                val raw = bridge.getPoseSkeletonJson()
-                sendOk(if (raw == "null") JSONObject.NULL else runCatching { JSONObject(raw) }.getOrDefault(JSONObject.NULL))
-            }
-        }
-        "ar.getPlanes" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else sendOk(runCatching { JSONArray(bridge.getPlanesJson()) }.getOrDefault(JSONArray()))
-        }
-        "ar.getDepthSummary" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else sendOk(runCatching { JSONObject(bridge.getDepthSummaryJson()) }.getOrDefault(JSONObject()))
-        }
-        "ar.sampleDepth" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else {
-                val x = params.optDouble("x", 0.5).toFloat()
-                val y = params.optDouble("y", 0.5).toFloat()
-                val d = bridge.sampleDepthMeters(x, y)
-                sendOk(if (d == null) JSONObject.NULL else JSONObject().put("depthM", d.toDouble()))
-            }
-        }
-        "ar.getPointCloud" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else {
-                val maxPts = params.optInt("maxPoints", 256).coerceIn(1, 1024)
-                sendOk(runCatching { JSONArray(bridge.getPointCloudJson(maxPts)) }.getOrDefault(JSONArray()))
-            }
-        }
-        "ar.getSceneMesh" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else {
-                val raw = bridge.getSceneMeshJson()
-                sendOk(if (raw == "null") JSONObject.NULL else runCatching { JSONObject(raw) }.getOrDefault(JSONObject.NULL))
-            }
-        }
-        "ar.hitTest" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else {
-                val x = params.optDouble("x", 0.5).toFloat()
-                val y = params.optDouble("y", 0.5).toFloat()
-                bridge.hitTest(x, y) { hitsJson ->
-                    sendOk(runCatching { JSONArray(hitsJson) }.getOrDefault(JSONArray()))
-                }
-            }
-        }
-        "ar.createAnchor" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else {
-                val x = params.optDouble("x", 0.5).toFloat()
-                val y = params.optDouble("y", 0.5).toFloat()
-                val label = params.optString("label", "anchor")
-                bridge.createAnchor(x, y, label) { ancJson ->
-                    if (ancJson == null) sendOk(JSONObject.NULL)
-                    else sendOk(runCatching { JSONObject(ancJson) }.getOrDefault(JSONObject.NULL))
-                }
-            }
-        }
-        "ar.createAnchorAtPose" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else {
-                val poseJson = params.optString("poseJson", "{}")
-                val label = params.optString("label", "anchor")
-                bridge.createAnchorAtPose(poseJson, label) { ancJson ->
-                    if (ancJson == null) sendOk(JSONObject.NULL)
-                    else sendOk(runCatching { JSONObject(ancJson) }.getOrDefault(JSONObject.NULL))
-                }
-            }
-        }
-        "ar.moveAnchor" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else {
-                val anchorId = params.optString("id", "")
-                val poseJson = params.optString("poseJson", "{}")
-                bridge.moveAnchor(anchorId, poseJson) { ok -> sendOk(ok) }
-            }
-        }
-        "ar.removeAnchor" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else sendOk(bridge.removeAnchor(params.optString("id", "")))
-        }
-        "ar.listAnchors" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else sendOk(runCatching { JSONArray(bridge.listAnchorsJson()) }.getOrDefault(JSONArray()))
-        }
-        "ar.alignSharedFrame" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else {
-                val method = params.optString("method", "arcore_plane_manual")
-                val sizeCm = params.optDouble("markerSizeCm", 16.0).toFloat()
-                sendOk(runCatching { JSONObject(bridge.alignSharedFrame(method, sizeCm)) }.getOrDefault(JSONObject()))
-            }
-        }
-        "ar.getSharedFrameState" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else sendOk(runCatching { JSONObject(bridge.getSharedFrameStateJson()) }.getOrDefault(JSONObject()))
-        }
-        "ar.toSharedPose" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else {
-                val res = bridge.toSharedPoseJson(params.optString("poseJson", "{}"))
-                sendOk(if (res == null) JSONObject.NULL else runCatching { JSONObject(res) }.getOrDefault(JSONObject.NULL))
-            }
-        }
-        "ar.toLocalPose" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else {
-                val res = bridge.toLocalPoseJson(params.optString("poseJson", "{}"))
-                sendOk(if (res == null) JSONObject.NULL else runCatching { JSONObject(res) }.getOrDefault(JSONObject.NULL))
-            }
-        }
-        "ar.getAimState" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else sendOk(runCatching { JSONObject(bridge.getAimStateJson()) }.getOrDefault(JSONObject()))
-        }
-        "ar.buildShotProof" -> {
-            val bridge = arBridge
-            if (bridge == null) sendErr("AR Runtime در دسترس نیست")
-            else {
-                val weaponId = params.optString("weaponId", "pulse")
-                sendOk(runCatching { JSONObject(bridge.buildShotProofJson(weaponId)) }.getOrDefault(JSONObject()))
-            }
-        }
     }
 }
 
@@ -653,41 +442,6 @@ window.PeykGame={
     setKeepScreenOn:function(v){post('display.update',{keepScreenOn:!!v});},
     setOrientation:function(o){post('display.update',{orientation:String(o||'any')});},
     setFullscreen:function(v){post('display.update',{fullscreen:!!v});}
-  },
-  ar:{
-    getCapabilities:function(){return callRpc('ar.getCapabilities',{});},
-    requestCamera:function(){return callRpc('ar.requestCamera',{});},
-    startTracking:function(opts){return callRpc('ar.startTracking',{optionsJson:JSON.stringify(opts||{})});},
-    stopTracking:function(){return callRpc('ar.stopTracking',{});},
-    getTrackingState:function(){return callRpc('ar.getTrackingState',{});},
-    getMotionState:function(){return callRpc('ar.getMotionState',{});},
-    getPoseSkeleton:function(){return callRpc('ar.getPoseSkeleton',{});},
-    getPlanes:function(){return callRpc('ar.getPlanes',{});},
-    getDepthSummary:function(){return callRpc('ar.getDepthSummary',{});},
-    sampleDepth:function(x,y){return callRpc('ar.sampleDepth',{x:x,y:y});},
-    getPointCloud:function(maxPoints){return callRpc('ar.getPointCloud',{maxPoints:maxPoints||256});},
-    getSceneMesh:function(){return callRpc('ar.getSceneMesh',{});},
-    hitTest:function(x,y){return callRpc('ar.hitTest',{x:x,y:y});},
-    createAnchor:function(x,y,label){return callRpc('ar.createAnchor',{x:x,y:y,label:label||'anchor'});},
-    createAnchorAtPose:function(pose,label){return callRpc('ar.createAnchorAtPose',{poseJson:JSON.stringify(pose||{}),label:label||'anchor'});},
-    moveAnchor:function(id,pose){return callRpc('ar.moveAnchor',{id:String(id||''),poseJson:JSON.stringify(pose||{})});},
-    removeAnchor:function(id){return callRpc('ar.removeAnchor',{id:String(id||'')});},
-    listAnchors:function(){return callRpc('ar.listAnchors',{});},
-    alignSharedFrame:function(method,markerSizeCm){return callRpc('ar.alignSharedFrame',{method:method||'arcore_plane_manual',markerSizeCm:markerSizeCm||16});},
-    getSharedFrameState:function(){return callRpc('ar.getSharedFrameState',{});},
-    toSharedPose:function(pose){return callRpc('ar.toSharedPose',{poseJson:JSON.stringify(pose||{})});},
-    toLocalPose:function(pose){return callRpc('ar.toLocalPose',{poseJson:JSON.stringify(pose||{})});},
-    getAimState:function(){return callRpc('ar.getAimState',{});},
-    buildShotProof:function(weaponId){return callRpc('ar.buildShotProof',{weaponId:weaponId||'pulse'});},
-    calibrate:function(){post('ar.calibrate',{});},
-    onTrackingUpdate:function(cb){if(typeof cb==='function')listeners.push(function(ev){if(ev&&ev.type==='AR_TRACKING_UPDATE')cb(ev.state);});},
-    onTargetDetected:function(cb){if(typeof cb==='function')listeners.push(function(ev){if(ev&&ev.type==='AR_TARGET_DETECTED')cb(ev.state);});},
-    onTargetLost:function(cb){if(typeof cb==='function')listeners.push(function(ev){if(ev&&ev.type==='AR_TARGET_LOST')cb(ev.state);});},
-    onPoseUpdate:function(cb){if(typeof cb==='function')listeners.push(function(ev){if(ev&&ev.type==='AR_POSE_UPDATE')cb(ev.skeleton);});},
-    onPlanesUpdate:function(cb){if(typeof cb==='function')listeners.push(function(ev){if(ev&&ev.type==='AR_PLANES_UPDATE')cb(ev.planes);});},
-    onDepthUpdate:function(cb){if(typeof cb==='function')listeners.push(function(ev){if(ev&&ev.type==='AR_DEPTH_UPDATE')cb(ev.depth);});},
-    onSharedFrameUpdate:function(cb){if(typeof cb==='function')listeners.push(function(ev){if(ev&&ev.type==='AR_SHARED_FRAME_UPDATE')cb(ev.sharedFrame);});},
-    onAnchorsUpdate:function(cb){if(typeof cb==='function')listeners.push(function(ev){if(ev&&ev.type==='AR_ANCHORS_UPDATE')cb(ev.anchors);});}
   }
 };
 window.addEventListener('error',function(e){

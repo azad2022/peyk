@@ -78,13 +78,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.games.BUILT_IN_CHESS_ID
 import com.example.games.BUILT_IN_CHUZAN_ID
-import com.example.games.BUILT_IN_LASERTAG_AR_ID
-import com.example.games.BUILT_IN_LIGHT_WARS_AR_ID
 import com.example.games.GameSessionManager
 import com.example.ui.components.Chess3DGameView
 import com.example.ui.components.GameDebugConsoleOverlay
-import com.example.ui.components.LaserTagArGameView
-import com.example.ui.components.LightWarsArGameView
 import com.example.ui.components.SandboxedGameWebView
 import com.example.ui.components.TicTacToeGameView
 import com.example.ui.theme.LocalChatPalette
@@ -115,9 +111,7 @@ fun GamePlayScreen(
 
     val keepScreenOn = session?.keepScreenOn ?: true
     val desiredOrientation = session?.orientation ?: "any"
-    val isLightWarsAr = session?.gameId == BUILT_IN_LIGHT_WARS_AR_ID
-    val isLaserTagAr = session?.gameId == BUILT_IN_LASERTAG_AR_ID
-    val isFullscreen = (session?.fullscreen ?: false) || isLightWarsAr || isLaserTagAr
+    val isFullscreen = session?.fullscreen ?: false
 
     // Wake lock & dynamic orientation control driven by manifest / JS SDK
     DisposableEffect(activity, keepScreenOn, desiredOrientation, isFullscreen) {
@@ -359,7 +353,7 @@ fun GamePlayScreen(
                 }
             }
 
-            if (!isLightWarsAr && (currentSession.isTransferringPackage || !currentSession.transferStatusMessage.isNullOrBlank())) {
+            if (currentSession.isTransferringPackage || !currentSession.transferStatusMessage.isNullOrBlank()) {
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier.fillMaxWidth()
@@ -441,18 +435,6 @@ fun GamePlayScreen(
                             BUILT_IN_CHUZAN_ID -> ChuzanGameView(
                                 session = currentSession,
                                 sessionManager = sessionManager,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            BUILT_IN_LIGHT_WARS_AR_ID -> LightWarsArGameView(
-                                session = currentSession,
-                                sessionManager = sessionManager,
-                                onRequestExit = { requestExit() },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            BUILT_IN_LASERTAG_AR_ID -> LaserTagArGameView(
-                                session = currentSession,
-                                sessionManager = sessionManager,
-                                onRequestExit = { requestExit() },
                                 modifier = Modifier.fillMaxSize()
                             )
                             else -> TicTacToeGameView(

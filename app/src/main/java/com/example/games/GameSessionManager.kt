@@ -330,9 +330,9 @@ class GameSessionManager(
             players = playersList,
             turnPeerId = myId,
             installedGame = resolvedGame,
-            renderer = resolvedGame?.renderer ?: if (gameId == BUILT_IN_CHESS_ID || gameId == BUILT_IN_LIGHT_WARS_AR_ID || gameId == BUILT_IN_LASERTAG_AR_ID) "webgl2" else "canvas2d",
-            orientation = resolvedGame?.orientation ?: if (gameId == BUILT_IN_LIGHT_WARS_AR_ID || gameId == BUILT_IN_LASERTAG_AR_ID) "portrait" else "any",
-            fullscreen = resolvedGame?.fullscreen ?: (gameId == BUILT_IN_LIGHT_WARS_AR_ID || gameId == BUILT_IN_LASERTAG_AR_ID),
+            renderer = resolvedGame?.renderer ?: if (gameId == BUILT_IN_CHESS_ID) "webgl2" else "canvas2d",
+            orientation = resolvedGame?.orientation ?: "any",
+            fullscreen = resolvedGame?.fullscreen ?: false,
             keepScreenOn = resolvedGame?.keepScreenOn ?: true,
             trustTier = if (isBuiltIn) GameTrustTier.OFFICIAL.name else (resolvedGame?.trustTier ?: GameTrustTier.UNVERIFIED.name)
         )
@@ -387,9 +387,9 @@ class GameSessionManager(
                 "هشدار: دستگاه دیگری از طریق Wi-Fi Direct متصل نیست."
             },
             installedGame = resolvedGame,
-            renderer = resolvedGame?.renderer ?: if (gameId == BUILT_IN_CHESS_ID || gameId == BUILT_IN_LIGHT_WARS_AR_ID || gameId == BUILT_IN_LASERTAG_AR_ID) "webgl2" else "canvas2d",
-            orientation = resolvedGame?.orientation ?: if (gameId == BUILT_IN_LIGHT_WARS_AR_ID || gameId == BUILT_IN_LASERTAG_AR_ID) "portrait" else "any",
-            fullscreen = resolvedGame?.fullscreen ?: (gameId == BUILT_IN_LIGHT_WARS_AR_ID || gameId == BUILT_IN_LASERTAG_AR_ID),
+            renderer = resolvedGame?.renderer ?: if (gameId == BUILT_IN_CHESS_ID) "webgl2" else "canvas2d",
+            orientation = resolvedGame?.orientation ?: "any",
+            fullscreen = resolvedGame?.fullscreen ?: false,
             keepScreenOn = resolvedGame?.keepScreenOn ?: true,
             trustTier = if (isBuiltIn) GameTrustTier.OFFICIAL.name else (resolvedGame?.trustTier ?: GameTrustTier.UNVERIFIED.name)
         )
