@@ -498,6 +498,11 @@ fun PeykNavGraph(
                         navController.navigate(GamePlayRoute(sessionId))
                     }
                 },
+                onLaunchPeykRacing = { multiplayer ->
+                    vm.launchBundledPeykRacing(multiplayer, route.chatId) { sessionId ->
+                        navController.navigate(GamePlayRoute(sessionId))
+                    }
+                },
                 onLaunchCustomGame = { game, multiplayer ->
                     vm.launchCustomGame(game, multiplayer, route.chatId) { sessionId ->
                         navController.navigate(GamePlayRoute(sessionId))

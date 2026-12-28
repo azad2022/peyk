@@ -326,13 +326,26 @@ private fun sculptVoiceBars(raw: List<Int>, targetCount: Int): List<Int> {
 }
 
 
+private val timeShortFormatter = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+}
+
+private val dateHeaderFormatter = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault())
+}
+
+private val reusableCalendar = object : ThreadLocal<Calendar>() {
+    override fun initialValue(): Calendar = Calendar.getInstance()
+}
+
 fun formatTimeShort(timestamp: Long): String {
-    val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
+    val sdf = timeShortFormatter.get() ?: SimpleDateFormat("HH:mm", Locale.getDefault())
     return sdf.format(Date(timestamp))
 }
 
 fun formatDateHeader(timestamp: Long): String {
-    val cal = Calendar.getInstance()
+    val cal = reusableCalendar.get() ?: Calendar.getInstance()
+    cal.timeInMillis = System.currentTimeMillis()
     val todayDay = cal.get(Calendar.DAY_OF_YEAR)
     val todayYear = cal.get(Calendar.YEAR)
     cal.timeInMillis = timestamp
@@ -342,7 +355,10 @@ fun formatDateHeader(timestamp: Long): String {
     return when {
         todayYear == msgYear && todayDay == msgDay -> "امروز"
         todayYear == msgYear && todayDay - msgDay == 1 -> "دیروز"
-        else -> SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date(timestamp))
+        else -> {
+            val sdf = dateHeaderFormatter.get() ?: SimpleDateFormat("yyyy/MM/dd", Locale.getDefault())
+            sdf.format(Date(timestamp))
+        }
     }
 }
 

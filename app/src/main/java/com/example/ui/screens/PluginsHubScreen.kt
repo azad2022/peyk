@@ -699,7 +699,7 @@ fun PluginsHubScreen(
                                             .testTag("plugins_restore_official_button")
                                     ) {
                                         Text(
-                                            text = "نصب افزونه مدیریت ساختمان",
+                                            text = "نصب / بازیابی افزونه‌های رسمی پیک",
                                             textAlign = TextAlign.Center,
                                             maxLines = 2
                                         )

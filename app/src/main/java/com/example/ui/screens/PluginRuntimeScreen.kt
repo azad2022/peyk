@@ -273,6 +273,8 @@ fun PluginRuntimeScreen(
     LaunchedEffect(pluginId, chatId) {
         if (pluginId == PeykPluginConstants.OFFICIAL_BUILDING_PLUGIN_ID) {
             container.pluginPackageManager.ensureOfficialBuildingPluginInstalled()
+        } else if (pluginId == PeykPluginConstants.OFFICIAL_AUTO_PLUGIN_ID) {
+            container.pluginPackageManager.ensureOfficialAutoPluginInstalled()
         }
         pluginEntity = container.pluginPackageManager.getPluginById(pluginId)
         if (!chatId.isNullOrBlank()) {
@@ -570,7 +572,7 @@ fun PluginRuntimeScreen(
                             }
                         }
                         pendingRecoveryRunnable = task
-                        mainHandler.postDelayed(task, 350L)
+                        mainHandler.postDelayed(task, 500L)
                     } else {
                         recoveringFromCrash = false
                         lifecycleController.markError(

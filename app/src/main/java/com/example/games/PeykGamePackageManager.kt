@@ -231,6 +231,24 @@ class PeykGamePackageManager(
         }
     }
 
+    suspend fun installBundledPeykRacingGame(): Result<InstalledGameEntity> = withContext(Dispatchers.IO) {
+        val tempDir = File(context.cacheDir, "game_bundled_tmp")
+        if (!tempDir.exists()) tempDir.mkdirs()
+        val tempArchive = File(tempDir, "PeykRacing_${UUID.randomUUID()}.$GAME_PACKAGE_EXTENSION")
+        try {
+            context.assets.open(BUNDLED_PEYK_RACING_ASSET_PATH).use { input ->
+                FileOutputStream(tempArchive).use { output ->
+                    input.copyTo(output, bufferSize = 16384)
+                }
+            }
+            installFromArchiveFile(tempArchive, expectedGameId = BUNDLED_PEYK_RACING_ID)
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            runCatching { tempArchive.delete() }
+        }
+    }
+
     suspend fun exportStarterExamplePackage(): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val exportDir = File(context.cacheDir, "exported_games")

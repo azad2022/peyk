@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>خودرویار پیک | PEYK AUTO</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand-cluster">
+        <img src="assets/icon.png" alt="آیکون خودرویار پیک" class="brand-icon">
+        <div class="brand-text">
+          <h1 class="brand-title">خودرویار پیک</h1>
+          <span class="brand-subtitle" id="header-subtitle">دفترچه هوشمند نگهداری خودرو</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" id="btn-theme-toggle" class="icon-btn" aria-label="تغییر تم روشن یا تاریک" title="تغییر تم">
+          <svg id="icon-theme-sun" class="svg-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg id="icon-theme-moon" class="svg-icon hidden" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main id="main-content" class="app-main">
+      <!-- ==================== VIEW: DASHBOARD ==================== -->
+      <section id="view-dashboard" class="view active" aria-label="داشبورد">
+        <div id="dashboard-empty" class="empty-hero hidden">
+          <div class="empty-icon-wrap">
+            <svg class="svg-icon-lg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 17H3v-5l2-5h14l2 5v5h-2"></path>
+              <circle cx="7.5" cy="17.5" r="2.5"></circle>
+              <circle cx="16.5" cy="17.5" r="2.5"></circle>
+              <path d="M10 17h4M4 12h16"></path>
+            </svg>
+          </div>
+          <h2 class="empty-title">هنوز خودرویی ثبت نکرده‌اید</h2>
+          <p class="empty-desc">برای شروع مدیریت کیلومتر، تعویض روغن و دریافت یادآور سرویس، اولین خودروی خود را اضافه کنید.</p>
+          <button type="button" id="btn-empty-add-vehicle" class="btn btn-primary btn-block">
+            <svg class="svg-icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+            <span>افزودن اولین خودرو</span>
+          </button>
+          <div class="empty-note">
+            تمام اطلاعات شما کاملاً آفلاین و امن در حافظه داخلی پیک ذخیره می‌شود.
+          </div>
+        </div>
+
+        <div id="dashboard-body" class="hidden">
+          <!-- Fleet Overview Strip -->
+          <div class="summary-strip" id="dashboard-summary-strip">
+            <div class="mini-stat">
+              <span class="mini-stat-label">تعداد خودروها</span>
+              <strong class="mini-stat-value" id="stat-vehicle-count">۰</strong>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-stat-label">نیازمند بررسی</span>
+              <strong class="mini-stat-value" id="stat-attention-count">۰</strong>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-stat-label">یادآور فعال</span>
+              <strong class="mini-stat-value" id="stat-reminder-count">۰</strong>
+            </div>
+          </div>
+
+          <!-- Active Vehicle Selector -->
+          <div class="section-row">
+            <label for="dashboard-vehicle-select" class="field-inline-label">خودروی فعال</label>
+            <select id="dashboard-vehicle-select" class="input select-compact" aria-label="انتخاب خودروی فعال"></select>
+          </div>
+
+          <!-- Hero Vehicle Service Status Card -->
+          <article class="hero-card" id="dashboard-hero-card">
+            <div class="hero-card-top">
+              <div class="hero-vehicle-meta">
+                <h2 class="hero-vehicle-name" id="hero-vehicle-name">—</h2>
+                <div class="hero-vehicle-sub" id="hero-vehicle-sub">—</div>
+              </div>
+              <span class="status-pill" id="hero-status-pill">—</span>
+            </div>
+
+            <div class="hero-plate-row">
+              <div class="plate-chip hidden" id="hero-plate-chip"></div>
+              <button type="button" id="btn-quick-odometer" class="btn-chip">
+                <svg class="svg-icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 20h9"></path>
+                  <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path>
+                </svg>
+                <span>به‌روزرسانی کیلومتر</span>
+              </button>
+            </div>
+
+            <div class="odometer-panel">
+              <span class="odometer-label">کیلومتر فعلی</span>
+              <div class="odometer-reading">
+                <strong id="hero-current-km">۰</strong>
+                <span class="odometer-unit">کیلومتر</span>
+              </div>
+              <span class="odometer-updated" id="hero-km-updated">—</span>
+            </div>
+
+            <!-- Remaining km / date highlight -->
+            <div class="status-message-box" id="hero-status-message-box">
+              <div class="status-message-main" id="hero-status-message">—</div>
+              <div class="status-message-sub" id="hero-date-message"></div>
+            </div>
+
+            <!-- Progress gauge (hidden if no interval or no history) -->
+            <div class="service-gauge hidden" id="hero-gauge-wrap">
+              <div class="gauge-labels">
+                <span id="hero-gauge-label">پیشرفت دوره سرویس</span>
+                <span id="hero-gauge-percent">۰٪</span>
+              </div>
+              <div class="gauge-track">
+                <div class="gauge-fill" id="hero-gauge-fill"></div>
+              </div>
+            </div>
+
+            <!-- Key Service Metrics Grid -->
+            <div class="metrics-grid">
+              <div class="metric-tile">
+                <span class="metric-label">آخرین تعویض روغن</span>
+                <strong class="metric-value" id="hero-last-oil-date">—</strong>
+                <span class="metric-hint" id="hero-last-oil-km">ثبت نشده</span>
+              </div>
+              <div class="metric-tile">
+                <span class="metric-label">سررسید کیلومتری</span>
+                <strong class="metric-value" id="hero-next-km">—</strong>
+                <span class="metric-hint" id="hero-interval-km-hint">بازه ثبت نشده</span>
+              </div>
+              <div class="metric-tile">
+                <span class="metric-label">سررسید زمانی</span>
+                <strong class="metric-value" id="hero-next-date">—</strong>
+                <span class="metric-hint" id="hero-interval-time-hint">بازه ثبت نشده</span>
+              </div>
+              <div class="metric-tile">
+                <span class="metric-label">مجموع هزینه این خودرو</span>
+                <strong class="metric-value" id="hero-total-cost">۰ تومان</strong>
+                <span class="metric-hint" id="hero-oil-count">۰ سرویس ثبت‌شده</span>
+              </div>
+            </div>
+
+            <div class="hero-cta-group">
+              <button type="button" id="btn-hero-new-oil" class="btn btn-primary btn-block">
+                <svg class="svg-icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
+                </svg>
+                <span>ثبت تعویض روغن جدید</span>
+              </button>
+              <button type="button" id="btn-hero-set-interval" class="btn btn-secondary btn-block hidden">
+                <span>تنظیم بازه سرویس پیشنهادی این خودرو</span>
+              </button>
+            </div>
+          </article>
+
+          <!-- Fleet Quick Alert List (when > 1 vehicle) -->
+          <div id="dashboard-fleet-overview" class="card hidden">
+            <div class="card-header">
+              <h3 class="card-title">وضعیت سریع همه خودروها</h3>
+              <button type="button" id="btn-go-vehicles" class="text-btn">مدیریت</button>
+            </div>
+            <div id="dashboard-fleet-list" class="fleet-mini-list"></div>
+          </div>
+
+          <div class="info-callout">
+            <svg class="svg-icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M12 16v-4M12 8h.01"></path>
+            </svg>
+            <span>یادآور کیلومتری پس از ثبت دستی کیلومتر جدید ارزیابی می‌شود. حتی اگر اعلان‌های اندروید خاموش باشد، وضعیت سرویس در همین داشبورد نمایش داده می‌شود.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: VEHICLES ==================== -->
+      <section id="view-vehicles" class="view" aria-label="خودروهای من">
+        <div class="view-header">
+          <div>
+            <h2 class="view-title">خودروهای من</h2>
+            <p class="view-subtitle">مدیریت مشخصات خودرو، کیلومتر و بازه سرویس هر خودرو</p>
+          </div>
+          <button type="button" id="btn-add-vehicle" class="btn btn-primary btn-compact">
+            <svg class="svg-icon-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+            <span>افزودن</span>
+          </button>
+        </div>
+
+        <div id="vehicles-empty" class="card empty-inline hidden">
+          <p>هنوز خودرویی اضافه نشده است. برای شروع روی دکمه «افزودن» بزنید.</p>
+        </div>
+        <div id="vehicles-list" class="cards-stack"></div>
+      </section>
+
+      <!-- ==================== VIEW: OIL CHANGE FORM ==================== -->
+      <section id="view-oil" class="view" aria-label="ثبت تعویض روغن">
+        <div class="view-header">
+          <div>
+            <h2 class="view-title" id="oil-form-title">ثبت تعویض روغن جدید</h2>
+            <p class="view-subtitle" id="oil-form-subtitle">اطلاعات سرویس و هزینه‌ها را با دقت ثبت کنید</p>
+          </div>
+          <button type="button" id="btn-oil-cancel-edit" class="btn btn-ghost btn-compact hidden">انصراف</button>
+        </div>
+
+        <div id="oil-no-vehicle" class="card empty-inline hidden">
+          <p>ابتدا باید حداقل یک خودرو ثبت کنید تا بتوانید سرویس تعویض روغن را برای آن ذخیره کنید.</p>
+          <button type="button" id="btn-oil-add-vehicle" class="btn btn-primary btn-compact">افزودن خودرو</button>
+        </div>
+
+        <form id="oil-form" class="card form-card" novalidate>
+          <input type="hidden" id="oil-edit-id" value="">
+
+          <div class="form-group">
+            <label for="oil-vehicle" class="form-label">خودرو <span class="req">*</span></label>
+            <select id="oil-vehicle" class="input" required></select>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="oil-date" class="form-label">تاریخ تعویض <span class="req">*</span></label>
+              <input type="date" id="oil-date" class="input ltr-input" required>
+              <span class="field-hint" id="oil-date-jalali">—</span>
+            </div>
+            <div class="form-group">
+              <label for="oil-odometer" class="form-label">کیلومتر هنگام تعویض <span class="req">*</span></label>
+              <input type="text" inputmode="numeric" id="oil-odometer" class="input" placeholder="مثلاً 45000" required>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="oil-brand" class="form-label">برند روغن <span class="req">*</span></label>
+              <input type="text" id="oil-brand" class="input" placeholder="مثلاً بهران، ایرانول، شل" maxlength="60" required>
+            </div>
+            <div class="form-group">
+              <label for="oil-type" class="form-label">نوع روغن</label>
+              <select id="oil-type" class="input">
+                <option value="تمام سینتتیک">تمام سینتتیک</option>
+                <option value="نیمه‌سینتتیک">نیمه‌سینتتیک</option>
+                <option value="معدنی">معدنی</option>
+                <option value="سایر">سایر</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="oil-viscosity" class="form-label">گرانروی روغن <span class="req">*</span></label>
+            <input type="text" id="oil-viscosity" class="input ltr-input" placeholder="مثلاً 10W-40 یا 5W-30" maxlength="20" required>
+            <div class="chip-row" id="viscosity-chips">
+              <button type="button" class="chip-btn" data-viscosity="0W-20">0W-20</button>
+              <button type="button" class="chip-btn" data-viscosity="5W-30">5W-30</button>
+              <button type="button" class="chip-btn" data-viscosity="5W-40">5W-40</button>
+              <button type="button" class="chip-btn" data-viscosity="10W-40">10W-40</button>
+              <button type="button" class="chip-btn" data-viscosity="20W-50">20W-50</button>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="oil-liters" class="form-label">مقدار روغن (لیتر)</label>
+              <input type="text" inputmode="decimal" id="oil-liters" class="input" placeholder="اختیاری، مثلاً 4.2">
+            </div>
+            <div class="form-group">
+              <label class="form-label">تعویض فیلتر روغن</label>
+              <label class="switch-row" for="oil-filter-changed">
+                <input type="checkbox" id="oil-filter-changed" checked>
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+                <span id="oil-filter-label" class="switch-text">بله، تعویض شد</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-group" id="oil-filter-brand-group">
+            <label for="oil-filter-brand" class="form-label">برند فیلتر روغن</label>
+            <input type="text" id="oil-filter-brand" class="input" placeholder="اختیاری، مثلاً سرکان" maxlength="60">
+          </div>
+
+          <div class="divider"></div>
+          <h3 class="sub-heading">هزینه‌ها (تومان)</h3>
+
+          <div class="form-row-3">
+            <div class="form-group">
+              <label for="oil-cost" class="form-label">هزینه روغن</label>
+              <input type="text" inputmode="numeric" id="oil-cost" class="input" placeholder="۰">
+            </div>
+            <div class="form-group">
+              <label for="oil-filter-cost" class="form-label">هزینه فیلتر</label>
+              <input type="text" inputmode="numeric" id="oil-filter-cost" class="input" placeholder="۰">
+            </div>
+            <div class="form-group">
+              <label for="oil-labor-cost" class="form-label">اجرت تعویض</label>
+              <input type="text" inputmode="numeric" id="oil-labor-cost" class="input" placeholder="۰">
+            </div>
+          </div>
+
+          <div class="total-cost-bar">
+            <span>مجموع هزینه سرویس</span>
+            <strong id="oil-total-preview">۰ تومان</strong>
+          </div>
+
+          <div class="form-group">
+            <label for="oil-notes" class="form-label">یادداشت / توضیحات</label>
+            <textarea id="oil-notes" class="input textarea" rows="2" maxlength="400" placeholder="اختیاری؛ مثلاً نام تعویض‌روغنی یا وضعیت واشر کارتل"></textarea>
+          </div>
+
+          <div id="oil-form-error" class="form-error hidden" role="alert"></div>
+
+          <button type="submit" id="btn-save-oil" class="btn btn-primary btn-block">
+            <svg class="svg-icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>
+            <span id="btn-save-oil-text">ذخیره تعویض روغن</span>
+          </button>
+        </form>
+      </section>
+
+      <!-- ==================== VIEW: HISTORY ==================== -->
+      <section id="view-history" class="view" aria-label="تاریخچه سرویس">
+        <div class="view-header">
+          <div>
+            <h2 class="view-title">تاریخچه سرویس</h2>
+            <p class="view-subtitle">گزارش تعویض‌های روغن و هزینه‌ها به تفکیک هر خودرو</p>
+          </div>
+        </div>
+
+        <div class="card filter-card">
+          <div class="form-row-2">
+            <div class="form-group no-margin">
+              <label for="history-vehicle-filter" class="form-label">انتخاب خودرو</label>
+              <select id="history-vehicle-filter" class="input"></select>
+            </div>
+            <div class="form-group no-margin">
+              <label for="history-sort" class="form-label">مرتب‌سازی</label>
+              <select id="history-sort" class="input">
+                <option value="date_desc">جدیدترین تاریخ</option>
+                <option value="date_asc">قدیمی‌ترین تاریخ</option>
+                <option value="km_desc">بالاترین کیلومتر</option>
+                <option value="cost_desc">بیشترین هزینه</option>
+              </select>
+            </div>
+          </div>
+          <div class="history-summary-bar" id="history-summary-bar">
+            <div>
+              <span class="summary-lbl">تعداد سرویس</span>
+              <strong id="history-count">۰</strong>
+            </div>
+            <div>
+              <span class="summary-lbl">مجموع هزینه</span>
+              <strong id="history-total-cost">۰ تومان</strong>
+            </div>
+          </div>
+        </div>
+
+        <div id="history-empty" class="card empty-inline hidden">
+          <p>هنوز هیچ سابقه تعویض روغنی برای این انتخاب ثبت نشده است.</p>
+        </div>
+        <div id="history-list" class="cards-stack"></div>
+      </section>
+
+      <!-- ==================== VIEW: SETTINGS & BACKUP ==================== -->
+      <section id="view-settings" class="view" aria-label="تنظیمات و پشتیبان‌گیری">
+        <div class="view-header">
+          <div>
+            <h2 class="view-title">تنظیمات و پشتیبان‌گیری</h2>
+            <p class="view-subtitle">ظاهر برنامه، یادآورهای هوشمند و مدیریت نسخه پشتیبان</p>
+          </div>
+        </div>
+
+        <!-- Theme card -->
+        <div class="card">
+          <h3 class="card-title">ظاهر و پوسته</h3>
+          <div class="segmented" id="theme-segmented" role="radiogroup" aria-label="انتخاب پوسته">
+            <button type="button" class="seg-btn" data-theme-pref="auto">مطابق پیک</button>
+            <button type="button" class="seg-btn" data-theme-pref="light">روشن</button>
+            <button type="button" class="seg-btn" data-theme-pref="dark">تاریک</button>
+          </div>
+        </div>
+
+        <!-- Reminders card -->
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">یادآورهای زمان‌بندی‌شده پیک</h3>
+            <span class="badge-count" id="tasks-quota-badge">۰ / ۲۰</span>
+          </div>
+          <p class="muted-text">
+            یادآورهای زمانی به صورت محلی و آفلاین توسط موتور وظایف پیام‌رسان پیک زمان‌بندی می‌شوند. یادآورهای کیلومتری پس از ثبت دستی کیلومتر جدید خودرو ارزیابی می‌شوند.
+          </p>
+          <div id="reminders-list" class="reminders-list"></div>
+          <button type="button" id="btn-sync-reminders" class="btn btn-secondary btn-block">
+            <svg class="svg-icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+              <path d="M3 3v5h5"></path>
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+              <path d="M16 16h5v5"></path>
+            </svg>
+            <span>همگام‌سازی و بررسی یادآورها</span>
+          </button>
+          <p class="tiny-note">حتی در صورت غیرفعال‌بودن اعلان‌های اندروید، وضعیت و تاریخ سررسید سرویس در داخل افزونه نمایش داده می‌شود.</p>
+        </div>
+
+        <!-- Backup & Restore card -->
+        <div class="card">
+          <h3 class="card-title">پشتیبان‌گیری و بازیابی آفلاین</h3>
+          <p class="muted-text">
+            یک فایل JSON از تمام خودروها، سوابق تعویض روغن، تنظیمات و یادآورهای شما تهیه می‌شود تا هنگام تعویض گوشی یا نصب مجدد، داده‌ها حفظ شوند.
+          </p>
+          <div class="btn-stack">
+            <button type="button" id="btn-export-backup" class="btn btn-primary btn-block">
+              <svg class="svg-icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>دریافت فایل پشتیبان (JSON)</span>
+            </button>
+            <button type="button" id="btn-import-backup" class="btn btn-secondary btn-block">
+              <svg class="svg-icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              <span>بازیابی از فایل پشتیبان</span>
+            </button>
+          </div>
+          <div class="backup-meta" id="backup-status-meta"></div>
+        </div>
+
+        <!-- About card -->
+        <div class="card about-card">
+          <div class="about-row">
+            <img src="assets/icon.png" alt="آیکون خودرویار پیک" class="about-icon">
+            <div>
+              <strong>خودرویار پیک (PEYK AUTO)</strong>
+              <div class="muted-text">نسخه ۱.۰.۰ • کاملاً آفلاین و بدون ارسال داده</div>
+            </div>
+          </div>
+          <div class="stats-footer" id="storage-stats-footer">—</div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation Bar -->
+    <nav class="bottom-nav" aria-label="ناوبری اصلی">
+      <button type="button" class="nav-item active" data-tab="dashboard" aria-label="داشبورد">
+        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="9" rx="2"></rect>
+          <rect x="14" y="3" width="7" height="5" rx="2"></rect>
+          <rect x="14" y="12" width="7" height="9" rx="2"></rect>
+          <rect x="3" y="16" width="7" height="5" rx="2"></rect>
+        </svg>
+        <span>داشبورد</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="vehicles" aria-label="خودروهای من">
+        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 17H3v-5l2-5h14l2 5v5h-2"></path>
+          <circle cx="7.5" cy="17.5" r="2.5"></circle>
+          <circle cx="16.5" cy="17.5" r="2.5"></circle>
+          <path d="M10 17h4M4 12h16"></path>
+        </svg>
+        <span>خودروها</span>
+      </button>
+      <button type="button" class="nav-item nav-item-accent" data-tab="oil" aria-label="ثبت تعویض روغن">
+        <span class="nav-accent-circle">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
+          </svg>
+        </span>
+        <span>ثبت روغن</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="history" aria-label="تاریخچه سرویس">
+        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+          <path d="M3 3v5h5"></path>
+          <path d="M12 7v5l4 2"></path>
+        </svg>
+        <span>تاریخچه</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="settings" aria-label="تنظیمات و پشتیبان‌گیری">
+        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span>تنظیمات</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== MODAL: VEHICLE ADD / EDIT ==================== -->
+  <div id="modal-vehicle" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-vehicle-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="modal-vehicle-title" class="modal-title">افزودن خودرو</h3>
+        <button type="button" class="icon-btn" id="btn-close-vehicle-modal" aria-label="بستن">
+          <svg class="svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+        </button>
+      </div>
+      <form id="vehicle-form" class="modal-body" novalidate>
+        <input type="hidden" id="veh-edit-id" value="">
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="veh-name" class="form-label">نام خودرو <span class="req">*</span></label>
+            <input type="text" id="veh-name" class="input" placeholder="مثلاً پژو ۲۰۷" maxlength="60" required>
+          </div>
+          <div class="form-group">
+            <label for="veh-model" class="form-label">مدل / تیپ</label>
+            <input type="text" id="veh-model" class="input" placeholder="مثلاً اتوماتیک پانوراما" maxlength="60">
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="veh-year" class="form-label">سال ساخت <span class="req">*</span></label>
+            <input type="text" inputmode="numeric" id="veh-year" class="input" placeholder="مثلاً 1402 یا 2023" required>
+          </div>
+          <div class="form-group">
+            <label for="veh-plate" class="form-label">شماره پلاک</label>
+            <input type="text" id="veh-plate" class="input" placeholder="اختیاری؛ مثلاً ۱۲ ب ۳۴۵ ایران ۶۶" maxlength="32">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="veh-engine" class="form-label">نوع یا حجم موتور</label>
+          <input type="text" id="veh-engine" class="input" placeholder="اختیاری؛ مثلاً TU5 1.6L یا EF7" maxlength="50">
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="veh-km" class="form-label">کیلومتر فعلی <span class="req">*</span></label>
+            <input type="text" inputmode="numeric" id="veh-km" class="input" placeholder="مثلاً 38500" required>
+          </div>
+          <div class="form-group">
+            <label for="veh-km-date" class="form-label">تاریخ ثبت کیلومتر</label>
+            <input type="date" id="veh-km-date" class="input ltr-input">
+          </div>
+        </div>
+
+        <div class="divider"></div>
+        <h4 class="sub-heading">بازه تعویض روغن پیشنهادی این خودرو</h4>
+        <p class="tiny-note no-top-margin">مقدار را مطابق دفترچه راهنمای سازنده خودرو وارد کنید (اختیاری؛ هر دو معیار کیلومتری و زمانی هم‌زمان بررسی می‌شوند).</p>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="veh-interval-km" class="form-label">بازه کیلومتری (کیلومتر)</label>
+            <input type="text" inputmode="numeric" id="veh-interval-km" class="input" placeholder="مثال: 5000">
+          </div>
+          <div class="form-group">
+            <label for="veh-interval-months" class="form-label">بازه زمانی (ماه)</label>
+            <input type="text" inputmode="numeric" id="veh-interval-months" class="input" placeholder="مثال: 6">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="veh-interval-days" class="form-label">یا بازه زمانی دقیق (روز)</label>
+          <input type="text" inputmode="numeric" id="veh-interval-days" class="input" placeholder="اختیاری؛ در صورت پر کردن جایگزین ماه می‌شود">
+          <div class="chip-row">
+            <button type="button" class="chip-btn" data-preset-km="5000" data-preset-months="6">مثال: ۵٬۰۰۰ کم / ۶ ماه</button>
+            <button type="button" class="chip-btn" data-preset-km="7500" data-preset-months="6">مثال: ۷٬۵۰۰ کم / ۶ ماه</button>
+            <button type="button" class="chip-btn" data-preset-km="10000" data-preset-months="12">مثال: ۱۰٬۰۰۰ کم / ۱۲ ماه</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="switch-row" for="veh-reminder-enabled">
+            <input type="checkbox" id="veh-reminder-enabled" checked>
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+            <span class="switch-text">فعال‌سازی یادآور زمانی سرویس برای این خودرو</span>
+          </label>
+        </div>
+
+        <div class="form-group">
+          <label for="veh-notes" class="form-label">توضیحات</label>
+          <textarea id="veh-notes" class="input textarea" rows="2" maxlength="300" placeholder="اختیاری"></textarea>
+        </div>
+
+        <div id="veh-form-error" class="form-error hidden" role="alert"></div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="btn-cancel-vehicle-modal">انصراف</button>
+          <button type="submit" class="btn btn-primary" id="btn-save-vehicle">ذخیره خودرو</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: QUICK ODOMETER UPDATE ==================== -->
+  <div id="modal-odometer" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-odom-title">
+    <div class="modal-sheet modal-sheet-sm">
+      <div class="modal-header">
+        <h3 id="modal-odom-title" class="modal-title">به‌روزرسانی کیلومتر</h3>
+        <button type="button" class="icon-btn" id="btn-close-odom-modal" aria-label="بستن">
+          <svg class="svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+        </button>
+      </div>
+      <form id="odometer-form" class="modal-body" novalidate>
+        <p class="muted-text" id="odom-vehicle-label">—</p>
+        <div class="form-group">
+          <label for="odom-input" class="form-label">کیلومتر جدید خودرو <span class="req">*</span></label>
+          <input type="text" inputmode="numeric" id="odom-input" class="input" placeholder="مثلاً 46200" required>
+        </div>
+        <div class="form-group">
+          <label for="odom-date" class="form-label">تاریخ خواندن کیلومتر</label>
+          <input type="date" id="odom-date" class="input ltr-input">
+          <span class="field-hint" id="odom-date-jalali">—</span>
+        </div>
+        <div id="odom-form-error" class="form-error hidden" role="alert"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="btn-cancel-odom-modal">انصراف</button>
+          <button type="submit" class="btn btn-primary" id="btn-save-odom">ثبت کیلومتر</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CONFIRMATION ==================== -->
+  <div id="modal-confirm" class="modal-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-sheet modal-sheet-sm">
+      <div class="modal-header">
+        <h3 id="confirm-title" class="modal-title">تأیید عملیات</h3>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-message" class="confirm-text"></p>
+        <div id="confirm-detail" class="confirm-detail hidden"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="btn-confirm-cancel">انصراف</button>
+          <button type="button" class="btn btn-danger" id="btn-confirm-ok">تأیید</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -16,6 +16,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
 /**
  * Durable offline local reminder scheduler using Android AlarmManager (no external dependencies,
  * no exact-alarm special permission required, zero background JS execution).
@@ -23,6 +28,8 @@ import kotlinx.coroutines.launch
 object PluginLocalAlarmHelper {
     private const val ACTION_PLUGIN_REMINDER = "ir.peyk.action.PLUGIN_TASK_DUE"
     private const val EXTRA_TASK_ID = "task_id"
+    private const val CHANNEL_ID = "peyk_plugin_notifications"
+    private val json = Json { ignoreUnknownKeys = true }
 
     fun schedule(context: Context, task: PluginTaskEntity) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
@@ -61,6 +68,40 @@ object PluginLocalAlarmHelper {
         runCatching { alarmManager.cancel(pi) }
         runCatching { pi.cancel() }
     }
+
+    fun postReminderNotification(
+        context: Context,
+        pluginName: String,
+        task: PluginTaskEntity
+    ) {
+        val mgr = NotificationManagerCompat.from(context)
+        if (!mgr.areNotificationsEnabled()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm?.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "اعلان افزونه‌های پیک",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+            )
+        }
+        val payloadObj = runCatching {
+            json.parseToJsonElement(task.payloadJson) as? JsonObject
+        }.getOrNull()
+        val payloadTitle = payloadObj?.get("title")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.take(80)
+        val payloadBody = payloadObj?.get("body")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.take(240)
+        val title = payloadTitle ?: "یادآور: $pluginName"
+        val body = payloadBody ?: "یادآور زمان‌بندی‌شده افزونه «$pluginName» آماده بررسی است."
+        val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .build()
+        runCatching { mgr.notify(task.taskId.hashCode(), notif) }
+    }
 }
 
 class PluginReminderReceiver : BroadcastReceiver() {
@@ -79,7 +120,7 @@ class PluginReminderReceiver : BroadcastReceiver() {
                                 ?: return@runCatching Unit
                             if (!plugin.isEnabled) return@runCatching Unit
                             if (task.kind == "reminder") {
-                                postLocalReminderNotification(context, plugin.name, task)
+                                PluginLocalAlarmHelper.postReminderNotification(context, plugin.name, task)
                             }
                             Unit
                         }
@@ -89,31 +130,5 @@ class PluginReminderReceiver : BroadcastReceiver() {
                 pendingResult.finish()
             }
         }
-    }
-
-    private fun postLocalReminderNotification(
-        context: Context,
-        pluginName: String,
-        task: PluginTaskEntity
-    ) {
-        val mgr = NotificationManagerCompat.from(context)
-        if (!mgr.areNotificationsEnabled()) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = context.getSystemService(NotificationManager::class.java)
-            nm?.createNotificationChannel(
-                NotificationChannel(
-                    "peyk_plugin_notifications",
-                    "اعلان افزونه‌های پیک",
-                    NotificationManager.IMPORTANCE_DEFAULT
-                )
-            )
-        }
-        val notif = NotificationCompat.Builder(context, "peyk_plugin_notifications")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("یادآور: $pluginName")
-            .setContentText(task.dedupKey.ifBlank { "وظیفه زمان‌بندی‌شده آماده است." })
-            .setAutoCancel(true)
-            .build()
-        runCatching { mgr.notify(task.taskId.hashCode(), notif) }
     }
 }

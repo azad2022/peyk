@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PEYK RACING — مسابقات اتومبیل‌رانی پیک</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- MAIN MENU (live 3D rotating car in background) -->
+  <section id="menu-screen" class="screen">
+    <div class="menu-header">
+      <div>
+        <div class="brand-title">PEYK RACING</div>
+        <div class="brand-sub">مسابقات اتومبیل‌رانی سه‌بعدی پیک • آفلاین و چندنفره Wi-Fi Direct</div>
+      </div>
+      <div class="profile-pill glass-panel">
+        <span>برد: <strong id="stat-wins">0</strong></span>
+        <span>مسابقه: <strong id="stat-races">0</strong></span>
+        <span>امتیاز: <strong id="stat-points">0</strong></span>
+      </div>
+    </div>
+
+    <div class="menu-body">
+      <div class="menu-actions">
+        <button id="btn-quick-race" class="btn btn-primary">مسابقه سریع (تک‌نفره)</button>
+        <div class="menu-row">
+          <button id="btn-time-trial" class="btn btn-ghost">تایم تریال</button>
+          <button id="btn-free-drive" class="btn btn-ghost">رانندگی آزاد</button>
+        </div>
+        <button id="btn-multiplayer" class="btn btn-cyan">چندنفره Wi-Fi Direct (تا ۴ نفر)</button>
+        <div class="menu-row">
+          <button id="btn-garage" class="btn btn-ghost">گاراژ سه‌بعدی</button>
+          <button id="btn-settings" class="btn btn-ghost">تنظیمات</button>
+        </div>
+      </div>
+
+      <div class="menu-car-badge glass-panel">
+        <div class="c-name" id="menu-car-name">البرز WRC</div>
+        <div class="c-spec" id="menu-car-spec">2.0L I4 Turbo • 295 HP • AWD</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- INTERACTIVE 3D GARAGE -->
+  <section id="garage-screen" class="screen hidden">
+    <div class="garage-top">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button id="btn-garage-back" class="btn btn-ghost">بازگشت</button>
+        <div style="font-size:18px;font-weight:900;">گاراژ و تیونینگ فنی</div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button id="btn-rev-audio" class="btn btn-cyan">صدای پیشرانه</button>
+        <button id="btn-garage-race" class="btn btn-primary">ورود به مسابقه</button>
+      </div>
+    </div>
+
+    <div class="garage-layout">
+      <!-- Right side: Cars, Paint, Rims -->
+      <div class="garage-side glass-panel">
+        <div>
+          <div class="section-label">انتخاب کلاس خودرو (۸ مدل)</div>
+          <div id="garage-car-list" class="chip-grid"></div>
+        </div>
+        <div>
+          <div class="section-label">رنگ متالیک بدنه</div>
+          <div id="garage-paint-list" class="swatch-row"></div>
+        </div>
+        <div>
+          <div class="section-label">طرح رینگ</div>
+          <div id="garage-rim-list" class="chip-grid"></div>
+        </div>
+        <div id="garage-stats-bars"></div>
+      </div>
+
+      <!-- Left side: Engines & Live Dyno Chart -->
+      <div class="garage-side glass-panel">
+        <div>
+          <div class="section-label">موتورهای سازگار (تعویض واقعی پیشرانه)</div>
+          <div id="garage-engine-list"></div>
+        </div>
+        <div>
+          <div class="section-label">نمودار داینو (گشتاور Nm / قدرت HP)</div>
+          <canvas id="dyno-canvas" width="280" height="122"></canvas>
+          <div id="garage-weight-info" style="font-size:11px;color:#94a3b8;margin-top:5px;"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RACE SETUP MODAL -->
+  <div id="setup-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div class="modal-title" id="setup-title">تنظیم مسابقه سریع</div>
+        <button id="btn-setup-close" class="btn btn-ghost btn-sm">بستن</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <div class="section-label">انتخاب پیست مسابقه</div>
+          <div id="setup-tracks" class="track-grid"></div>
+        </div>
+        <div class="setup-split-row">
+          <div>
+            <div class="section-label">آب‌وهوا و زمان</div>
+            <div id="setup-weather" class="chip-grid"></div>
+          </div>
+          <div id="setup-laps-wrap">
+            <div class="section-label">تعداد دور</div>
+            <div id="setup-laps" class="chip-grid"></div>
+          </div>
+        </div>
+        <div id="setup-diff-wrap">
+          <div class="section-label">سختی رقبای هوش مصنوعی</div>
+          <div id="setup-diff" class="chip-grid"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="btn-setup-start" class="btn btn-primary modal-cta">شروع مسابقه</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MULTIPLAYER LOBBY MODAL -->
+  <div id="lobby-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div class="modal-title">لابی چندنفره Wi-Fi Direct</div>
+        <button id="btn-lobby-close" class="btn btn-ghost btn-sm">خروج</button>
+      </div>
+      <div class="modal-body">
+        <div id="lobby-status-msg" class="lobby-status-box"></div>
+        <div id="lobby-player-list" class="player-list"></div>
+        <div id="lobby-host-cfg" class="lobby-host-cfg" style="display:none;">
+          <div class="section-label">تنظیمات میزبان</div>
+          <div id="lobby-tracks" class="chip-grid"></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <div id="lobby-weather" class="chip-grid"></div>
+            <div id="lobby-laps" class="chip-grid"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot modal-foot-between">
+        <button id="btn-lobby-garage" class="btn btn-ghost">تغییر ماشین/موتور</button>
+        <div style="display:flex;gap:8px;">
+          <button id="btn-lobby-ready" class="btn btn-cyan">آماده‌ام</button>
+          <button id="btn-lobby-start" class="btn btn-primary" style="display:none;">شروع مسابقه چندنفره</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div id="settings-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-narrow">
+      <div class="modal-head">
+        <div class="modal-title">تنظیمات بازی</div>
+      </div>
+      <div class="modal-body">
+        <div class="setting-row">
+          <span>کیفیت گرافیک (فیزیک ۱۲۰Hz)</span>
+          <div id="set-quality" class="chip-grid"></div>
+        </div>
+        <div class="setting-row">
+          <span>حالت فرمان لمسی</span>
+          <div id="set-controls" class="chip-grid"></div>
+        </div>
+        <div class="setting-row">
+          <span>گیربکس</span>
+          <div id="set-trans" class="chip-grid"></div>
+        </div>
+        <div class="setting-row">
+          <span>لرزش (Haptics)</span>
+          <button id="set-haptics" class="btn btn-ghost btn-sm">فعال</button>
+        </div>
+        <div class="setting-row">
+          <span>صدای موتور و محیط</span>
+          <input id="set-volume" type="range" min="0" max="100" value="78" style="width:150px;accent-color:#f59e0b;" />
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="btn-settings-close" class="btn btn-primary modal-cta">ذخیره و بستن</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RACE HUD -->
+  <section id="hud-screen" class="screen hidden">
+    <div class="hud-top">
+      <div class="hud-stats glass-panel">
+        <div class="hud-kv"><span class="k">رتبه</span><span class="v" id="hud-rank">1/4</span></div>
+        <div class="hud-kv"><span class="k">دور</span><span class="v" id="hud-lap">1/2</span></div>
+        <div class="hud-kv"><span class="k">زمان</span><span class="v" id="hud-time">00:00.0</span></div>
+        <div class="hud-kv"><span class="k">بهترین دور</span><span class="v" id="hud-best">--:--</span></div>
+        <div class="hud-kv hud-fps-kv"><span class="k">FPS</span><span class="v" id="hud-fps">60</span></div>
+      </div>
+      <div class="hud-right-top">
+        <canvas id="minimap-canvas" width="112" height="112"></canvas>
+        <div class="hud-icon-col">
+          <button id="btn-hud-pause" class="hud-mini-btn">توقف</button>
+          <button id="btn-hud-cam" class="hud-mini-btn">تعقیب</button>
+          <button id="btn-hud-lights" class="hud-mini-btn">چراغ</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="countdown-banner" class="countdown-banner hidden">3</div>
+    <div id="wrong-way-banner" class="wrong-way-banner hidden">⚠ مسیر اشتباه!</div>
+
+    <div class="hud-bottom">
+      <!-- Right-side throttle/brake cluster in RTL -->
+      <div class="ctrl-group">
+        <button id="btn-gas" class="touch-btn pedal-gas">▲<span class="lbl">گاز</span></button>
+        <button id="btn-brake" class="touch-btn pedal-brake">▼<span class="lbl">ترمز</span></button>
+        <button id="btn-nitro" class="touch-btn btn-nitro">NITRO</button>
+        <button id="btn-hb" class="touch-btn btn-hb">دستی</button>
+      </div>
+
+      <!-- Center digital telemetry -->
+      <div class="hud-cluster glass-panel">
+        <div class="cluster-main">
+          <div class="gear-badge" id="hud-gear">1</div>
+          <div>
+            <span class="speed-val" id="hud-speed">0</span>
+            <span class="speed-unit">km/h</span>
+          </div>
+          <div id="hud-boost-wrap" style="font-size:10px;color:#38bdf8;font-weight:800;"></div>
+        </div>
+        <div class="rpm-bar-track"><div class="rpm-bar-fill" id="hud-rpm-fill"></div></div>
+        <div class="mini-bars">
+          <div class="mini-bar">
+            <span>نیترو</span>
+            <div class="bar-bg"><div class="bar-fg" id="hud-nitro-fill" style="background:#06b6d4;width:100%;"></div></div>
+          </div>
+          <div class="mini-bar">
+            <span id="hud-energy-lbl">سوخت</span>
+            <div class="bar-bg"><div class="bar-fg" id="hud-fuel-fill" style="background:#22c55e;width:100%;"></div></div>
+          </div>
+          <div class="mini-bar">
+            <span>آسیب</span>
+            <div class="bar-bg"><div class="bar-fg" id="hud-dmg-fill" style="background:#ef4444;width:0%;"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Left-side steering + manual gears -->
+      <div class="ctrl-group" style="flex-direction:column;align-items:flex-end;">
+        <div id="manual-gear-row" style="display:none;gap:7px;">
+          <button id="btn-shift-down" class="hud-mini-btn">دنده −</button>
+          <button id="btn-shift-up" class="hud-mini-btn">دنده +</button>
+        </div>
+        <div id="steer-buttons-wrap" style="display:flex;gap:9px;">
+          <button id="btn-steer-right" class="touch-btn">→<span class="lbl">راست</span></button>
+          <button id="btn-steer-left" class="touch-btn">←<span class="lbl">چپ</span></button>
+        </div>
+        <div id="steer-slider-wrap" class="steer-slider-track hidden">
+          <div id="steer-slider-knob" class="steer-slider-knob"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PAUSE MODAL -->
+  <div id="pause-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-pause">
+      <div class="modal-head">
+        <div class="modal-title" style="width:100%;text-align:center;">بازی متوقف شد</div>
+      </div>
+      <div class="modal-body" style="gap:10px;">
+        <button id="btn-resume" class="btn btn-primary">ادامه مسابقه</button>
+        <button id="btn-restart" class="btn btn-cyan">شروع مجدد</button>
+        <button id="btn-quit-menu" class="btn btn-danger">خروج به منو</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESULTS MODAL -->
+  <div id="results-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div class="modal-title" id="results-title">پایان مسابقه!</div>
+        <div id="results-record-badge" style="color:#fbbf24;font-size:12px;font-weight:800;"></div>
+      </div>
+      <div class="modal-body">
+        <table class="standings-table">
+          <thead>
+            <tr><th>رتبه</th><th>راننده</th><th>خودرو</th><th>زمان کل</th><th>بهترین دور</th></tr>
+          </thead>
+          <tbody id="results-tbody"></tbody>
+        </table>
+      </div>
+      <div class="modal-foot">
+        <button id="btn-res-garage" class="btn btn-ghost">گاراژ</button>
+        <button id="btn-res-menu" class="btn btn-ghost">منو</button>
+        <button id="btn-res-replay" class="btn btn-primary">مسابقه دوباره</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

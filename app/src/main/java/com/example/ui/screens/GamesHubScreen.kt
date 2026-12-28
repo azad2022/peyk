@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.InstalledGameEntity
+import com.example.games.BUNDLED_PEYK_RACING_ID
 import com.example.games.PeykGameStandardSpec
 import com.example.ui.components.PeykCenterNoticeHost
 import com.example.ui.spotlight.PeykSpotlightSections
@@ -96,6 +97,7 @@ fun GamesHubScreen(
     onClearFeedback: () -> Unit,
     onLaunchChess: (GameLaunchMode) -> Unit = {},
     onLaunchChuzan: (GameLaunchMode) -> Unit = {},
+    onLaunchPeykRacing: (multiplayer: Boolean) -> Unit = {},
     completedSpotlightSections: Set<String> = emptySet(),
     isPreferencesHydrated: Boolean = false,
     onCompleteSpotlightSection: (String) -> Unit = {}
@@ -284,7 +286,19 @@ fun GamesHubScreen(
                 )
             }
 
-            // 1. Traditional Kurdish Chuzan Card (24-point 3-square board, Red vs Blue, Wi-Fi Direct / AI / Local)
+            // 1. Flagship 3D Racing Card (PEYK RACING — bundled .peykgame package, WebGL2, 1-4 players)
+            item {
+                val racingGame = uiState.installedGames.firstOrNull { it.gameId == BUNDLED_PEYK_RACING_ID }
+                FeaturedPeykRacingCard(
+                    accent = palette.accent,
+                    installedGame = racingGame,
+                    onLaunchSolo = { onLaunchPeykRacing(false) },
+                    onLaunchMultiplayer = { onLaunchPeykRacing(true) },
+                    onShare = racingGame?.let { game -> { onShareInstalledGame(game) } }
+                )
+            }
+
+            // 2. Traditional Kurdish Chuzan Card (24-point 3-square board, Red vs Blue, Wi-Fi Direct / AI / Local)
             item {
                 FeaturedChuzanCard(
                     accent = palette.accent,
@@ -312,6 +326,7 @@ fun GamesHubScreen(
             }
 
             // 3. Installed Custom Games Library Header
+            val extraInstalledGames = uiState.installedGames.filterNot { it.gameId == BUNDLED_PEYK_RACING_ID }
             item {
                 Row(
                     modifier = Modifier
@@ -336,7 +351,7 @@ fun GamesHubScreen(
                             color = palette.accent.copy(alpha = 0.14f)
                         ) {
                             Text(
-                                text = "${uiState.installedGames.size}",
+                                text = "${extraInstalledGames.size}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = palette.accent,
@@ -358,7 +373,7 @@ fun GamesHubScreen(
                 }
             }
 
-            if (uiState.installedGames.isEmpty()) {
+            if (extraInstalledGames.isEmpty()) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
@@ -410,7 +425,7 @@ fun GamesHubScreen(
                     }
                 }
             } else {
-                items(uiState.installedGames, key = { it.gameId }) { game ->
+                items(extraInstalledGames, key = { it.gameId }) { game ->
                     InstalledGameCard(
                         game = game,
                         accentColor = palette.accent,

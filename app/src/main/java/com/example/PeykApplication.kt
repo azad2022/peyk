@@ -357,7 +357,7 @@ class PeykApplication : Application() {
             container.chatRepository.ensureSavedMessagesExists()
         }
         appScope.launch {
-            container.pluginPackageManager.ensureOfficialBuildingPluginInstalled()
+            container.pluginPackageManager.ensureAllOfficialPluginsInstalled()
         }
         appScope.launch {
             var wasConnected = container.transportEngine.connection.value.isSocketConnected
@@ -375,26 +375,11 @@ class PeykApplication : Application() {
                                 ?: return@runCatching Unit
                             if (!plugin.isEnabled) return@runCatching Unit
                             if (task.kind == "reminder") {
-                                val mgr = androidx.core.app.NotificationManagerCompat.from(this@PeykApplication)
-                                if (mgr.areNotificationsEnabled()) {
-                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                                        val nm = getSystemService(android.app.NotificationManager::class.java)
-                                        nm.createNotificationChannel(
-                                            android.app.NotificationChannel(
-                                                "peyk_plugin_notifications",
-                                                "اعلان افزونه‌های پیک",
-                                                android.app.NotificationManager.IMPORTANCE_DEFAULT
-                                            )
-                                        )
-                                    }
-                                    val notif = androidx.core.app.NotificationCompat.Builder(this@PeykApplication, "peyk_plugin_notifications")
-                                        .setSmallIcon(android.R.drawable.ic_dialog_info)
-                                        .setContentTitle("یادآور: ${plugin.name}")
-                                        .setContentText(task.dedupKey.ifBlank { "وظیفه زمان‌بندی‌شده آماده است." })
-                                        .setAutoCancel(true)
-                                        .build()
-                                    mgr.notify(task.taskId.hashCode(), notif)
-                                }
+                                com.example.plugins.PluginLocalAlarmHelper.postReminderNotification(
+                                    context = this@PeykApplication,
+                                    pluginName = plugin.name,
+                                    task = task
+                                )
                             }
                             dispatchPluginEvent(
                                 eventType = PluginStandardEventTypes.PEER_CONNECTED,

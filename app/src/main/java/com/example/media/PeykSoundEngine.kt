@@ -624,7 +624,7 @@ class PeykSoundEngine(
         try {
             runCatching { track.play() }
             var offset = 0
-            while (offset < pcm.size) {
+            while (offset < pcm.size && kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive != false) {
                 val count = minOf(1024, pcm.size - offset)
                 val written = runCatching {
                     track.write(pcm, offset, count, AudioTrack.WRITE_BLOCKING)
@@ -633,9 +633,11 @@ class PeykSoundEngine(
                 offset += written
             }
             // Write brief 55ms zero tail so hardware mixer finishes fading cleanly before stop()
-            val tail = ShortArray((SAMPLE_RATE * 0.055f).toInt().coerceAtLeast(512))
-            runCatching { track.write(tail, 0, tail.size, AudioTrack.WRITE_BLOCKING) }
-            delay(45L)
+            if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive != false) {
+                val tail = ShortArray((SAMPLE_RATE * 0.055f).toInt().coerceAtLeast(512))
+                runCatching { track.write(tail, 0, tail.size, AudioTrack.WRITE_BLOCKING) }
+                delay(45L)
+            }
         } finally {
             synchronized(toneLock) {
                 if (callLoopTrack === track) callLoopTrack = null

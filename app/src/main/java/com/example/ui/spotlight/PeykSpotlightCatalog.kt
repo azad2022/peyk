@@ -399,7 +399,7 @@ fun rememberGamesHubSpotlightSteps(
                 description = chuzanDesc,
                 cutoutPadding = 6.dp,
                 cutoutCornerRadius = 24.dp,
-                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(1) } }
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(2) } }
             ),
             SpotlightStep(
                 id = "games_chess",
@@ -408,7 +408,7 @@ fun rememberGamesHubSpotlightSteps(
                 description = chessDesc,
                 cutoutPadding = 6.dp,
                 cutoutCornerRadius = 24.dp,
-                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(2) } }
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(3) } }
             ),
             SpotlightStep(
                 id = "games_ttt",
@@ -417,7 +417,7 @@ fun rememberGamesHubSpotlightSteps(
                 description = tttDesc,
                 cutoutPadding = 6.dp,
                 cutoutCornerRadius = 24.dp,
-                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(3) } }
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(4) } }
             ),
             SpotlightStep(
                 id = "games_library",
@@ -426,7 +426,7 @@ fun rememberGamesHubSpotlightSteps(
                 description = libDesc,
                 cutoutPadding = 6.dp,
                 cutoutCornerRadius = 16.dp,
-                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(4) } }
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(5) } }
             ),
             SpotlightStep(
                 id = "games_guide",

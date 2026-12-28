@@ -277,7 +277,8 @@ fun HomeScreen(
                     onOpenUserGuide = onOpenUserGuide,
                     onRestartSpotlightTour = onRestartSpotlightTour,
                     onRateOnCafeBazaar = openCafeBazaarAndNotify,
-                    onShowMessage = showSnackbar
+                    onShowMessage = showSnackbar,
+                    isDrawerVisible = drawerState.isOpen || drawerState.isAnimationRunning
                 )
             }
         ) {

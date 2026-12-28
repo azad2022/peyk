@@ -142,7 +142,7 @@ private val PEYK_PRIVACY_CLAUSES = listOf(
         icon = Icons.Filled.Gavel,
         points = listOf(
             "در صورت افزوده شدن قابلیت‌های جدید نیازمند مجوز تازه در نسخه‌های آتی، متن این سیاست حریم خصوصی پیش از انتشار در همین بخش به‌روزرسانی خواهد شد.",
-            "برای پرسش‌های حقوقی، گزارش اشکال امنیتی یا دریافت راهنمایی می‌توانید مستقیماً با توسعه‌دهنده پیک (آزاد آذرخش) در ارتباط باشید."
+            "برای پرسش‌های حقوقی، گزارش اشکال امنیتی یا دریافت راهنمایی می‌توانید روی بخش Developer: Azad Azerakhsh کلیک کنید."
         )
     )
 )
@@ -369,24 +369,18 @@ internal fun PrivacyPolicyDialog(
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "توسعه‌دهنده: آزاد آذرخش",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "ارتباط مستقیم در تلگرام: @azadazerakhsh",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.accent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Text(
+                                text = "Developer: Azad Azerakhsh",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = "باز کردن حساب تلگرام توسعه‌دهنده",
+                                contentDescription = "Open developer page",
                                 tint = palette.accent,
                                 modifier = Modifier.size(18.dp)
                             )

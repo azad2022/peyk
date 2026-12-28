@@ -13,6 +13,8 @@ object PeykPluginConstants {
 
     const val OFFICIAL_BUILDING_PLUGIN_ID = "ir.peyk.building"
     const val OFFICIAL_BUILDING_ASSET_DIR = "plugins/ir.peyk.building"
+    const val OFFICIAL_AUTO_PLUGIN_ID = "ir.peyk.auto"
+    const val OFFICIAL_AUTO_ASSET_DIR = "plugins/ir.peyk.auto"
     const val STARTER_TEMPLATE_PLUGIN_ID = "ir.peyk.template.starter"
     const val STARTER_TEMPLATE_ASSET_DIR = "plugins/starter_template"
 

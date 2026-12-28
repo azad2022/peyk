@@ -162,7 +162,11 @@ internal fun serveIsolatedGameResource(
     }
     val stream = runCatching { FileInputStream(target) }.getOrNull()
         ?: return emptyStatusResponse(500, "Internal Error")
-    return WebResourceResponse(mime, null, 200, "OK", baseHeaders, stream)
+    val textEncoding = when (ext) {
+        "js", "mjs", "css", "json", "glsl", "vert", "frag", "wgsl", "svg", "txt" -> "utf-8"
+        else -> null
+    }
+    return WebResourceResponse(mime, textEncoding, 200, "OK", baseHeaders, stream)
 }
 
 private class BoundedRandomAccessInputStream(
@@ -453,14 +457,22 @@ window.addEventListener('unhandledrejection',function(e){
 });
 var frames=0,lastTick=performance.now(),backend='',ctxLost=false;
 function detectBackend(){
+  if(window.__peykActiveBackend){backend=String(window.__peykActiveBackend);return backend;}
   if(backend)return backend;
   var c=document.querySelector('canvas');
   if(!c)return 'DOM';
   try{
-    var gl2=c.getContext('webgl2');if(gl2){backend='WebGL2';return backend;}
-  }catch(e){}
-  try{
-    var gl=c.getContext('webgl');if(gl){backend='WebGL1';return backend;}
+    var probe=document.createElement('canvas');
+    var gl2=probe.getContext('webgl2');
+    if(gl2){
+      var ext2=gl2.getExtension('WEBGL_lose_context');if(ext2)ext2.loseContext();
+      backend='WebGL2';return backend;
+    }
+    var gl=probe.getContext('webgl');
+    if(gl){
+      var ext1=gl.getExtension('WEBGL_lose_context');if(ext1)ext1.loseContext();
+      backend='WebGL1';return backend;
+    }
   }catch(e){}
   backend='Canvas2D';return backend;
 }

@@ -450,7 +450,7 @@ fun SandboxedGameWebView(
                             isVerticalScrollBarEnabled = false
                             isHorizontalScrollBarEnabled = false
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+                                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
                             }
                             // Hardware acceleration by default for smooth 60/120fps WebGL2 & Canvas2D games
                             setLayerType(
@@ -610,24 +610,25 @@ fun SandboxedGameWebView(
                                         webViewRef = null
                                     }
                                     destroyWebViewSafely(view, rendererAlreadyGone = true)
-                                    useSoftwareLayer = true
-
-                                    val canAutoRecover = isScreenActive &&
-                                        lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
-                                        renderCrashCount < 2
-                                    if (canAutoRecover) {
-                                        pendingReloadRunnable?.let(mainHandler::removeCallbacks)
-                                        val recoveryTask = Runnable {
-                                            pendingReloadRunnable = null
-                                            if (isScreenActive) {
-                                                renderCrashCount += 1
-                                                reloadGeneration += 1
+                                    mainHandler.post {
+                                        useSoftwareLayer = true
+                                        val canAutoRecover = isScreenActive &&
+                                            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                                            renderCrashCount < 2
+                                        if (canAutoRecover) {
+                                            pendingReloadRunnable?.let(mainHandler::removeCallbacks)
+                                            val recoveryTask = Runnable {
+                                                pendingReloadRunnable = null
+                                                if (isScreenActive) {
+                                                    renderCrashCount += 1
+                                                    reloadGeneration += 1
+                                                }
                                             }
+                                            pendingReloadRunnable = recoveryTask
+                                            mainHandler.postDelayed(recoveryTask, 500L)
+                                        } else if (isScreenActive) {
+                                            hasFatalRendererFailure = true
                                         }
-                                        pendingReloadRunnable = recoveryTask
-                                        mainHandler.postDelayed(recoveryTask, 350L)
-                                    } else if (isScreenActive) {
-                                        hasFatalRendererFailure = true
                                     }
                                     return true
                                 }
@@ -661,9 +662,10 @@ private fun destroyWebViewSafely(webView: WebView?, rendererAlreadyGone: Boolean
             webView.destroy()
         }
     }
-    if (Looper.myLooper() == Looper.getMainLooper()) {
-        teardown()
-    } else {
+    // Always defer destroy() when Chromium is unwinding onRenderProcessGone to avoid re-entrant crashes
+    if (rendererAlreadyGone || Looper.myLooper() != Looper.getMainLooper()) {
         Handler(Looper.getMainLooper()).post { teardown() }
+    } else {
+        teardown()
     }
 }

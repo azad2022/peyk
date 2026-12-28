@@ -172,6 +172,26 @@ class PluginPlatformTest {
     }
 
     @Test
+    fun installOfficialAutoPlugin_succeeds() = runTest {
+        val autoResult = packageManager.ensureOfficialAutoPluginInstalled().getOrThrow()
+        assertNotNull(autoResult)
+        val autoPlugin = autoResult!!.plugin
+        assertEquals(PeykPluginConstants.OFFICIAL_AUTO_PLUGIN_ID, autoPlugin.pluginId)
+        assertEquals("خودرویار پیک", autoPlugin.name)
+        assertTrue(autoPlugin.isOfficial)
+        assertTrue(autoPlugin.isTrusted)
+        assertTrue(File(autoPlugin.extractDir, "index.html").exists())
+        assertTrue(File(autoPlugin.extractDir, "styles.css").exists())
+        assertTrue(File(autoPlugin.extractDir, "app.js").exists())
+        assertNotNull(autoPlugin.iconPath)
+        assertTrue(File(autoPlugin.iconPath!!).exists())
+
+        // Second call skips duplicate reinstall
+        val secondResult = packageManager.ensureOfficialAutoPluginInstalled().getOrThrow()
+        assertNull(secondResult)
+    }
+
+    @Test
     fun upgradePlugin_preservesPrivateStorageRecords() = runTest {
         val zipV1 = createTestZip(
             "v1.peykplugin",

@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +49,7 @@ class VoiceRecorderPlayer(private val context: Context) {
     private var recordingStartMs: Long = 0L
     private var recordingTickerJob: Job? = null
     private val collectedAmplitudes = mutableListOf<Int>()
+    private val maxAmplitudeSamples = 1024
 
     private var mediaPlayer: MediaPlayer? = null
     private var playbackTickerJob: Job? = null
@@ -101,6 +103,11 @@ class VoiceRecorderPlayer(private val context: Context) {
                 val amp = runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0)
                 val norm = kotlin.math.sqrt((amp / 32767f).coerceIn(0f, 1f))
                 val normalized = (12f + norm * 86f).toInt().coerceIn(12, 98)
+                if (collectedAmplitudes.size >= maxAmplitudeSamples) {
+                    val decimated = collectedAmplitudes.filterIndexed { idx, _ -> idx % 2 == 0 }
+                    collectedAmplitudes.clear()
+                    collectedAmplitudes.addAll(decimated)
+                }
                 collectedAmplitudes.add(normalized)
                 val secs = ((System.currentTimeMillis() - recordingStartMs) / 1000L).toInt()
                 _recorderState.update {
@@ -155,7 +162,11 @@ class VoiceRecorderPlayer(private val context: Context) {
         _recorderState.value = VoiceRecorderState()
     }
 
-    fun togglePlayVoice(messageId: String, filePath: String) {
+    fun togglePlayVoice(
+        messageId: String,
+        filePath: String,
+        initialSeekFraction: Float? = null
+    ) {
         val current = _playbackState.value
         if (current.playingMessageId == messageId && mediaPlayer != null) {
             if (current.isPlaying) {
@@ -175,33 +186,73 @@ class VoiceRecorderPlayer(private val context: Context) {
 
         val currentSpeed = current.speedMultiplier
         val mp = MediaPlayer()
-        val ok = runCatching {
+        mediaPlayer = mp
+        val setupOk = runCatching {
             mp.setDataSource(file.absolutePath)
-            mp.prepare()
-            if (currentSpeed != 1f) {
-                runCatching { mp.playbackParams = mp.playbackParams.setSpeed(currentSpeed) }
+            mp.setOnErrorListener { failedPlayer, _, _ ->
+                if (mediaPlayer === failedPlayer) {
+                    stopPlayback()
+                } else {
+                    runCatching { failedPlayer.release() }
+                }
+                true
             }
-            mp.setOnCompletionListener {
-                stopPlayback()
+            mp.setOnCompletionListener { completedPlayer ->
+                if (mediaPlayer === completedPlayer) {
+                    stopPlayback()
+                } else {
+                    runCatching { completedPlayer.release() }
+                }
             }
-            mp.start()
+            mp.setOnPreparedListener { preparedPlayer ->
+                if (mediaPlayer !== preparedPlayer) {
+                    runCatching { preparedPlayer.release() }
+                    return@setOnPreparedListener
+                }
+                runCatching {
+                    if (currentSpeed != 1f) {
+                        runCatching { preparedPlayer.playbackParams = preparedPlayer.playbackParams.setSpeed(currentSpeed) }
+                    }
+                    val seekTarget = initialSeekFraction?.coerceIn(0f, 1f)
+                    val dur = runCatching { preparedPlayer.duration }.getOrDefault(0)
+                    var startSec = 0
+                    var startProg = 0f
+                    if (seekTarget != null && dur > 0) {
+                        val targetMs = (dur * seekTarget).toInt()
+                        runCatching { preparedPlayer.seekTo(targetMs) }
+                        startSec = targetMs / 1000
+                        startProg = seekTarget
+                    }
+                    preparedPlayer.start()
+                    _playbackState.value = VoicePlaybackState(
+                        playingMessageId = messageId,
+                        isPlaying = true,
+                        progress = startProg,
+                        currentSeconds = startSec,
+                        speedMultiplier = currentSpeed
+                    )
+                    startPlaybackTicker(messageId)
+                }.onFailure {
+                    stopPlayback()
+                }
+            }
+            mp.prepareAsync()
             true
         }.getOrDefault(false)
 
-        if (!ok) {
+        if (!setupOk) {
+            mediaPlayer = null
             runCatching { mp.release() }
             return
         }
 
-        mediaPlayer = mp
         _playbackState.value = VoicePlaybackState(
             playingMessageId = messageId,
-            isPlaying = true,
-            progress = 0f,
+            isPlaying = false,
+            progress = initialSeekFraction?.coerceIn(0f, 1f) ?: 0f,
             currentSeconds = 0,
             speedMultiplier = currentSpeed
         )
-        startPlaybackTicker(messageId)
     }
 
     fun cyclePlaybackSpeed(): Float {
@@ -248,18 +299,20 @@ class VoiceRecorderPlayer(private val context: Context) {
     }
 
     fun seekTo(messageId: String, filePath: String, fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
         val current = _playbackState.value
         if (current.playingMessageId != messageId || mediaPlayer == null) {
-            togglePlayVoice(messageId, filePath)
+            togglePlayVoice(messageId, filePath, initialSeekFraction = clamped)
+            return
         }
         val mp = mediaPlayer ?: return
         val dur = runCatching { mp.duration }.getOrDefault(0)
         if (dur > 0) {
-            val targetMs = (dur * fraction.coerceIn(0f, 1f)).toInt()
+            val targetMs = (dur * clamped).toInt()
             runCatching { mp.seekTo(targetMs) }
             _playbackState.update {
                 it.copy(
-                    progress = fraction.coerceIn(0f, 1f),
+                    progress = clamped,
                     currentSeconds = targetMs / 1000
                 )
             }
@@ -268,12 +321,24 @@ class VoiceRecorderPlayer(private val context: Context) {
 
     fun stopPlayback() {
         playbackTickerJob?.cancel()
-        runCatching {
-            mediaPlayer?.stop()
-            mediaPlayer?.release()
-        }
+        playbackTickerJob = null
+        val mp = mediaPlayer
         mediaPlayer = null
+        if (mp != null) {
+            runCatching {
+                if (mp.isPlaying) mp.stop()
+            }
+            runCatching { mp.reset() }
+            runCatching { mp.release() }
+        }
         _playbackState.value = VoicePlaybackState(speedMultiplier = _playbackState.value.speedMultiplier)
+    }
+
+    fun release() {
+        cancelRecording()
+        stopPlayback()
+        collectedAmplitudes.clear()
+        scope.cancel()
     }
 
     private fun downsampleWaveform(source: List<Int>, targetCount: Int): List<Int> {

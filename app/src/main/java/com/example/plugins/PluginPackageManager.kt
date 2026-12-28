@@ -466,32 +466,34 @@ class PluginPackageManager(
     }
 
     /**
-     * Packs and installs the official Peyk Building Manager (`ir.peyk.building`) through the exact
-     * same public `.peykplugin` package manager pipeline used for third-party plugins.
+     * Packs and installs a bundled official plugin through the exact same public `.peykplugin`
+     * package manager pipeline used for third-party plugins.
      * Skips reinstall when the bundled checksum matches the already-installed version.
      */
-    suspend fun ensureOfficialBuildingPluginInstalled(): Result<PluginInstallResult?> =
+    private suspend fun ensureOfficialBundledPluginInstalled(
+        pluginId: String,
+        assetDir: String,
+        tempPrefix: String
+    ): Result<PluginInstallResult?> =
         withContext(Dispatchers.IO) {
             runCatching {
                 tempImportDir.mkdirs()
                 val packed = File(
                     tempImportDir,
-                    "official_building_${UUID.randomUUID()}.${PeykPluginConstants.PLUGIN_PACKAGE_EXTENSION}"
+                    "${tempPrefix}_${UUID.randomUUID()}.${PeykPluginConstants.PLUGIN_PACKAGE_EXTENSION}"
                 )
                 try {
                     packAssetDirectoryToArchive(
-                        PeykPluginConstants.OFFICIAL_BUILDING_ASSET_DIR,
+                        assetDir,
                         packed
                     ).getOrThrow()
                     val checksum = PluginArchiveSecurity.sha256Hex(packed)
                     // Register authentic bundled checksum so unmodified exports re-import as verified official
                     permissionManager.registerOfficialChecksum(
-                        PeykPluginConstants.OFFICIAL_BUILDING_PLUGIN_ID,
+                        pluginId,
                         checksum
                     )
-                    val existing = installedPluginDao.getPluginById(
-                        PeykPluginConstants.OFFICIAL_BUILDING_PLUGIN_ID
-                    )
+                    val existing = installedPluginDao.getPluginById(pluginId)
                     if (existing != null &&
                         existing.checksumSha256.equals(checksum, ignoreCase = true) &&
                         File(existing.extractDir).exists()
@@ -502,6 +504,31 @@ class PluginPackageManager(
                 } finally {
                     runCatching { packed.delete() }
                 }
+            }
+        }
+
+    suspend fun ensureOfficialBuildingPluginInstalled(): Result<PluginInstallResult?> =
+        ensureOfficialBundledPluginInstalled(
+            pluginId = PeykPluginConstants.OFFICIAL_BUILDING_PLUGIN_ID,
+            assetDir = PeykPluginConstants.OFFICIAL_BUILDING_ASSET_DIR,
+            tempPrefix = "official_building"
+        )
+
+    suspend fun ensureOfficialAutoPluginInstalled(): Result<PluginInstallResult?> =
+        ensureOfficialBundledPluginInstalled(
+            pluginId = PeykPluginConstants.OFFICIAL_AUTO_PLUGIN_ID,
+            assetDir = PeykPluginConstants.OFFICIAL_AUTO_ASSET_DIR,
+            tempPrefix = "official_auto"
+        )
+
+    suspend fun ensureAllOfficialPluginsInstalled(): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val buildingErr = ensureOfficialBuildingPluginInstalled().exceptionOrNull()
+                val autoErr = ensureOfficialAutoPluginInstalled().exceptionOrNull()
+                if (buildingErr != null) throw buildingErr
+                if (autoErr != null) throw autoErr
+                Unit
             }
         }
 

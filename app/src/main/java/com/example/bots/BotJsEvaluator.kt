@@ -260,7 +260,7 @@ class HeadlessWebViewBotEvaluator(
                 destroyWebViewOnMain()
                 val wv = WebView(appContext).apply {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
+                        setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, false)
                     }
                     setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                     settings.apply {
@@ -333,12 +333,14 @@ class HeadlessWebViewBotEvaluator(
                                 lastLoadedBotId = null
                             }
                             if (!deferred.isCompleted) deferred.complete(false)
-                            runCatching {
-                                view?.webChromeClient = null
-                                view?.webViewClient = WebViewClient()
-                                (view?.parent as? ViewGroup)?.removeView(view)
-                                view?.removeAllViews()
-                                view?.destroy()
+                            mainHandler.post {
+                                runCatching {
+                                    view?.webChromeClient = null
+                                    view?.webViewClient = WebViewClient()
+                                    (view?.parent as? ViewGroup)?.removeView(view)
+                                    view?.removeAllViews()
+                                    view?.destroy()
+                                }
                             }
                             return true
                         }

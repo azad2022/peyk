@@ -147,7 +147,7 @@ class PluginWebViewRuntime(
             )
             setBackgroundColor(initialBackgroundColor)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
             }
             if (useSoftwareLayer) {
                 setLayerType(View.LAYER_TYPE_SOFTWARE, null)
@@ -253,13 +253,15 @@ class PluginWebViewRuntime(
                     if (webView === view) webView = null
                     destroyWebViewSafely(view, rendererAlreadyGone = true)
                     val handler = onRendererProcessGone
-                    if (handler != null) {
-                        handler()
-                    } else {
-                        lifecycleController.markError(
-                            pid,
-                            "موتور اجرای افزونه متوقف شد (Renderer crash). برای ادامه افزونه را مجدداً باز کنید."
-                        )
+                    Handler(Looper.getMainLooper()).post {
+                        if (handler != null) {
+                            handler()
+                        } else {
+                            lifecycleController.markError(
+                                pid,
+                                "موتور اجرای افزونه متوقف شد (Renderer crash). برای ادامه افزونه را مجدداً باز کنید."
+                            )
+                        }
                     }
                     return true
                 }
@@ -308,7 +310,6 @@ class PluginWebViewRuntime(
         }
 
         webView = view
-        runCatching { view.clearCache(true) }
         view.loadUrl(getEntryUrl())
         return view
     }
@@ -334,7 +335,6 @@ class PluginWebViewRuntime(
         val current = webView
         if (isDestroyed || current == null) return false
         lifecycleController.beginLoading(plugin.pluginId)
-        runCatching { current.clearCache(true) }
         current.loadUrl(getEntryUrl())
         return true
     }
@@ -353,7 +353,7 @@ class PluginWebViewRuntime(
     private fun destroyWebViewSafely(view: WebView?, rendererAlreadyGone: Boolean) {
         if (view == null) return
         if (!destroyedPluginWebViews.add(view)) return
-        val teardown = {
+        val detachAndDestroy = {
             runCatching {
                 if (!rendererAlreadyGone) {
                     view.stopLoading()
@@ -372,7 +372,12 @@ class PluginWebViewRuntime(
                 view.destroy()
             }
         }
-        if (Looper.myLooper() == Looper.getMainLooper()) teardown() else Handler(Looper.getMainLooper()).post { teardown() }
+        // Always defer destroy() when Chromium is unwinding onRenderProcessGone to avoid re-entrant teardown crashes
+        if (rendererAlreadyGone || Looper.myLooper() != Looper.getMainLooper()) {
+            Handler(Looper.getMainLooper()).post { detachAndDestroy() }
+        } else {
+            detachAndDestroy()
+        }
     }
 
     private fun blockedResponse(): WebResourceResponse =

@@ -72,6 +72,9 @@ class PluginsViewModel(
                 _uiState.update { it.copy(errorLogs = logs) }
             }
         }
+        viewModelScope.launch {
+            packageManager.ensureAllOfficialPluginsInstalled()
+        }
     }
 
     private suspend fun buildUiItems(
@@ -292,14 +295,14 @@ class PluginsViewModel(
     fun ensureOfficialPlugin() {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val result = packageManager.ensureOfficialBuildingPluginInstalled()
+            val result = packageManager.ensureAllOfficialPluginsInstalled()
             result.fold(
                 onSuccess = {
                     refreshStorageMetrics()
                     _uiState.update {
                         it.copy(
                             isBusy = false,
-                            feedbackMessage = "افزونه رسمی مدیریت ساختمان آماده اجرا است."
+                            feedbackMessage = "افزونه‌های رسمی پیک (مدیریت ساختمان و خودرویار پیک) آماده اجرا هستند."
                         )
                     }
                 },
@@ -307,7 +310,7 @@ class PluginsViewModel(
                     _uiState.update {
                         it.copy(
                             isBusy = false,
-                            feedbackMessage = error.message ?: "بارگذاری افزونه رسمی ناموفق بود."
+                            feedbackMessage = error.message ?: "بارگذاری افزونه‌های رسمی ناموفق بود."
                         )
                     }
                 }

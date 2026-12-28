@@ -373,36 +373,46 @@ fun PeykMascotHangar3DStage(
 fun AnimatedDrawerRocket3DIcon(
     accent: Color,
     isDark: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    animate: Boolean = true
 ) {
     val buffer = remember { RocketStageScratchBuffer() }
-    val transition = rememberInfiniteTransition(label = "drawer_rocket_3d")
-    val orbitAngleState = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "drawer_rocket_orbit"
-    )
-    val glowPulseState = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "drawer_rocket_glow"
-    )
+    val orbitAngleValue: Float
+    val glowPulseValue: Float
+    if (animate) {
+        val transition = rememberInfiniteTransition(label = "drawer_rocket_3d")
+        val orbitAngleState = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "drawer_rocket_orbit"
+        )
+        val glowPulseState = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "drawer_rocket_glow"
+        )
+        orbitAngleValue = orbitAngleState.value
+        glowPulseValue = glowPulseState.value
+    } else {
+        orbitAngleValue = 0f
+        glowPulseValue = 0.35f
+    }
 
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
         val minDim = min(w, h)
-        val orbitAngle = orbitAngleState.value
-        val glowPulse = glowPulseState.value
+        val orbitAngle = orbitAngleValue
+        val glowPulse = glowPulseValue
 
         val hoverY = sin(orbitAngle * 2f) * (minDim * 0.065f)
         val centerPt = Offset(w * 0.50f, h * 0.50f + hoverY)

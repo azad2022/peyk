@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 2,
+  "pluginId": "ir.peyk.auto",
+  "name": "خودرویار پیک",
+  "description": "مدیریت خودرو، ثبت تعویض روغن و یادآوری سرویس",
+  "version": "1.0.0",
+  "author": "PEYK Studio",
+  "minPeykApiVersion": 2,
+  "sdkVersion": 2,
+  "runtime": "web",
+  "entryPoint": "index.html",
+  "icon": "assets/icon.png",
+  "capabilities": [
+    "storage.private",
+    "files.export",
+    "files.import",
+    "tasks.schedule"
+  ],
+  "resourceLimits": {
+    "maxPendingTasks": 20
+  }
+}

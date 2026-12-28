@@ -770,10 +770,12 @@ fun ChatScreen(
                     }
 
                     itemsIndexed(uiState.messages, key = { _, item -> item.id }) { index, msg ->
+                        val currentDateHeader = remember(msg.timestamp) { formatDateHeader(msg.timestamp) }
+                        val prevTimestamp = if (index > 0) uiState.messages[index - 1].timestamp else -1L
                         val showDateHeader = index == 0 ||
-                            formatDateHeader(uiState.messages[index - 1].timestamp) != formatDateHeader(msg.timestamp)
+                            remember(prevTimestamp) { if (prevTimestamp >= 0L) formatDateHeader(prevTimestamp) else "" } != currentDateHeader
                         if (showDateHeader) {
-                            DateSeparatorPill(label = formatDateHeader(msg.timestamp))
+                            DateSeparatorPill(label = currentDateHeader)
                         }
 
                         TelegramMessageBubble(

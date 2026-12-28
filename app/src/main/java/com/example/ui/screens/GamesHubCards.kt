@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PlayArrow
@@ -71,6 +72,170 @@ internal val ArcadeCardDarkTop = Color(0xFF0B1526)
 internal val ArcadeCardDarkBottom = Color(0xFF13243E)
 internal val ArcadeCyan = Color(0xFF38BDF8)
 internal val AiStudioViolet = Color(0xFFA855F7)
+
+@Composable
+internal fun FeaturedPeykRacingCard(
+    accent: Color,
+    installedGame: InstalledGameEntity?,
+    onLaunchSolo: () -> Unit,
+    onLaunchMultiplayer: () -> Unit,
+    onShare: (() -> Unit)? = null
+) {
+    val raceAmber = Color(0xFFF59E0B)
+    val raceCyan = Color(0xFF06B6D4)
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.2.dp, raceAmber.copy(alpha = 0.55f)),
+        shadowElevation = 10.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 600.dp)
+            .testTag("featured_peyk_racing_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(Color(0xFF0A1220), Color(0xFF172236), Color(0xFF2B1C0E))
+                    )
+                )
+                .padding(18.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF0F172A)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val iconFile = installedGame?.iconPath?.let { File(it) }?.takeIf { it.exists() }
+                        if (iconFile != null) {
+                            AsyncImage(
+                                model = iconFile,
+                                contentDescription = "پیک ریسینگ",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.DirectionsCar,
+                                contentDescription = "پیک ریسینگ",
+                                tint = raceAmber,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "پیک ریسینگ",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = raceCyan.copy(alpha = 0.20f),
+                                border = BorderStroke(1.dp, raceCyan.copy(alpha = 0.55f))
+                            ) {
+                                Text(
+                                    text = "سه‌بعدی • WebGL2",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = raceCyan,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "۸ خودرو و ۸ پیشرانه واقعی، ۴ پیست سه‌بعدی، گاراژ تعاملی و مسابقه آفلاین یا چندنفره تا ۴ نفر با Wi-Fi Direct",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.84f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (installedGame != null && onShare != null) {
+                        IconButton(
+                            onClick = onShare,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("share_peyk_racing_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = "اشتراک‌گذاری پیک ریسینگ",
+                                tint = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onLaunchSolo,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = raceAmber,
+                        contentColor = Color(0xFF0B1019)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("play_peyk_racing_solo_button")
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "شروع تک‌نفره آفلاین / گاراژ",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onLaunchMultiplayer,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("play_peyk_racing_multiplayer_button")
+                ) {
+                    Icon(Icons.Filled.WifiTethering, contentDescription = null, tint = raceCyan, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "چندنفره هم‌زمان با Wi-Fi Direct (تا ۴ نفر)",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun FeaturedChuzanCard(
@@ -1006,7 +1171,7 @@ internal fun InstalledGameCard(
                     Icon(Icons.Filled.WifiTethering, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "بازی دونفره",
+                        text = if (game.maxPlayers > 2) "چندنفره (تا ${game.maxPlayers} نفر)" else "بازی دونفره",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -1025,7 +1190,7 @@ internal fun InstalledGameCard(
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "اجرای آزمایشی",
+                        text = if (game.minPlayers <= 1) "اجرای تک‌نفره" else "اجرای آزمایشی",
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

@@ -39,7 +39,6 @@ import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.StarRate
-import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -89,7 +88,8 @@ internal fun HomeDrawerContent(
     onOpenUserGuide: () -> Unit,
     onRestartSpotlightTour: () -> Unit,
     onRateOnCafeBazaar: () -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    isDrawerVisible: Boolean = true
 ) {
     val palette = LocalChatPalette.current
     val context = LocalContext.current
@@ -348,7 +348,7 @@ internal fun HomeDrawerContent(
                 )
 
                 NavigationDrawerItem(
-                    label = { Text("مرکز بازی‌ها", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text("بازی‌ها", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     selected = false,
                     icon = { Icon(Icons.Filled.SportsEsports, contentDescription = null) },
                     shape = RoundedCornerShape(14.dp),
@@ -376,7 +376,7 @@ internal fun HomeDrawerContent(
                         .testTag("drawer_plugins_hub")
                 )
                 NavigationDrawerItem(
-                    label = { Text("راهنمای گام‌به‌گام", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text("راهنما", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     selected = false,
                     icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
                     shape = RoundedCornerShape(14.dp),
@@ -388,20 +388,6 @@ internal fun HomeDrawerContent(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .testTag("drawer_user_guide")
-                )
-                NavigationDrawerItem(
-                    label = { Text(stringResource(R.string.spotlight_restart_menu), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    selected = false,
-                    icon = { Icon(Icons.Filled.TipsAndUpdates, contentDescription = null) },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = drawerItemColors,
-                    onClick = {
-                        onCloseDrawer()
-                        onRestartSpotlightTour()
-                    },
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .testTag("drawer_restart_spotlight_tour")
                 )
                 NavigationDrawerItem(
                     label = { Text(stringResource(R.string.rate_bazaar_drawer_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -450,7 +436,7 @@ internal fun HomeDrawerContent(
                                 true
                             }.getOrDefault(false)
                             if (!openedWeb) {
-                                onShowMessage("ارتباط با توسعه‌دهنده در تلگرام: @azadazerakhsh")
+                                onShowMessage("امکان باز کردن لینک توسعه‌دهنده وجود ندارد.")
                             }
                         }
                     }
@@ -461,26 +447,19 @@ internal fun HomeDrawerContent(
                 AnimatedDrawerRocket3DIcon(
                     accent = palette.accent,
                     isDark = palette.isDark,
+                    animate = isDrawerVisible,
                     modifier = Modifier.size(34.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "توسعه‌دهنده آزاد آذرخش",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "@azadazerakhsh • تلگرام",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = palette.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = "Developer: Azad Azerakhsh",
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
