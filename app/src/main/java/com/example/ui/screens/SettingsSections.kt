@@ -154,28 +154,30 @@ internal fun SettingsProfileCard(
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(6.dp))
-            IconButton(
-                onClick = onOpenMyQr,
-                modifier = Modifier.testTag("settings_my_qr_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.QrCode2,
-                    contentDescription = "QR کد اکانت من",
-                    tint = palette.accent
-                )
-            }
-            OutlinedButton(
-                onClick = onEditProfile,
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("settings_edit_profile_button")
-            ) {
-                Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("ویرایش", maxLines = 1)
+            Spacer(modifier = Modifier.width(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onOpenMyQr,
+                    modifier = Modifier.testTag("settings_my_qr_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.QrCode2,
+                        contentDescription = "QR کد اکانت من",
+                        tint = palette.accent
+                    )
+                }
+                OutlinedButton(
+                    onClick = onEditProfile,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_edit_profile_button")
+                ) {
+                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("ویرایش", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

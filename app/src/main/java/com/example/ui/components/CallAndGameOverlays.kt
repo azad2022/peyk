@@ -203,7 +203,7 @@ fun IncomingCallBanner(
                                     containerColor = CallRejectRed,
                                     contentColor = Color.White
                                 ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 52.dp)
@@ -215,7 +215,7 @@ fun IncomingCallBanner(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("رد تماس", fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text("رد تماس", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
 
                             Button(
@@ -225,7 +225,7 @@ fun IncomingCallBanner(
                                     containerColor = CallAcceptGreen,
                                     contentColor = Color.White
                                 ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 52.dp)
@@ -237,7 +237,7 @@ fun IncomingCallBanner(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("پاسخ", fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text("پاسخ", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -394,7 +394,7 @@ fun IncomingGameBanner(
                                     containerColor = CallRejectRed,
                                     contentColor = Color.White
                                 ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 52.dp)
@@ -406,7 +406,7 @@ fun IncomingGameBanner(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("رد دعوت", fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text("رد دعوت", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
 
                             Button(
@@ -416,7 +416,7 @@ fun IncomingGameBanner(
                                     containerColor = CallAcceptGreen,
                                     contentColor = Color.White
                                 ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 52.dp)
@@ -428,7 +428,7 @@ fun IncomingGameBanner(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("شروع بازی", fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text("شروع بازی", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

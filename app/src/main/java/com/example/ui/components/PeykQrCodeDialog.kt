@@ -7,10 +7,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -208,7 +210,9 @@ fun PeykQrCodeDialog(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White,
-                                    maxLines = 1
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
@@ -218,7 +222,7 @@ fun PeykQrCodeDialog(
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 16.dp)
@@ -250,7 +254,9 @@ fun PeykQrCodeDialog(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(228.dp)
+                            .widthIn(max = 228.dp)
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
                             .padding(14.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -361,73 +367,144 @@ fun PeykQrCodeDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (onOpenScanner != null) {
-                        OutlinedButton(
-                            onClick = {
-                                onDismiss()
-                                onOpenScanner()
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("qr_dialog_scan_button")
-                        ) {
-                            Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("اسکن کد", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val shareQrAction = {
+                    val bmp = qrBitmap
+                    if (bmp != null) {
+                        scope.launch {
+                            val file = withContext(Dispatchers.IO) {
+                                PeykQrCodec.saveQrCardPngToShareCache(
+                                    context = context,
+                                    title = model.title,
+                                    badgeLabel = model.badgeLabel,
+                                    subtitle = model.subtitle,
+                                    qrBitmap = bmp
+                                )
+                            } ?: return@launch
+                            val uri = runCatching {
+                                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                            }.getOrNull() ?: return@launch
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "image/png"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                putExtra(Intent.EXTRA_TEXT, "${model.badgeLabel}: ${model.title}")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری QR کد"))
+                            }
                         }
                     }
+                }
 
-                    Button(
-                        onClick = {
-                            val bmp = qrBitmap ?: return@Button
-                            scope.launch {
-                                val file = withContext(Dispatchers.IO) {
-                                    PeykQrCodec.saveQrCardPngToShareCache(
-                                        context = context,
-                                        title = model.title,
-                                        badgeLabel = model.badgeLabel,
-                                        subtitle = model.subtitle,
-                                        qrBitmap = bmp
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                ) {
+                    val stackButtons = onOpenScanner != null && maxWidth < 310.dp
+                    if (stackButtons) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = shareQrAction,
+                                enabled = qrBitmap != null,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accent,
+                                    contentColor = palette.onAccent
+                                ),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("qr_dialog_share_button")
+                            ) {
+                                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "اشتراک تصویر",
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    onOpenScanner?.invoke()
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("qr_dialog_scan_button")
+                            ) {
+                                Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "اسکن کد",
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (onOpenScanner != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenScanner()
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("qr_dialog_scan_button")
+                                ) {
+                                    Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "اسکن کد",
+                                        maxLines = 2,
+                                        textAlign = TextAlign.Center,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                } ?: return@launch
-                                val uri = runCatching {
-                                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                }.getOrNull() ?: return@launch
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "image/png"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    putExtra(Intent.EXTRA_TEXT, "${model.badgeLabel}: ${model.title}")
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                runCatching {
-                                    context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری QR کد"))
                                 }
                             }
-                        },
-                        enabled = qrBitmap != null,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.accent,
-                            contentColor = palette.onAccent
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("qr_dialog_share_button")
-                    ) {
-                        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("اشتراک تصویر", maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+                            Button(
+                                onClick = shareQrAction,
+                                enabled = qrBitmap != null,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accent,
+                                    contentColor = palette.onAccent
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1.15f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("qr_dialog_share_button")
+                            ) {
+                                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "اشتراک تصویر",
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
 

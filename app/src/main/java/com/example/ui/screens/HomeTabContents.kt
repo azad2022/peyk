@@ -224,7 +224,7 @@ internal fun ChatsTabContent(
                                 onClick = onJumpToNearby,
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("پیدا کردن دستگاه‌های نزدیک", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("پیدا کردن دستگاه‌های نزدیک", textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

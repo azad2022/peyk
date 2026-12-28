@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -413,7 +415,7 @@ fun GamePlayScreen(
                         ) {
                             Icon(Icons.Filled.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("مسابقه مجدد", fontSize = 12.sp, maxLines = 1)
+                            Text("مسابقه مجدد", fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -478,7 +480,11 @@ fun GamePlayScreen(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     textAlign = TextAlign.Center
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                @OptIn(ExperimentalLayoutApi::class)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     if (!currentSession.hostHasLeft && !currentSession.isHost && !currentSession.isLocalOnly) {
                                         Button(
                                             onClick = { sessionManager.retryPackageRequest() },
@@ -490,7 +496,7 @@ fun GamePlayScreen(
                                         ) {
                                             Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("تلاش مجدد", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("تلاش مجدد", textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                     OutlinedButton(
@@ -503,7 +509,7 @@ fun GamePlayScreen(
                                             .heightIn(min = 48.dp)
                                             .testTag("exit_failed_game_button")
                                     ) {
-                                        Text("خروج از اتاق", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("خروج از اتاق", textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }

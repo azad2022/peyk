@@ -395,7 +395,8 @@ fun NearbyPeersRadarSection(
                                     text = if (isDiscovering) "در حال جستجو..." else "پویش هوایی",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
-                                    maxLines = 1,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -434,7 +435,8 @@ fun NearbyPeersRadarSection(
                                     text = if (showDisconnectButton) "قطع اتصال" else "ایجاد میزبان",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }

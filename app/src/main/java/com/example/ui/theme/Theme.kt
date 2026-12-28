@@ -74,7 +74,7 @@ val LocalPeykSoundEngine = staticCompositionLocalOf<com.example.media.PeykSoundE
 fun PeykTheme(
     visualStyle: ChatVisualStyle = ChatVisualStyle.TELEGRAM,
     darkMode: AppDarkMode = AppDarkMode.SYSTEM,
-    fontScale: Float = 1.0f,
+    fontScale: Float = 0.85f,
     content: @Composable () -> Unit
 ) {
     val isDark = when (darkMode) {

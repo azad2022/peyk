@@ -448,7 +448,10 @@ fun QrScannerScreen(
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (hasCameraPermission) {
@@ -458,6 +461,7 @@ fun QrScannerScreen(
                             highlighted = flashEnabled,
                             accent = palette.accent,
                             testTag = "qr_torch_button",
+                            modifier = Modifier.weight(1f),
                             onClick = { flashEnabled = !flashEnabled }
                         )
                     }
@@ -467,6 +471,7 @@ fun QrScannerScreen(
                         highlighted = false,
                         accent = palette.accent,
                         testTag = "qr_gallery_button",
+                        modifier = Modifier.weight(1f),
                         onClick = { galleryMediaLauncher.launchImagePicker() }
                     )
                     ScannerActionChipButton(
@@ -475,6 +480,7 @@ fun QrScannerScreen(
                         highlighted = false,
                         accent = palette.accent,
                         testTag = "qr_my_code_button",
+                        modifier = Modifier.weight(1f),
                         onClick = { showMyQrDialog = true }
                     )
                 }
@@ -668,6 +674,7 @@ private fun ScannerActionChipButton(
     highlighted: Boolean,
     accent: Color,
     testTag: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Surface(
@@ -678,14 +685,14 @@ private fun ScannerActionChipButton(
             width = 1.dp,
             color = if (highlighted) accent else Color.White.copy(alpha = 0.20f)
         ),
-        modifier = Modifier
+        modifier = modifier
             .heightIn(min = 48.dp)
             .testTag(testTag)
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
         ) {
             Icon(
                 imageVector = icon,
@@ -698,7 +705,9 @@ private fun ScannerActionChipButton(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
-                maxLines = 1
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -846,56 +855,128 @@ private fun QrScanResultCard(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onRescan,
-                    enabled = !isBusy,
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(0.9f)
-                        .heightIn(min = 48.dp)
-                        .testTag("qr_rescan_button")
-                ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("اسکن مجدد", maxLines = 1)
-                }
-
-                Button(
-                    onClick = { onActionClick(target) },
-                    enabled = !isBusy && !isSelfAccount,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accent,
-                        contentColor = onAccent
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(1.3f)
-                        .heightIn(min = 48.dp)
-                        .testTag("qr_confirm_action_button")
-                ) {
-                    if (isBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = onAccent
-                        )
-                    } else {
-                        val ctaIcon = if (target == null) Icons.Filled.ContentCopy else Icons.Filled.CheckCircle
-                        Icon(ctaIcon, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        val ctaLabel = when (target) {
-                            is PeykQrTarget.AccountQr -> if (isSelfAccount) "اکانت خودتان" else "اتصال و گفتگو"
-                            is PeykQrTarget.RoomQr -> if (target.chatType == ChatType.CHANNEL) "عضویت در کانال" else "عضویت در گروه"
-                            is PeykQrTarget.InviteSlugQr -> "جستجو / کپی"
-                            null -> "کپی متن"
+            val ctaLabel = when (target) {
+                is PeykQrTarget.AccountQr -> if (isSelfAccount) "اکانت خودتان" else "اتصال و گفتگو"
+                is PeykQrTarget.RoomQr -> if (target.chatType == ChatType.CHANNEL) "عضویت در کانال" else "عضویت در گروه"
+                is PeykQrTarget.InviteSlugQr -> "جستجو / کپی"
+                null -> "کپی متن"
+            }
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val stackResultButtons = maxWidth < 300.dp
+                if (stackResultButtons) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { onActionClick(target) },
+                            enabled = !isBusy && !isSelfAccount,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = onAccent
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("qr_confirm_action_button")
+                        ) {
+                            if (isBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = onAccent
+                                )
+                            } else {
+                                val ctaIcon = if (target == null) Icons.Filled.ContentCopy else Icons.Filled.CheckCircle
+                                Icon(ctaIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = ctaLabel,
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                        Text(ctaLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        OutlinedButton(
+                            onClick = onRescan,
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("qr_rescan_button")
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "اسکن مجدد",
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onRescan,
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .heightIn(min = 48.dp)
+                                .testTag("qr_rescan_button")
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "اسکن مجدد",
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Button(
+                            onClick = { onActionClick(target) },
+                            enabled = !isBusy && !isSelfAccount,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = onAccent
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .heightIn(min = 48.dp)
+                                .testTag("qr_confirm_action_button")
+                        ) {
+                            if (isBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = onAccent
+                                )
+                            } else {
+                                val ctaIcon = if (target == null) Icons.Filled.ContentCopy else Icons.Filled.CheckCircle
+                                Icon(ctaIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = ctaLabel,
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }

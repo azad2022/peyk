@@ -237,7 +237,7 @@ internal fun PluginAiPromptDialog(
                 }
 
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    if (maxWidth < 250.dp) {
+                    if (maxWidth < 280.dp) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -253,7 +253,7 @@ internal fun PluginAiPromptDialog(
                             ) {
                                 Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(17.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("اشتراک‌گذاری", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("اشتراک‌گذاری", maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
                                 onClick = onShareTemplate,
@@ -266,7 +266,7 @@ internal fun PluginAiPromptDialog(
                             ) {
                                 Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(17.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("قالب نمونه", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("قالب نمونه", maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     } else {
@@ -285,7 +285,7 @@ internal fun PluginAiPromptDialog(
                             ) {
                                 Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("اشتراک", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("اشتراک", maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
                                 onClick = onShareTemplate,
@@ -298,7 +298,7 @@ internal fun PluginAiPromptDialog(
                             ) {
                                 Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("قالب نمونه", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("قالب نمونه", maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

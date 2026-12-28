@@ -495,7 +495,15 @@ fun ChatInfoScreen(
                         Tab(
                             selected = safeTab == idx,
                             onClick = { selectedTab = idx },
-                            text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            text = {
+                                Text(
+                                    label,
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
                         )
                     }
                 }

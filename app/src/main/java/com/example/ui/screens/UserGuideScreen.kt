@@ -83,6 +83,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -719,7 +720,7 @@ private fun GuideWalkthroughHeroCard(
                             .heightIn(min = 48.dp)
                             .testTag("guide_prev_step_button")
                     ) {
-                        Text("گام قبلی", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("گام قبلی", textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     val onAccent = LocalChatPalette.current.onAccent
                     Button(
@@ -738,7 +739,8 @@ private fun GuideWalkthroughHeroCard(
                         Text(
                             text = if (activeIndex < totalSteps - 1) "گام بعدی" else "شروع اسکن اتصال",
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }

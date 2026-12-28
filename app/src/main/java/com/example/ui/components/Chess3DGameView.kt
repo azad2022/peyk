@@ -775,7 +775,13 @@ fun Chess3DGameView(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("بازگشت حرکت", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(
+                            text = "بازگشت حرکت",
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -788,14 +794,21 @@ fun Chess3DGameView(
                                 containerColor = OnlineGreen,
                                 contentColor = Color(0xFF032312)
                             ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("chess_next_round_button")
                         ) {
                             Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("شروع دست بعدی", fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "شروع دست بعدی",
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     else -> {

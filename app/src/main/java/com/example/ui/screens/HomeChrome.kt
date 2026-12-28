@@ -39,7 +39,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.spotlight.SpotlightTourState
 import com.example.ui.spotlight.spotlightTarget
@@ -180,7 +182,15 @@ internal fun HomeBottomBar(
             selected = selectedTab == 0,
             onClick = { onSelectTab(0) },
             icon = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
-            label = { Text("چت‌ها", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            label = {
+                Text(
+                    "چت‌ها",
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 13.sp
+                )
+            },
             colors = navItemColors,
             modifier = Modifier
                 .spotlightTarget(spotlightState, "tab_chats")
@@ -190,7 +200,15 @@ internal fun HomeBottomBar(
             selected = selectedTab == 1,
             onClick = { onSelectTab(1) },
             icon = { Icon(Icons.Outlined.Devices, contentDescription = null) },
-            label = { Text("دستگاه‌های نزدیک", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            label = {
+                Text(
+                    "دستگاه‌های نزدیک",
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 13.sp
+                )
+            },
             colors = navItemColors,
             modifier = Modifier
                 .spotlightTarget(spotlightState, "tab_nearby")
@@ -200,7 +218,15 @@ internal fun HomeBottomBar(
             selected = selectedTab == 2,
             onClick = { onSelectTab(2) },
             icon = { Icon(Icons.Outlined.Phone, contentDescription = null) },
-            label = { Text("تماس‌ها", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            label = {
+                Text(
+                    "تماس‌ها",
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 13.sp
+                )
+            },
             colors = navItemColors,
             modifier = Modifier
                 .spotlightTarget(spotlightState, "tab_calls")

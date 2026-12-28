@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -98,7 +99,8 @@ internal fun HomeDrawerContent(
         windowInsets = WindowInsets(0),
         drawerContainerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier
-            .width(308.dp)
+            .fillMaxWidth(0.86f)
+            .widthIn(max = 308.dp)
             .fillMaxHeight()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {

@@ -353,11 +353,11 @@ private fun HomeEditProfileDialog(
                     ) {
                         Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("گالری", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("گالری", fontSize = 12.sp, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = onPickCamera,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -365,7 +365,7 @@ private fun HomeEditProfileDialog(
                     ) {
                         Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("دوربین", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("دوربین", fontSize = 12.sp, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (!avatarPath.isNullOrBlank()) {
@@ -398,7 +398,7 @@ private fun HomeEditProfileDialog(
                 ) {
                     Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("نمایش QR کد اکانت من", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("نمایش QR کد اکانت من", maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                 }
             }
         },

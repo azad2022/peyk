@@ -67,7 +67,7 @@ data class UserSettings(
     val avatarPath: String? = null,
     val chatVisualStyle: ChatVisualStyle = ChatVisualStyle.TELEGRAM,
     val darkMode: AppDarkMode = AppDarkMode.SYSTEM,
-    val fontScale: Float = 1.0f,
+    val fontScale: Float = UserPreferencesRepository.MIN_FONT_SCALE,
     val requireConnectionPassword: Boolean = false,
     val connectionPassword: String = "",
     val appLockEnabled: Boolean = false,
@@ -139,7 +139,7 @@ class UserPreferencesRepository(private val context: Context) {
             darkMode = prefs[Keys.DARK_MODE]?.let {
                 runCatching { AppDarkMode.valueOf(it) }.getOrNull()
             } ?: AppDarkMode.SYSTEM,
-            fontScale = clampFontScale(prefs[Keys.FONT_SCALE] ?: 1.0f),
+            fontScale = clampFontScale(prefs[Keys.FONT_SCALE] ?: MIN_FONT_SCALE),
             requireConnectionPassword = (prefs[Keys.REQUIRE_CONNECTION_PASSWORD] ?: false) && connPass.isNotBlank(),
             connectionPassword = connPass,
             appLockEnabled = (prefs[Keys.APP_LOCK_ENABLED] ?: false) && appPin.length >= 4,
