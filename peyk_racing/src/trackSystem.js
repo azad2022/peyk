@@ -326,15 +326,18 @@ export function updateVehicleOnTrack(track, state, totalLaps, raceTimeMs, weathe
     // Velocity along outward normal
     const vn = state.vx * info.sample.rx * sign + state.vz * info.sample.rz * sign;
     if (vn > 0) {
-      const restitution = 0.25;
+      const restitution = vn > 2.0 ? 0.22 : 0.08;
       state.vx -= (1 + restitution) * vn * info.sample.rx * sign;
       state.vz -= (1 + restitution) * vn * info.sample.rz * sign;
-      // Friction scrub along wall
-      state.vx *= 0.94;
-      state.vz *= 0.94;
+      // Gentle tangential scrape friction (avoids harsh sticky-wall snagging across substeps)
+      if (vn > 1.2) {
+        const scrub = Math.max(0.955, 1 - Math.min(0.045, vn * 0.0045));
+        state.vx *= scrub;
+        state.vz *= scrub;
+      }
       impactImpulse = vn;
-      if (vn > 2.0) {
-        state.damage = Math.min(100, state.damage + Math.min(10, vn * 0.45));
+      if (vn > 2.4) {
+        state.damage = Math.min(100, state.damage + Math.min(8, vn * 0.35));
         state.lastImpactImpulse = Math.max(state.lastImpactImpulse, vn);
       }
     }

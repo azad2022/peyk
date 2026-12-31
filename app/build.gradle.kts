@@ -88,6 +88,20 @@ android {
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
+  androidResources {
+    localeFilters += listOf("fa", "en")
+  }
+  packaging {
+    resources {
+      excludes += setOf(
+        "/META-INF/{AL2.0,LGPL2.1}",
+        "/META-INF/LICENSE*",
+        "/META-INF/NOTICE*",
+        "/META-INF/DEPENDENCIES",
+        "DebugProbesKt.bin"
+      )
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true

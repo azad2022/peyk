@@ -6,7 +6,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.View
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -192,6 +191,23 @@ class HeadlessWebViewBotEvaluator(
     private var sandboxGeneration: Long = 0L
     private var lastLoadedBotId: String? = null
     private var forceReloadNext: Boolean = false
+    private val idleTeardownRunnable = Runnable {
+        if (evalMutex.tryLock()) {
+            try {
+                sandboxGeneration++
+                destroyWebViewOnMain()
+            } finally {
+                evalMutex.unlock()
+            }
+        } else {
+            scheduleIdleTeardown()
+        }
+    }
+
+    private fun scheduleIdleTeardown() {
+        mainHandler.removeCallbacks(idleTeardownRunnable)
+        mainHandler.postDelayed(idleTeardownRunnable, IDLE_SHUTDOWN_MS)
+    }
 
     override suspend fun evaluate(
         botScript: String,
@@ -235,11 +251,13 @@ class HeadlessWebViewBotEvaluator(
                 updatedStorageJson = storageJson,
                 error = "خروجی اجرای اسکریپت ربات خالی بود."
             )
+        mainHandler.removeCallbacks(idleTeardownRunnable)
         val parsed = BotResultParser.parse(unquoted, storageJson)
         if (parsed.error != null) {
             // Reset JS realm after any script error to prevent half-mutated globals.
             forceReloadNext = true
         }
+        scheduleIdleTeardown()
         parsed
     }
 
@@ -260,9 +278,10 @@ class HeadlessWebViewBotEvaluator(
                 destroyWebViewOnMain()
                 val wv = WebView(appContext).apply {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        // Avoid RENDERER_PRIORITY_WAIVED which triggers immediate LMKD SIGKILL (code -1);
+                        // idle teardown cleanly destroys the headless WebView when unused instead.
                         setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, false)
                     }
-                    setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                     settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = false
@@ -327,6 +346,7 @@ class HeadlessWebViewBotEvaluator(
                             detail: RenderProcessGoneDetail?
                         ): Boolean {
                             Log.w(TAG, "Bot sandbox renderer terminated; will recreate lazily")
+                            mainHandler.removeCallbacks(idleTeardownRunnable)
                             if (webView === view) {
                                 webView = null
                                 readyDeferred = null
@@ -403,6 +423,7 @@ class HeadlessWebViewBotEvaluator(
     }
 
     private fun destroyWebViewOnMain() {
+        mainHandler.removeCallbacks(idleTeardownRunnable)
         val wv = webView ?: return
         webView = null
         readyDeferred = null
@@ -414,12 +435,15 @@ class HeadlessWebViewBotEvaluator(
             wv.webViewClient = WebViewClient()
             (wv.parent as? ViewGroup)?.removeView(wv)
             wv.removeAllViews()
-            wv.destroy()
+        }
+        mainHandler.post {
+            runCatching { wv.destroy() }
         }
     }
 
     companion object {
         private const val TAG = "PeykBotSandbox"
+        private const val IDLE_SHUTDOWN_MS = 30_000L
         private const val SANDBOX_HOST = "peykbot.local"
         private const val SANDBOX_RUNNER_URL = "https://$SANDBOX_HOST/runner.html"
 

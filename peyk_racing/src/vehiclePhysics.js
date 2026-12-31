@@ -22,7 +22,7 @@ import {
   stepEngine
 } from './engineSystem.js';
 
-export const PHYSICS_DT = 1 / 120; // 120Hz fixed timestep decoupled from render FPS
+export const PHYSICS_DT = 1 / 60; // 60Hz fixed timestep decoupled from render FPS (smooth on mobile)
 const GRAVITY = 9.81;
 const AIR_DENSITY = 1.225;
 
@@ -159,9 +159,9 @@ export function stepVehiclePhysics(state, input, environment, dtSec = PHYSICS_DT
 
   // Speed-sensitive steering angle (high speed limits lock for stability)
   const maxSteerRad = (car.maxSteerDeg * Math.PI) / 180;
-  const speedFactor = 1 / (1 + (state.speedMs / 36) * (state.speedMs / 36) * 1.45);
-  const targetSteer = steerIn * maxSteerRad * Math.max(0.26, speedFactor);
-  const steerRate = Math.abs(targetSteer) > Math.abs(state.steerAngle) ? 6.8 : 9.4;
+  const speedFactor = 1 / (1 + (state.speedMs / 38) * (state.speedMs / 38) * 1.35);
+  const targetSteer = steerIn * maxSteerRad * Math.max(0.28, speedFactor);
+  const steerRate = Math.abs(targetSteer) > Math.abs(state.steerAngle) ? 6.2 : 8.6;
   state.steerAngle += (targetSteer - state.steerAngle) * (1 - Math.exp(-steerRate * dtSec));
 
   // Aerodynamic drag & downforce
@@ -250,8 +250,8 @@ export function stepVehiclePhysics(state, input, environment, dtSec = PHYSICS_DT
   const speedSafe = Math.max(2.0, Math.hypot(vFwd, vLat));
 
   // Tire slip angles (front steered by steerAngle!)
-  const alphaFront = state.steerAngle - Math.atan2(vLatFront, Math.abs(vFwd) + 1.2);
-  const alphaRear = -Math.atan2(vLatRear, Math.abs(vFwd) + 1.2);
+  const alphaFront = state.steerAngle - Math.atan2(vLatFront, Math.abs(vFwd) + 2.0);
+  const alphaRear = -Math.atan2(vLatRear, Math.abs(vFwd) + 2.0);
 
   // Peak grip capacity per axle
   const frontMaxN = frontAxleN * baseMu;

@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -204,7 +203,14 @@ fun rememberChatSpotlightSteps(): List<SpotlightStep> {
     val micTitle = stringResource(R.string.spotlight_chat_mic_title)
     val micDesc = stringResource(R.string.spotlight_chat_mic_desc)
 
-    return remember {
+    return remember(
+        headerTitle, headerDesc,
+        callTitle, callDesc,
+        gamesTitle, gamesDesc,
+        moreTitle, moreDesc,
+        attachTitle, attachDesc,
+        micTitle, micDesc
+    ) {
         listOf(
             SpotlightStep(
                 id = "chat_header",
@@ -318,7 +324,12 @@ fun rememberCreateRoomSpotlightSteps(): List<SpotlightStep> {
     val confirmTitle = stringResource(R.string.spotlight_create_confirm_title)
     val confirmDesc = stringResource(R.string.spotlight_create_confirm_desc)
 
-    return remember {
+    return remember(
+        avatarTitle, avatarDesc,
+        titleTitle, titleDesc,
+        settingsTitle, settingsDesc,
+        confirmTitle, confirmDesc
+    ) {
         listOf(
             SpotlightStep(
                 id = "create_avatar",
@@ -399,7 +410,7 @@ fun rememberGamesHubSpotlightSteps(
                 description = chuzanDesc,
                 cutoutPadding = 6.dp,
                 cutoutCornerRadius = 24.dp,
-                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(2) } }
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(3) } }
             ),
             SpotlightStep(
                 id = "games_chess",
@@ -408,7 +419,7 @@ fun rememberGamesHubSpotlightSteps(
                 description = chessDesc,
                 cutoutPadding = 6.dp,
                 cutoutCornerRadius = 24.dp,
-                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(3) } }
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(4) } }
             ),
             SpotlightStep(
                 id = "games_ttt",
@@ -417,7 +428,7 @@ fun rememberGamesHubSpotlightSteps(
                 description = tttDesc,
                 cutoutPadding = 6.dp,
                 cutoutCornerRadius = 24.dp,
-                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(4) } }
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(5) } }
             ),
             SpotlightStep(
                 id = "games_library",
@@ -426,7 +437,7 @@ fun rememberGamesHubSpotlightSteps(
                 description = libDesc,
                 cutoutPadding = 6.dp,
                 cutoutCornerRadius = 16.dp,
-                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(5) } }
+                onEnsureVisible = onScrollToItem?.let { scroller -> { scroller(6) } }
             ),
             SpotlightStep(
                 id = "games_guide",
@@ -449,7 +460,11 @@ fun rememberUserGuideSpotlightSteps(): List<SpotlightStep> {
     val nearbyTitle = stringResource(R.string.spotlight_guide_nearby_title)
     val nearbyDesc = stringResource(R.string.spotlight_guide_nearby_desc)
 
-    return remember {
+    return remember(
+        heroTitle, heroDesc,
+        filtersTitle, filtersDesc,
+        nearbyTitle, nearbyDesc
+    ) {
         listOf(
             SpotlightStep(
                 id = "guide_hero",
@@ -563,7 +578,7 @@ fun SectionSpotlightAutoLauncher(
     suspendAutoStart: Boolean = false,
     restartTrigger: Long = 0L
 ) {
-    val autoStartedSections = remember { mutableStateMapOf<String, Boolean>() }
+    var autoStartedCsv by rememberSaveable { mutableStateOf("") }
     var previousCompleted by remember { mutableStateOf(completedSections) }
     var handledRestartTrigger by rememberSaveable { mutableLongStateOf(0L) }
 
@@ -572,7 +587,8 @@ fun SectionSpotlightAutoLauncher(
     LaunchedEffect(completedSections) {
         val removed = previousCompleted - completedSections
         if (removed.isNotEmpty()) {
-            removed.forEach { autoStartedSections.remove(it) }
+            val remaining = autoStartedCsv.split(',').filter { it.isNotBlank() && it !in removed }
+            autoStartedCsv = remaining.joinToString(",")
         }
         previousCompleted = completedSections
     }
@@ -593,21 +609,23 @@ fun SectionSpotlightAutoLauncher(
     ) {
         if (!spotlightState.isRootLaidOut || suspendAutoStart) return@LaunchedEffect
 
+        val autoStartedSet = autoStartedCsv.split(',').filterTo(mutableSetOf()) { it.isNotBlank() }
         val restartRequested = restartTrigger > handledRestartTrigger
         val firstVisitPending = isPreferencesHydrated &&
             sectionId !in completedSections &&
-            autoStartedSections[sectionId] != true
+            sectionId !in autoStartedSet
 
         if (restartRequested) {
             handledRestartTrigger = restartTrigger
-            delay(200L)
+            delay(160L)
             withFrameNanos { }
             spotlightState.startIfReady(force = true)
         } else if (firstVisitPending) {
-            delay(180L)
+            delay(140L)
             withFrameNanos { }
             if (spotlightState.startIfReady(force = false)) {
-                autoStartedSections[sectionId] = true
+                autoStartedSet.add(sectionId)
+                autoStartedCsv = autoStartedSet.joinToString(",")
             }
         }
     }

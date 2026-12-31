@@ -172,6 +172,8 @@ class SpotlightTourState(
     var isTransitioning by mutableStateOf(false)
         private set
 
+    private var transitionToken = 0
+
     var safeContentTopPx by mutableStateOf(0f)
         internal set
 
@@ -222,6 +224,38 @@ class SpotlightTourState(
         }
     }
 
+    /**
+     * Avoids allocating a fresh [SpotlightTargetInfo] and writing to the snapshot map
+     * when layout/scroll callbacks report unchanged geometry.
+     */
+    fun registerTargetIfChanged(
+        id: String,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        bringIntoViewRequester: BringIntoViewRequester?,
+        isVisibleInViewport: Boolean
+    ) {
+        val existing = targetRegistry[id]
+        if (existing != null &&
+            existing.isVisibleInViewport == isVisibleInViewport &&
+            existing.bringIntoViewRequester === bringIntoViewRequester &&
+            kotlin.math.abs(existing.boundsInOverlay.left - left) < 0.5f &&
+            kotlin.math.abs(existing.boundsInOverlay.top - top) < 0.5f &&
+            kotlin.math.abs(existing.boundsInOverlay.right - right) < 0.5f &&
+            kotlin.math.abs(existing.boundsInOverlay.bottom - bottom) < 0.5f
+        ) {
+            return
+        }
+        targetRegistry[id] = SpotlightTargetInfo(
+            id = id,
+            boundsInOverlay = Rect(left, top, right, bottom),
+            bringIntoViewRequester = bringIntoViewRequester,
+            isVisibleInViewport = isVisibleInViewport
+        )
+    }
+
     fun unregisterTarget(id: String) {
         if (targetRegistry.containsKey(id)) {
             targetRegistry.remove(id)
@@ -244,11 +278,11 @@ class SpotlightTourState(
 
     suspend fun startIfReady(force: Boolean = false): Boolean {
         if (!isRootLaidOut || viewportSize.width <= 0 || viewportSize.height <= 0) return false
-        if (isTransitioning) return false
+        if (isTransitioning && !force) return false
         if (isActive && !force) return false
         val firstIndex = findNextValidIndex(-1) ?: return false
-        return runTransition {
-            activateStepAt(firstIndex, searchDirection = 1)
+        return runTransition { token ->
+            activateStepAt(firstIndex, searchDirection = 1, token = token)
         }
     }
 
@@ -259,10 +293,11 @@ class SpotlightTourState(
             finish()
             return
         }
-        val activated = runTransition {
-            activateStepAt(nextIndex, searchDirection = 1)
+        val expectedToken = transitionToken + 1
+        val activated = runTransition { token ->
+            activateStepAt(nextIndex, searchDirection = 1, token = token)
         }
-        if (!activated) {
+        if (!activated && transitionToken == expectedToken) {
             finish()
         }
     }
@@ -270,31 +305,40 @@ class SpotlightTourState(
     suspend fun previous() {
         if (isTransitioning) return
         val prevIndex = findPreviousValidIndex(rawStepIndex) ?: return
-        runTransition {
-            activateStepAt(prevIndex, searchDirection = -1)
+        runTransition { token ->
+            activateStepAt(prevIndex, searchDirection = -1, token = token)
         }
     }
 
     fun skip() {
+        transitionToken++
+        isTransitioning = false
         isActive = false
         onPersistCompleted()
     }
 
     fun finish() {
+        transitionToken++
+        isTransitioning = false
         isActive = false
         onPersistCompleted()
     }
 
     fun dismiss() {
+        transitionToken++
+        isTransitioning = false
         isActive = false
     }
 
-    private suspend fun runTransition(block: suspend () -> Boolean): Boolean {
+    private suspend fun runTransition(block: suspend (token: Int) -> Boolean): Boolean {
+        val token = ++transitionToken
         isTransitioning = true
         return try {
-            block()
+            block(token)
         } finally {
-            isTransitioning = false
+            if (transitionToken == token) {
+                isTransitioning = false
+            }
         }
     }
 
@@ -305,12 +349,13 @@ class SpotlightTourState(
         }
     }
 
-    private suspend fun activateStepAt(startIndex: Int, searchDirection: Int): Boolean {
+    private suspend fun activateStepAt(startIndex: Int, searchDirection: Int, token: Int): Boolean {
         var idx: Int? = startIndex
-        while (idx != null) {
-            val step = steps[idx]
+        while (idx != null && transitionToken == token) {
+            val step = steps.getOrNull(idx) ?: return false
             val scrolled = step.onEnsureVisible != null
             step.onEnsureVisible?.invoke()
+            if (transitionToken != token) return false
             if (scrolled) {
                 awaitLayoutSettled()
             }
@@ -318,13 +363,16 @@ class SpotlightTourState(
             var target = targetRegistry[step.targetId]
             if (target == null || target.boundsInOverlay.isEmpty) {
                 var attempts = 0
-                while ((target == null || target.boundsInOverlay.isEmpty) && attempts < 3) {
-                    delay(40L)
+                while ((target == null || target.boundsInOverlay.isEmpty) && attempts < 6) {
+                    delay(30L)
+                    if (transitionToken != token) return false
                     awaitLayoutSettled()
                     target = targetRegistry[step.targetId]
                     attempts++
                 }
             }
+
+            if (transitionToken != token) return false
 
             if (target != null && !target.boundsInOverlay.isEmpty) {
                 val safeTop = if (scrolled) safeContentTopPx else 0f
@@ -338,10 +386,12 @@ class SpotlightTourState(
                             bottom = target.boundsInOverlay.height + 24f
                         )
                     )
-                    delay(180L)
+                    delay(160L)
+                    if (transitionToken != token) return false
                     awaitLayoutSettled()
                     target = targetRegistry[step.targetId]
                 }
+                if (transitionToken != token) return false
                 if (target != null && !target.boundsInOverlay.isEmpty) {
                     rawStepIndex = idx
                     isActive = true

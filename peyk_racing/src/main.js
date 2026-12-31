@@ -124,6 +124,16 @@ class PeykRacingApp {
         this.audio.silence();
       }
     });
+    const cleanup = () => {
+      if (this._cleanedUp) return;
+      this._cleanedUp = true;
+      try { this.race.dispose(); } catch { /* noop */ }
+      try { this.garage.dispose(); } catch { /* noop */ }
+      try { this.audio.dispose?.(); } catch { /* noop */ }
+      try { this.gameRenderer.dispose(); } catch { /* noop */ }
+    };
+    window.addEventListener('pagehide', cleanup);
+    window.addEventListener('beforeunload', cleanup);
 
     // Show menu & start render loop IMMEDIATELY so storage RPC never stalls startup
     this.mp.init();
@@ -341,14 +351,19 @@ class PeykRacingApp {
     $('garage-screen').classList.toggle('hidden', name !== 'garage');
     $('hud-screen').classList.toggle('hidden', name !== 'race');
     if (name === 'menu') {
+      this.garage.resume();
       this.cameraCtrl.autoOrbit = true;
       this.cameraCtrl.orbitDist = 6.2;
       this._syncGarageCar();
       this._refreshProfileHeader();
     } else if (name === 'garage') {
+      this.garage.resume();
       this.cameraCtrl.autoOrbit = true;
       this.cameraCtrl.orbitDist = 5.8;
+      this._syncGarageCar();
       this._renderGarageUI();
+    } else if (name === 'race') {
+      this.garage.suspend();
     }
   }
 
@@ -848,7 +863,11 @@ class PeykRacingApp {
     if (this._minimapCache.trackId !== tr.id || this._minimapCache.w !== w || this._minimapCache.h !== h) {
       this._buildMinimapBase(tr, w, h);
     }
-    const ctx = c.getContext('2d');
+    if (!this._minimapCtx || this._minimapCtxCanvas !== c) {
+      this._minimapCtxCanvas = c;
+      this._minimapCtx = c.getContext('2d');
+    }
+    const ctx = this._minimapCtx;
     const mc = this._minimapCache;
     ctx.clearRect(0, 0, w, h);
     ctx.drawImage(mc.canvas, 0, 0);
@@ -870,7 +889,14 @@ class PeykRacingApp {
       if (this.activeView === 'race') {
         this.race.step(dtSec, nowMs);
       } else {
-        this.garage.render(dtSec);
+        const modalOpen =
+          !$('setup-modal')?.classList.contains('hidden') ||
+          !$('lobby-modal')?.classList.contains('hidden') ||
+          !$('settings-modal')?.classList.contains('hidden');
+        if (!modalOpen || !this._lastGarageDrawAt || nowMs - this._lastGarageDrawAt >= 48) {
+          this._lastGarageDrawAt = nowMs;
+          this.garage.render(dtSec);
+        }
       }
     } catch (err) {
       if (!this._loggedLoopErr) {

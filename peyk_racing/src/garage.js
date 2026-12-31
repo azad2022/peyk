@@ -115,14 +115,36 @@ export class GarageScene {
     this.carMesh?.setRim(rimDef);
   }
 
+  suspend() {
+    if (this.carMesh) {
+      this.turntable.remove(this.carMesh.root);
+      disposeObject3D(this.carMesh.root);
+      this.carMesh = null;
+    }
+    if (this.envRT) {
+      this.scene.environment = null;
+      this.envRT.dispose();
+      this.envRT = null;
+    }
+  }
+
+  resume() {
+    if (!this.envRT) {
+      this.envRT = this.gameRenderer.generateEnvMap(0x283852, 0x475569, 0x0f172a, true);
+      if (this.envRT && this.envRT.texture) {
+        this.scene.environment = this.envRT.texture;
+        if ('environmentIntensity' in this.scene) this.scene.environmentIntensity = 1.65;
+      }
+    }
+  }
+
   render(dtSec) {
     this.cameraCtrl.updateGarageOrbit(dtSec);
     this.gameRenderer.renderer.render(this.scene, this.cameraCtrl.camera);
   }
 
   dispose() {
-    if (this.carMesh) disposeObject3D(this.carMesh.root);
-    this.envRT?.dispose();
+    this.suspend();
   }
 }
 

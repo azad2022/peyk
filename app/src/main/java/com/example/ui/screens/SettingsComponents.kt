@@ -481,6 +481,7 @@ internal fun SettingsActionRow(
     iconTint: Color? = null,
     titleColor: Color? = null,
     enabled: Boolean = true,
+    leadingBadge: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -496,10 +497,14 @@ internal fun SettingsActionRow(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SettingsIconBadge(
-            icon = icon,
-            tint = if (enabled) resolvedIconTint else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-        )
+        if (leadingBadge != null) {
+            leadingBadge()
+        } else {
+            SettingsIconBadge(
+                icon = icon,
+                tint = if (enabled) resolvedIconTint else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+            )
+        }
         Spacer(modifier = Modifier.width(12.dp))
         Column(
             modifier = Modifier.weight(1f),

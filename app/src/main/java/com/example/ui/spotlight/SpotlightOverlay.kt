@@ -57,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -158,13 +159,14 @@ fun Modifier.spotlightTarget(
                     localBounds.right > 0f &&
                     localBounds.left < vp.width.toFloat()
                 )
-            state.registerTarget(
-                SpotlightTargetInfo(
-                    id = id,
-                    boundsInOverlay = localBounds,
-                    bringIntoViewRequester = requester,
-                    isVisibleInViewport = visibleInVp
-                )
+            state.registerTargetIfChanged(
+                id = id,
+                left = windowBounds.left - origin.x,
+                top = windowBounds.top - origin.y,
+                right = windowBounds.right - origin.x,
+                bottom = windowBounds.bottom - origin.y,
+                bringIntoViewRequester = requester,
+                isVisibleInViewport = visibleInVp
             )
         }
 }
@@ -267,6 +269,8 @@ fun SpotlightTourOverlay(
         )
     }
 
+    val liveTargetCenter by rememberUpdatedState(rawCutoutRect.center)
+
     LaunchedEffect(step.id) {
         val destination = rawCutoutRect.center
         activeLaunchOrigin = lastTargetCenter ?: Offset(
@@ -277,7 +281,7 @@ fun SpotlightTourOverlay(
         sequenceProgress.snapTo(0f)
         sequenceProgress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 720, easing = LinearEasing)
+            animationSpec = tween(durationMillis = 640, easing = LinearEasing)
         )
     }
 
@@ -302,18 +306,18 @@ fun SpotlightTourOverlay(
     }
 
     val cutoutImpactScaleState = animateFloatAsState(
-        targetValue = if (hasImpacted) 1f else 0.72f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        targetValue = if (hasImpacted) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = 460f),
         label = "spotlight_cutout_impact_scale"
     )
     val cardRevealAlphaState = animateFloatAsState(
         targetValue = if (isCardRevealed) 1f else 0f,
-        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
         label = "spotlight_card_reveal_alpha"
     )
     val cardRevealScaleState = animateFloatAsState(
-        targetValue = if (isCardRevealed) 1f else 0.88f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f),
+        targetValue = if (isCardRevealed) 1f else 0.90f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 440f),
         label = "spotlight_card_reveal_scale"
     )
 
@@ -323,8 +327,9 @@ fun SpotlightTourOverlay(
         with(density) { IntSize(296.dp.roundToPx(), 188.dp.roundToPx()) }
     }
 
+    // Solve placement against settled rawCutoutRect (not animatedCutoutRect) to prevent double-spring wobble
     val placement = remember(
-        animatedCutoutRect,
+        rawCutoutRect,
         effectiveTooltipSize,
         state.viewportSize,
         safeLeft,
@@ -333,7 +338,7 @@ fun SpotlightTourOverlay(
         safeBottom
     ) {
         computeTooltipPlacement(
-            cutoutRect = animatedCutoutRect,
+            cutoutRect = rawCutoutRect,
             tooltipSize = effectiveTooltipSize,
             viewportSize = state.viewportSize,
             safeLeft = safeLeft,
@@ -349,7 +354,7 @@ fun SpotlightTourOverlay(
     val animatedCardOffset by animateIntOffsetAsState(
         targetValue = placement.cardOffset,
         animationSpec = spring(
-            dampingRatio = 0.86f,
+            dampingRatio = 0.88f,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "spotlight_card_offset"
@@ -366,8 +371,11 @@ fun SpotlightTourOverlay(
     val cardColor = MaterialTheme.colorScheme.surface
     val cardBorderColor = palette.accent.copy(alpha = 0.45f)
 
-    // Pre-allocated Path reused across draws to guarantee zero per-frame allocations
+    // Pre-allocated Path and Strokes reused across draws to guarantee zero per-frame allocations
     val arrowPath = remember { Path() }
+    val haloGlowStroke = remember { Stroke(width = 7f) }
+    val haloCoreStroke = remember { Stroke(width = 2.6f) }
+    val arrowBorderStroke = remember { Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round) }
 
     Box(
         modifier = modifier
@@ -379,11 +387,11 @@ fun SpotlightTourOverlay(
                 traversalIndex = -1f
             }
     ) {
-        // 1. Hardware-composited Scrim + Touch Blocker + Zero-Allocation BlendMode.Clear Cutout
+        // 1. Hardware-composited Scrim + Touch Blocker + Zero-Allocation BlendMode.Clear Cutout.
+        //    Pulsing halo is separated below so the infinite pulse does NOT redraw this offscreen buffer!
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                // Consume all pointer events behind the tooltip card so background UI cannot be touched or scrolled
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
@@ -399,47 +407,31 @@ fun SpotlightTourOverlay(
             drawRect(color = scrimColor)
 
             val cutoutScale = cutoutImpactScaleState.value
-            val scaledHalfW = (animatedCutoutRect.width * 0.5f) * cutoutScale
-            val scaledHalfH = (animatedCutoutRect.height * 0.5f) * cutoutScale
-            val cutLeft = animatedCutoutRect.center.x - scaledHalfW
-            val cutTop = animatedCutoutRect.center.y - scaledHalfH
-            val cutW = scaledHalfW * 2f
-            val cutH = scaledHalfH * 2f
+            if (cutoutScale > 0.01f) {
+                val scaledHalfW = (animatedCutoutRect.width * 0.5f) * cutoutScale
+                val scaledHalfH = (animatedCutoutRect.height * 0.5f) * cutoutScale
+                val cutLeft = animatedCutoutRect.center.x - scaledHalfW
+                val cutTop = animatedCutoutRect.center.y - scaledHalfH
+                val cutW = scaledHalfW * 2f
+                val cutH = scaledHalfH * 2f
 
-            // Punched transparent spotlight cutout (blooms crisply at rocket impact)
-            drawRoundRect(
-                color = Color.Transparent,
-                topLeft = Offset(cutLeft, cutTop),
-                size = Size(cutW, cutH),
-                cornerRadius = CornerRadius(animatedCornerPx, animatedCornerPx),
-                blendMode = BlendMode.Clear
-            )
-
-            if (hasImpacted) {
-                // Read haloAlphaState strictly inside the Draw phase to avoid recomposition!
-                val pulseAlpha = haloAlphaState.value
+                // Punched transparent spotlight cutout (blooms crisply at rocket impact)
                 drawRoundRect(
-                    color = haloColor.copy(alpha = pulseAlpha * 0.44f),
-                    topLeft = Offset(cutLeft - 4f, cutTop - 4f),
-                    size = Size(cutW + 8f, cutH + 8f),
-                    cornerRadius = CornerRadius(animatedCornerPx + 4f, animatedCornerPx + 4f),
-                    style = Stroke(width = 7f)
-                )
-                drawRoundRect(
-                    color = haloColor.copy(alpha = 0.88f),
+                    color = Color.Transparent,
                     topLeft = Offset(cutLeft, cutTop),
                     size = Size(cutW, cutH),
                     cornerRadius = CornerRadius(animatedCornerPx, animatedCornerPx),
-                    style = Stroke(width = 2.6f)
+                    blendMode = BlendMode.Clear
                 )
             }
 
             val revealAlpha = cardRevealAlphaState.value
-            if (revealAlpha > 0.02f) {
+            val isMeasured = tooltipSize.width > 0 && tooltipSize.height > 0
+            if (revealAlpha > 0.02f && isMeasured) {
                 val cx = animatedCardOffset.x.toFloat()
                 val cy = animatedCardOffset.y.toFloat()
-                val cw = effectiveTooltipSize.width.toFloat()
-                val ch = effectiveTooltipSize.height.toFloat()
+                val cw = tooltipSize.width.toFloat()
+                val ch = tooltipSize.height.toFloat()
                 val anchor = placement.arrowCenterOffsetPx
 
                 arrowPath.reset()
@@ -479,20 +471,51 @@ fun SpotlightTourOverlay(
                 drawPath(
                     path = arrowPath,
                     color = cardBorderColor.copy(alpha = revealAlpha),
-                    style = Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    style = arrowBorderStroke
                 )
             }
         }
 
-        // 2. 3D Origami Paper Rocket Flight & Impact Shatter Layer (draw-phase only — zero recomposition!)
+        // 1b. Lightweight non-offscreen pulsing halo ring so the offscreen cutout stays cached in VRAM
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawSpotlightPaperRocketSequence(
-                progress = sequenceProgress.value,
-                launchOrigin = activeLaunchOrigin,
-                targetCenter = animatedCutoutRect.center,
-                accent = haloColor,
-                buffer = rocketBuffer
-            )
+            val cutoutScale = cutoutImpactScaleState.value
+            if (hasImpacted && cutoutScale > 0.01f) {
+                val scaledHalfW = (animatedCutoutRect.width * 0.5f) * cutoutScale
+                val scaledHalfH = (animatedCutoutRect.height * 0.5f) * cutoutScale
+                val cutLeft = animatedCutoutRect.center.x - scaledHalfW
+                val cutTop = animatedCutoutRect.center.y - scaledHalfH
+                val cutW = scaledHalfW * 2f
+                val cutH = scaledHalfH * 2f
+                val pulseAlpha = haloAlphaState.value
+                drawRoundRect(
+                    color = haloColor.copy(alpha = pulseAlpha * 0.44f),
+                    topLeft = Offset(cutLeft - 4f, cutTop - 4f),
+                    size = Size(cutW + 8f, cutH + 8f),
+                    cornerRadius = CornerRadius(animatedCornerPx + 4f, animatedCornerPx + 4f),
+                    style = haloGlowStroke
+                )
+                drawRoundRect(
+                    color = haloColor.copy(alpha = 0.88f),
+                    topLeft = Offset(cutLeft, cutTop),
+                    size = Size(cutW, cutH),
+                    cornerRadius = CornerRadius(animatedCornerPx, animatedCornerPx),
+                    style = haloCoreStroke
+                )
+            }
+        }
+
+        // 2. 3D Origami Paper Rocket Flight & Impact Shatter Layer (draw-phase only, auto-idle at 1f)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val progress = sequenceProgress.value
+            if (progress < 0.999f) {
+                drawSpotlightPaperRocketSequence(
+                    progress = progress,
+                    launchOrigin = activeLaunchOrigin,
+                    targetCenter = liveTargetCenter,
+                    accent = haloColor,
+                    buffer = rocketBuffer
+                )
+            }
         }
 
         // 3. Physical Ltr Coordinate Box for absoluteOffset + RTL Layout inside Tooltip Card
@@ -526,12 +549,12 @@ fun SpotlightTourOverlay(
                             }
                     ) {
                         AnimatedContent(
-                            targetState = step,
+                            targetState = Pair(step, stepCounterText),
                             transitionSpec = {
-                                fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                fadeIn(tween(170)) togetherWith fadeOut(tween(120))
                             },
                             label = "spotlight_step_content"
-                        ) { activeStep ->
+                        ) { (activeStep, activeCounterText) ->
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -548,7 +571,7 @@ fun SpotlightTourOverlay(
                                         color = palette.accent.copy(alpha = 0.14f)
                                     ) {
                                         Text(
-                                            text = stepCounterText,
+                                            text = activeCounterText,
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = palette.accent,
@@ -560,7 +583,6 @@ fun SpotlightTourOverlay(
 
                                     TextButton(
                                         onClick = { state.skip() },
-                                        enabled = isCardRevealed,
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                         modifier = Modifier
                                             .heightIn(min = 48.dp)
@@ -569,7 +591,9 @@ fun SpotlightTourOverlay(
                                         Text(
                                             text = stringResource(R.string.spotlight_skip),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -614,7 +638,8 @@ fun SpotlightTourOverlay(
                                         ) {
                                             Text(
                                                 text = stringResource(R.string.spotlight_previous),
-                                                maxLines = 1
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         Spacer(modifier = Modifier.weight(1f))
@@ -637,7 +662,8 @@ fun SpotlightTourOverlay(
                                             Text(
                                                 text = stringResource(R.string.spotlight_finish),
                                                 fontWeight = FontWeight.Bold,
-                                                maxLines = 1
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     } else {
@@ -657,7 +683,8 @@ fun SpotlightTourOverlay(
                                             Text(
                                                 text = stringResource(R.string.spotlight_next),
                                                 fontWeight = FontWeight.Bold,
-                                                maxLines = 1
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }

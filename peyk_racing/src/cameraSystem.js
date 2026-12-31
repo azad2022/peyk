@@ -59,8 +59,8 @@ export class CameraController {
       ? (60 + speedNorm * 16 + (vehicle.nitroActive ? 6 : 0))
       : (this.mode === 1 ? 66 + speedNorm * 12 : 68 + speedNorm * 8);
 
-    const nextFov = this.camera.fov + (desiredFov - this.camera.fov) * (1 - Math.exp(-8 * dtSec));
-    if (Math.abs(nextFov - this.camera.fov) > 0.05) {
+    const nextFov = this.camera.fov + (desiredFov - this.camera.fov) * (1 - Math.exp(-7 * dtSec));
+    if (Math.abs(nextFov - this.camera.fov) > 0.35) {
       this.camera.fov = nextFov;
       this.camera.updateProjectionMatrix();
     }
@@ -111,24 +111,31 @@ export class CameraController {
       );
     }
 
-    if (!this.initialized || this.mode !== 0) {
+    if (!this.initialized) {
       this.pos.copy(targetPos);
       this.look.copy(targetLook);
       this.initialized = true;
+    } else if (this.mode !== 0) {
+      const rigidSmooth = 1 - Math.exp(-22 * dtSec);
+      this.pos.lerp(targetPos, rigidSmooth);
+      this.look.lerp(targetLook, rigidSmooth);
     } else {
-      const followRate = 1 - Math.exp(-9.5 * dtSec);
-      const lookRate = 1 - Math.exp(-14 * dtSec);
+      const followRate = 1 - Math.exp(-10.5 * dtSec);
+      const lookRate = 1 - Math.exp(-15 * dtSec);
       this.pos.lerp(targetPos, followRate);
       this.look.lerp(targetLook, lookRate);
     }
 
-    // Impact shake
-    this.shake = Math.max(0, this.shake - dtSec * 2.8);
-    const sAmt = Math.max(this.shake, vehicle.lastImpactImpulse * 0.032, vehicle.offroadFactor > 0.3 && vehicle.speedMs > 10 ? 0.035 : 0);
-    const jx = sAmt > 0.005 ? (Math.random() - 0.5) * sAmt * 0.7 : 0;
-    const jy = sAmt > 0.005 ? (Math.random() - 0.5) * sAmt * 0.5 : 0;
+    // Impact shake (kept subtle and smooth on mobile)
+    this.shake = Math.max(0, this.shake - dtSec * 3.2);
+    const impactShake = vehicle.lastImpactImpulse > 2.4 ? vehicle.lastImpactImpulse * 0.018 : 0;
+    const offroadShake = (vehicle.offroadFactor > 0.35 && vehicle.speedMs > 12) ? 0.014 : 0;
+    const sAmt = Math.min(0.28, Math.max(this.shake, impactShake, offroadShake));
+    const jx = sAmt > 0.004 ? (Math.random() - 0.5) * sAmt * 0.65 : 0;
+    const jy = sAmt > 0.004 ? (Math.random() - 0.5) * sAmt * 0.45 : 0;
+    const jz = sAmt > 0.004 ? (Math.random() - 0.5) * sAmt * 0.35 : 0;
 
-    this.camera.position.set(this.pos.x + jx, this.pos.y + jy, this.pos.z);
+    this.camera.position.set(this.pos.x + jx, this.pos.y + jy, this.pos.z + jz);
     this.camera.lookAt(this.look);
   }
 

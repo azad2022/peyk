@@ -77,7 +77,7 @@ function makeRoadTexture(surface) {
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
+  tex.anisotropy = 2;
   tex.userData = { cached: true };
   ENV_TEX_CACHE.road[surface] = tex;
   return tex;
@@ -470,7 +470,7 @@ export function buildTrackEnvironment(track, weather, quality = 'medium') {
   }
 
   // 7) Sculpted Terrain Mesh outside road corridor (fast coarse-to-fine track lookup)
-  const terrainRes = quality === 'low' ? 28 : (quality === 'high' ? 54 : 40);
+  const terrainRes = quality === 'low' ? 24 : (quality === 'high' ? 46 : 32);
   const terrainSize = 1150;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, terrainRes, terrainRes);
   terrainGeo.rotateX(-Math.PI / 2);
@@ -533,7 +533,7 @@ export function buildTrackEnvironment(track, weather, quality = 'medium') {
   }
 
   // 8) Track-themed Instanced Props (Trees / Palms / Rocks / Buildings / Streetlights)
-  const propBudget = quality === 'low' ? 0.45 : (quality === 'high' ? 1.05 : 0.72);
+  const propBudget = quality === 'low' ? 0.35 : (quality === 'high' ? 0.90 : 0.55);
   const seedRand = (() => {
     let s = track.id.length * 1337 + 42;
     return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
@@ -691,7 +691,7 @@ export function createParticleSystem(weather, track, quality = 'medium') {
   // Rain streaks
   let rainMesh = null;
   let rainPositions = null;
-  const rainCount = weather.rainIntensity > 0 ? Math.floor(420 * scale) : 0;
+  const rainCount = weather.rainIntensity > 0 ? Math.floor(220 * scale) : 0;
   if (rainCount > 0) {
     rainPositions = new Float32Array(rainCount * 6);
     for (let i = 0; i < rainCount; i++) {
@@ -707,14 +707,14 @@ export function createParticleSystem(weather, track, quality = 'medium') {
     }
     const rGeo = new THREE.BufferGeometry();
     rGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
-    const rMat = new THREE.LineBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.45 });
+    const rMat = new THREE.LineBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.42 });
     rainMesh = new THREE.LineSegments(rGeo, rMat);
     rainMesh.frustumCulled = false;
     group.add(rainMesh);
   }
 
   // Smoke / dust pool
-  const dustCount = Math.floor(130 * scale);
+  const dustCount = Math.floor(85 * scale);
   const dustPos = new Float32Array(dustCount * 3);
   const dustVel = new Float32Array(dustCount * 3);
   const dustLife = new Float32Array(dustCount);
@@ -734,7 +734,7 @@ export function createParticleSystem(weather, track, quality = 'medium') {
   group.add(dustPoints);
 
   // Sparks pool
-  const sparkCount = Math.floor(48 * scale);
+  const sparkCount = Math.floor(32 * scale);
   const sparkPos = new Float32Array(sparkCount * 3);
   const sparkVel = new Float32Array(sparkCount * 3);
   const sparkLife = new Float32Array(sparkCount);

@@ -26,6 +26,13 @@ val IranYekanXFontFamily = FontFamily(
     Font(R.font.yekanbakhfanum_extrablack, FontWeight.Black)
 )
 
+val DeveloperDisplayFontFamily = FontFamily(
+    Font(R.font.chakra_petch, FontWeight.Normal),
+    Font(R.font.chakra_petch, FontWeight.Medium),
+    Font(R.font.chakra_petch, FontWeight.SemiBold),
+    Font(R.font.chakra_petch, FontWeight.Bold)
+)
+
 val Typography = Typography(
     displayLarge = TextStyle(
         fontFamily = YekanBakhDisplayFontFamily,

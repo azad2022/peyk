@@ -316,14 +316,24 @@ class PluginWebViewRuntime(
 
     fun onPause() {
         if (!isDestroyed) {
-            runCatching { webView?.onPause() }
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    webView?.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, false)
+                }
+                webView?.onPause()
+            }
             lifecycleController.markPaused()
         }
     }
 
     fun onResume() {
         if (!isDestroyed) {
-            runCatching { webView?.onResume() }
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    webView?.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                }
+                webView?.onResume()
+            }
             lifecycleController.markResumed()
         }
     }
@@ -369,11 +379,14 @@ class PluginWebViewRuntime(
                 view.webViewClient = WebViewClient()
                 (view.parent as? ViewGroup)?.removeView(view)
                 view.removeAllViews()
-                view.destroy()
+            }
+            // Always defer destroy() to the next main-loop tick to prevent re-entrant Chromium
+            // teardown crashes inside AndroidView.onRelease or onRenderProcessGone.
+            Handler(Looper.getMainLooper()).post {
+                runCatching { view.destroy() }
             }
         }
-        // Always defer destroy() when Chromium is unwinding onRenderProcessGone to avoid re-entrant teardown crashes
-        if (rendererAlreadyGone || Looper.myLooper() != Looper.getMainLooper()) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
             Handler(Looper.getMainLooper()).post { detachAndDestroy() }
         } else {
             detachAndDestroy()

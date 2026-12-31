@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
 import com.example.data.local.InstalledGameEntity
 import com.example.games.ActiveGameSession
+import com.example.games.BUNDLED_PEYK_MENSCH_ID
+import com.example.games.BUNDLED_PEYK_MENSCH_VERSION
 import com.example.games.BUNDLED_PEYK_RACING_ID
 import com.example.games.BUNDLED_PEYK_RACING_VERSION
 import com.example.games.BUILT_IN_CHESS_ID
@@ -51,6 +53,7 @@ class GamesViewModel(
                 container.gamePackageManager.installStarterExampleGame()
             }
             ensureBundledPeykRacingInstalled()
+            ensureBundledPeykMenschInstalled()
         }
     }
 
@@ -61,6 +64,15 @@ class GamesViewModel(
             return existing
         }
         return container.gamePackageManager.installBundledPeykRacingGame().getOrNull()
+    }
+
+    private suspend fun ensureBundledPeykMenschInstalled(): InstalledGameEntity? {
+        val existing = container.gamePackageManager.getGame(BUNDLED_PEYK_MENSCH_ID)
+        val entryExists = existing != null && File(existing.extractDir, existing.entryPoint).exists()
+        if (existing != null && existing.version == BUNDLED_PEYK_MENSCH_VERSION && entryExists) {
+            return existing
+        }
+        return container.gamePackageManager.installBundledPeykMenschGame().getOrNull()
     }
 
     val uiState: StateFlow<GamesHubUiState> = combine(
@@ -304,6 +316,27 @@ class GamesViewModel(
             isImporting.value = false
             if (installed == null) {
                 feedbackMessage.value = "خطا در آماده‌سازی بسته بازی پیک ریسینگ."
+                return@launch
+            }
+            launchCustomGame(installed, multiplayer, chatId, onSessionReady)
+        }
+    }
+
+    fun launchBundledPeykMensch(
+        multiplayer: Boolean,
+        chatId: String?,
+        onSessionReady: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            if (multiplayer && !container.transportEngine.connection.value.isSocketConnected) {
+                feedbackMessage.value = "ابتدا از تب «دستگاه‌های نزدیک» به یک گوشی متصل شوید یا حالت تک‌نفره/چندنفره روی یک گوشی را اجرا کنید."
+                return@launch
+            }
+            isImporting.value = true
+            val installed = ensureBundledPeykMenschInstalled()
+            isImporting.value = false
+            if (installed == null) {
+                feedbackMessage.value = "خطا در آماده‌سازی بسته بازی منچ سه‌بعدی."
                 return@launch
             }
             launchCustomGame(installed, multiplayer, chatId, onSessionReady)

@@ -38,8 +38,8 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Settings as SettingsIcon
+import androidx.compose.foundation.Image
 import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.StarRate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,9 +60,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -70,6 +74,7 @@ import com.example.data.local.PeykDatabase
 import com.example.ui.components.AnimatedDrawerRocket3DIcon
 import com.example.ui.components.PeerAvatar
 import com.example.ui.theme.AppDarkMode
+import com.example.ui.theme.DeveloperDisplayFontFamily
 import com.example.ui.theme.LocalChatPalette
 import com.example.ui.theme.OnlineGreen
 import com.example.ui.viewmodel.HomeUiState
@@ -394,7 +399,13 @@ internal fun HomeDrawerContent(
                 NavigationDrawerItem(
                     label = { Text(stringResource(R.string.rate_bazaar_drawer_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     selected = false,
-                    icon = { Icon(Icons.Filled.StarRate, contentDescription = null) },
+                    icon = {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_cafe_bazaar),
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
                     shape = RoundedCornerShape(14.dp),
                     colors = drawerItemColors,
                     onClick = {
@@ -454,10 +465,30 @@ internal fun HomeDrawerContent(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Developer: Azad Azerakhsh",
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = buildAnnotatedString {
+                        withStyle(
+                            SpanStyle(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.2.sp
+                            )
+                        ) {
+                            append("Developer: ")
+                        }
+                        withStyle(
+                            SpanStyle(
+                                color = palette.accent,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp
+                            )
+                        ) {
+                            append("Azad Azerakhsh")
+                        }
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = DeveloperDisplayFontFamily,
+                        fontSize = 13.sp
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)

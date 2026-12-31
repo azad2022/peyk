@@ -18,7 +18,7 @@ export const DEFAULT_PROFILE = {
   transmissionMode: 'auto',
   controlMode: 'buttons', // 'buttons' | 'slider'
   quality: 'medium', // 'low' | 'medium' | 'high'
-  volume: 0.78,
+  volume: 0.62,
   hapticsEnabled: true,
   cameraMode: 0, // 0 chase, 1 hood, 2 cockpit
   completedRaces: 0,

@@ -68,6 +68,7 @@ export class RaceSession {
     this._fpsSmoothed = 60;
     this._fpsEvalTimer = 0;
     this._allStatesScratch = [];
+    this._hudPositionsScratch = [];
   }
 
   start(config) {
@@ -184,7 +185,8 @@ export class RaceSession {
         state,
         mesh,
         aiBrain,
-        fallbackAiBrain: createAiBrain(getDifficultyById('medium'), idx)
+        fallbackAiBrain: createAiBrain(getDifficultyById('medium'), idx),
+        hudColor: mesh.paintMat.color.getStyle()
       };
       if (entry.isLocal) this.playerVehicle = obj;
       return obj;
@@ -361,11 +363,11 @@ export class RaceSession {
       this.multiplayer.sendLocalInput({ ...localInput, shiftUp: pendingShift > 0, shiftDown: pendingShift < 0 }, this.playerVehicle.state.lightsOn, nowMs);
     }
 
-    // 120 Hz fixed-timestep simulation (Host or Offline)
+    // 60 Hz fixed-timestep simulation (Host or Offline) — capped to 3 substeps to prevent FPS spiral
     if (!isMpClient && this.phase === 'racing') {
-      this.accumulator += frameDt;
+      this.accumulator = Math.min(this.accumulator + frameDt, PHYSICS_DT * 3);
       let steps = 0;
-      while (this.accumulator >= PHYSICS_DT && steps < 8) {
+      while (this.accumulator >= PHYSICS_DT && steps < 3) {
         this.raceTimeMs += PHYSICS_DT * 1000;
         this._stepPhysicsSubstep(localInput, PHYSICS_DT);
         this.accumulator -= PHYSICS_DT;
@@ -415,8 +417,8 @@ export class RaceSession {
     // Render frame
     this.gameRenderer.renderer.render(this.scene, this.cameraCtrl.camera);
 
-    // Throttled HUD updates (~20 Hz keeps DOM snappy without hurting FPS)
-    if (nowMs - this._lastHudAt >= 50) {
+    // Throttled HUD updates (~13 Hz keeps DOM crisp without hurting WebGL frame pacing)
+    if (nowMs - this._lastHudAt >= 75) {
       this._lastHudAt = nowMs;
       this.onHudUpdate?.(this.getHudSnapshot());
     }
@@ -547,8 +549,25 @@ export class RaceSession {
       transmissionMode: pv.transmissionMode,
       fps: Math.round(this._fpsSmoothed),
       standings,
-      positions: this.vehicles.map((v) => ({ x: v.state.x, z: v.state.z, isLocal: v.isLocal, color: v.mesh.paintMat.color.getStyle() }))
+      positions: this._getHudPositions()
     };
+  }
+
+  _getHudPositions() {
+    const out = this._hudPositionsScratch;
+    out.length = this.vehicles.length;
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (!out[i]) {
+        out[i] = { x: v.state.x, z: v.state.z, isLocal: v.isLocal, color: v.hudColor };
+      } else {
+        out[i].x = v.state.x;
+        out[i].z = v.state.z;
+        out[i].isLocal = v.isLocal;
+        out[i].color = v.hudColor;
+      }
+    }
+    return out;
   }
 
   dispose() {

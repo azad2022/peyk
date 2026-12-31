@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.InstalledGameEntity
+import com.example.games.BUNDLED_PEYK_MENSCH_ID
 import com.example.games.BUNDLED_PEYK_RACING_ID
 import com.example.games.PeykGameStandardSpec
 import com.example.ui.components.PeykCenterNoticeHost
@@ -98,6 +99,7 @@ fun GamesHubScreen(
     onLaunchChess: (GameLaunchMode) -> Unit = {},
     onLaunchChuzan: (GameLaunchMode) -> Unit = {},
     onLaunchPeykRacing: (multiplayer: Boolean) -> Unit = {},
+    onLaunchPeykMensch: (multiplayer: Boolean) -> Unit = {},
     completedSpotlightSections: Set<String> = emptySet(),
     isPreferencesHydrated: Boolean = false,
     onCompleteSpotlightSection: (String) -> Unit = {}
@@ -124,10 +126,10 @@ fun GamesHubScreen(
                 visibleInfo.offset >= safeStart &&
                 (visibleInfo.offset + visibleInfo.size) <= safeEnd
             if (!alreadyComfortablyVisible) {
-                listState.animateScrollToItem(index = targetIndex)
-                if (targetIndex > 0) {
-                    listState.animateScrollBy(-topBreathingPx.toFloat())
-                }
+                listState.animateScrollToItem(
+                    index = targetIndex,
+                    scrollOffset = if (targetIndex > 0) -topBreathingPx else 0
+                )
             }
         }
     }
@@ -298,6 +300,18 @@ fun GamesHubScreen(
                 )
             }
 
+            // 1b. Flagship 3D Mensch Card (bundled .peykgame package, WebGL2, 1-4 players)
+            item {
+                val menschGame = uiState.installedGames.firstOrNull { it.gameId == BUNDLED_PEYK_MENSCH_ID }
+                FeaturedPeykMenschCard(
+                    accent = palette.accent,
+                    installedGame = menschGame,
+                    onLaunchSolo = { onLaunchPeykMensch(false) },
+                    onLaunchMultiplayer = { onLaunchPeykMensch(true) },
+                    onShare = menschGame?.let { game -> { onShareInstalledGame(game) } }
+                )
+            }
+
             // 2. Traditional Kurdish Chuzan Card (24-point 3-square board, Red vs Blue, Wi-Fi Direct / AI / Local)
             item {
                 FeaturedChuzanCard(
@@ -326,7 +340,9 @@ fun GamesHubScreen(
             }
 
             // 3. Installed Custom Games Library Header
-            val extraInstalledGames = uiState.installedGames.filterNot { it.gameId == BUNDLED_PEYK_RACING_ID }
+            val extraInstalledGames = uiState.installedGames.filterNot {
+                it.gameId == BUNDLED_PEYK_RACING_ID || it.gameId == BUNDLED_PEYK_MENSCH_ID
+            }
             item {
                 Row(
                     modifier = Modifier

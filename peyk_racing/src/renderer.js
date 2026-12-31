@@ -5,9 +5,9 @@
 import * as THREE from '../libs/three.module.js';
 
 export const QUALITY_PRESETS = {
-  low: { label: 'روان (گوشی ضعیف)', maxDpr: 0.85, shadows: false, shadowSize: 512, farPlane: 560, envIntensity: 0.9 },
-  medium: { label: 'متعادل (پیشنهادی)', maxDpr: 1.0, shadows: true, shadowSize: 512, farPlane: 850, envIntensity: 1.15 },
-  high: { label: 'بالا (گرافیک کامل)', maxDpr: 1.5, shadows: true, shadowSize: 1024, farPlane: 1100, envIntensity: 1.35 }
+  low: { label: 'روان (گوشی ضعیف)', maxDpr: 0.78, shadows: false, shadowSize: 512, farPlane: 480, envIntensity: 0.88 },
+  medium: { label: 'متعادل (پیشنهادی)', maxDpr: 0.95, shadows: false, shadowSize: 512, farPlane: 720, envIntensity: 1.12 },
+  high: { label: 'بالا (گرافیک کامل)', maxDpr: 1.25, shadows: true, shadowSize: 512, farPlane: 960, envIntensity: 1.30 }
 };
 
 export function createGameRenderer(canvas, quality = 'medium', onContextLost, onContextRestored) {
@@ -15,9 +15,11 @@ export function createGameRenderer(canvas, quality = 'medium', onContextLost, on
   let backendName = 'WebGL2';
   const presetInit = QUALITY_PRESETS[quality] || QUALITY_PRESETS.medium;
   const attempts = [
-    { label: 'WebGL2', ctor: THREE.WebGLRenderer, opts: { canvas, antialias: quality === 'high', powerPreference: 'high-performance', preserveDrawingBuffer: false, stencil: false } },
-    { label: 'WebGL2-safe', ctor: THREE.WebGLRenderer, opts: { canvas, antialias: false, powerPreference: 'default', preserveDrawingBuffer: false, stencil: false } },
-    { label: 'WebGL1', ctor: THREE.WebGL1Renderer, opts: { canvas, antialias: false, powerPreference: 'default', preserveDrawingBuffer: false, stencil: false } }
+    { label: 'WebGL2', ctor: THREE.WebGLRenderer, opts: { canvas, antialias: quality === 'high', powerPreference: 'default', preserveDrawingBuffer: false, stencil: false, failIfMajorPerformanceCaveat: false } },
+    { label: 'WebGL2-safe', ctor: THREE.WebGLRenderer, opts: { canvas, antialias: false, powerPreference: 'default', preserveDrawingBuffer: false, stencil: false, failIfMajorPerformanceCaveat: false } },
+    ...(typeof THREE.WebGL1Renderer === 'function'
+      ? [{ label: 'WebGL1', ctor: THREE.WebGL1Renderer, opts: { canvas, antialias: false, powerPreference: 'default', preserveDrawingBuffer: false, stencil: false, failIfMajorPerformanceCaveat: false } }]
+      : [])
   ];
 
   let lastErr = null;
@@ -73,7 +75,7 @@ export function createGameRenderer(canvas, quality = 'medium', onContextLost, on
   function applyPixelRatio() {
     const preset = QUALITY_PRESETS[currentQuality] || QUALITY_PRESETS.medium;
     const baseDpr = Math.min(window.devicePixelRatio || 1, preset.maxDpr);
-    const finalDpr = Math.max(0.65, baseDpr * adaptiveScale);
+    const finalDpr = Math.max(0.60, baseDpr * adaptiveScale);
     renderer.setPixelRatio(finalDpr);
     const { w, h } = safeSize();
     renderer.setSize(w, h, false);
@@ -89,11 +91,11 @@ export function createGameRenderer(canvas, quality = 'medium', onContextLost, on
   }
 
   function stepAdaptiveScale(avgFps) {
-    if (avgFps < 26 && adaptiveScale > 0.72) {
-      adaptiveScale = Math.max(0.70, adaptiveScale - 0.14);
+    if (avgFps < 42 && adaptiveScale > 0.64) {
+      adaptiveScale = Math.max(0.62, adaptiveScale - 0.12);
       applyPixelRatio();
-    } else if (avgFps > 54 && adaptiveScale < 1.0) {
-      adaptiveScale = Math.min(1.0, adaptiveScale + 0.08);
+    } else if (avgFps > 56 && adaptiveScale < 1.0) {
+      adaptiveScale = Math.min(1.0, adaptiveScale + 0.06);
       applyPixelRatio();
     }
   }

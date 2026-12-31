@@ -958,7 +958,9 @@ export function updateVehicleVisual(meshObj, state, timeSec = 0) {
   headlightMat.emissiveIntensity = state.lightsOn ? 3.2 : 0.45;
   if (spotLights) {
     spotLights.forEach((sl) => {
-      sl.intensity = state.lightsOn ? 90 : 0;
+      const on = !!state.lightsOn;
+      sl.visible = on;
+      sl.intensity = on ? 90 : 0;
     });
   }
   tailLightMat.emissiveIntensity = state.isBraking ? 5.0 : (state.lightsOn ? 1.8 : 0.65);

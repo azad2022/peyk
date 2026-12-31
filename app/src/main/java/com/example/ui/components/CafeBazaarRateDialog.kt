@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarRate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -45,6 +44,7 @@ import com.example.R
 import com.example.ui.theme.LocalChatPalette
 
 private val RatingStarGold = Color(0xFFFFB300)
+private val CafeBazaarGreen = Color(0xFF0EA960)
 
 /**
  * Gentle, CafeBazaar-compliant rating invitation dialog.
@@ -152,19 +152,27 @@ fun CafeBazaarRateDialog(
                     onClick = onRateNow,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.accent,
-                        contentColor = palette.onAccent
+                        containerColor = CafeBazaarGreen,
+                        contentColor = Color.White
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .testTag("rate_bazaar_confirm_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.StarRate,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color.White),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_cafe_bazaar),
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.rate_bazaar_action_rate),

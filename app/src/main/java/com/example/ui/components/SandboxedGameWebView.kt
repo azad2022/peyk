@@ -320,8 +320,20 @@ fun SandboxedGameWebView(
             val observer = LifecycleEventObserver { _, event ->
                 if (!destroyedWebViews.contains(wv)) {
                     when (event) {
-                        Lifecycle.Event.ON_PAUSE -> runCatching { wv.onPause() }
-                        Lifecycle.Event.ON_RESUME -> runCatching { wv.onResume() }
+                        Lifecycle.Event.ON_PAUSE -> runCatching {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                // Keep bound without waiving visibility to avoid LMKD SIGKILL (code -1)
+                                // on transient pauses, overlays, or orientation transitions.
+                                wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, false)
+                            }
+                            wv.onPause()
+                        }
+                        Lifecycle.Event.ON_RESUME -> runCatching {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                            }
+                            wv.onResume()
+                        }
                         else -> Unit
                     }
                 }
@@ -339,6 +351,8 @@ fun SandboxedGameWebView(
             isDisposed = true
             isPageLoaded = false
             pendingEvents.clear()
+            pendingReloadRunnable?.let(mainHandler::removeCallbacks)
+            pendingReloadRunnable = null
             destroyWebViewSafely(webViewRef, rendererAlreadyGone = false)
             webViewRef = null
         }
@@ -401,7 +415,9 @@ fun SandboxedGameWebView(
                 Button(
                     onClick = {
                         renderCrashCount = 0
-                        useSoftwareLayer = true
+                        val isWebGlGame = session.renderer.equals("webgl2", ignoreCase = true) ||
+                            session.renderer.equals("webgl", ignoreCase = true)
+                        useSoftwareLayer = !isWebGlGame
                         hasFatalRendererFailure = false
                         reloadGeneration += 1
                     },
@@ -429,9 +445,7 @@ fun SandboxedGameWebView(
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("sandbox_game_webview"),
-                    update = { wv ->
-                        wv.setBackgroundColor(android.graphics.Color.BLACK)
-                    },
+                    update = { _ -> },
                     onRelease = { releasedWebView ->
                         isDisposed = true
                         isPageLoaded = false
@@ -445,6 +459,7 @@ fun SandboxedGameWebView(
                             webViewRef = this
                             isDisposed = false
                             isPageLoaded = false
+                            setBackgroundColor(android.graphics.Color.BLACK)
                             isFocusableInTouchMode = true
                             overScrollMode = View.OVER_SCROLL_NEVER
                             isVerticalScrollBarEnabled = false
@@ -452,9 +467,13 @@ fun SandboxedGameWebView(
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
                             }
-                            // Hardware acceleration by default for smooth 60/120fps WebGL2 & Canvas2D games
+                            val isWebGlGame = session.renderer.equals("webgl2", ignoreCase = true) ||
+                                session.renderer.equals("webgl", ignoreCase = true)
+                            // Leave LAYER_TYPE_NONE for hardware-accelerated WebView compositing (avoid forcing
+                            // LAYER_TYPE_HARDWARE, which double-allocates an HWUI FBO over WebGL2 and can trigger
+                            // Chromium renderer crashes). Fall back to software only for 2D after a renderer exit.
                             setLayerType(
-                                if (useSoftwareLayer) View.LAYER_TYPE_SOFTWARE else View.LAYER_TYPE_HARDWARE,
+                                if (useSoftwareLayer && !isWebGlGame) View.LAYER_TYPE_SOFTWARE else View.LAYER_TYPE_NONE,
                                 null
                             )
 
@@ -611,10 +630,14 @@ fun SandboxedGameWebView(
                                     }
                                     destroyWebViewSafely(view, rendererAlreadyGone = true)
                                     mainHandler.post {
-                                        useSoftwareLayer = true
+                                        val isWebGlGame = session.renderer.equals("webgl2", ignoreCase = true) ||
+                                            session.renderer.equals("webgl", ignoreCase = true)
+                                        if (!isWebGlGame) {
+                                            useSoftwareLayer = true
+                                        }
                                         val canAutoRecover = isScreenActive &&
                                             lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
-                                            renderCrashCount < 2
+                                            renderCrashCount < 1
                                         if (canAutoRecover) {
                                             pendingReloadRunnable?.let(mainHandler::removeCallbacks)
                                             val recoveryTask = Runnable {
@@ -625,7 +648,7 @@ fun SandboxedGameWebView(
                                                 }
                                             }
                                             pendingReloadRunnable = recoveryTask
-                                            mainHandler.postDelayed(recoveryTask, 500L)
+                                            mainHandler.postDelayed(recoveryTask, 800L)
                                         } else if (isScreenActive) {
                                             hasFatalRendererFailure = true
                                         }
@@ -646,26 +669,31 @@ fun SandboxedGameWebView(
 private fun destroyWebViewSafely(webView: WebView?, rendererAlreadyGone: Boolean) {
     if (webView == null) return
     if (!destroyedWebViews.add(webView)) return
-    val teardown = {
+    val detachAndDestroy = {
         runCatching {
             if (!rendererAlreadyGone) {
                 webView.stopLoading()
                 webView.onPause()
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-                WebViewCompat.removeWebMessageListener(webView, "PeykGamePort")
+                runCatching {
+                    WebViewCompat.removeWebMessageListener(webView, "PeykGamePort")
+                }
             }
             webView.webChromeClient = null
             webView.webViewClient = WebViewClient()
             (webView.parent as? ViewGroup)?.removeView(webView)
             webView.removeAllViews()
-            webView.destroy()
+        }
+        // Always defer destroy() to the next main-loop tick to prevent re-entrant Chromium
+        // teardown crashes inside AndroidView.onRelease or onRenderProcessGone.
+        Handler(Looper.getMainLooper()).post {
+            runCatching { webView.destroy() }
         }
     }
-    // Always defer destroy() when Chromium is unwinding onRenderProcessGone to avoid re-entrant crashes
-    if (rendererAlreadyGone || Looper.myLooper() != Looper.getMainLooper()) {
-        Handler(Looper.getMainLooper()).post { teardown() }
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+        Handler(Looper.getMainLooper()).post { detachAndDestroy() }
     } else {
-        teardown()
+        detachAndDestroy()
     }
 }

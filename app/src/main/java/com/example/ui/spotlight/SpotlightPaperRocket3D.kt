@@ -191,6 +191,13 @@ private val ROCKET_SUN_DIR = RocketVec3(-0.35f, -0.75f, 0.56f).normalized()
 private val ROCKET_SLATE_SHADE = Color(0xFF475569)
 private val ROCKET_FACET_STROKE = Stroke(width = 1.45f, join = StrokeJoin.Round)
 private val ROCKET_KEEL_DARK = Color(0xFF0C4A6E)
+private val ROCKET_LOCK_RETICLE_STROKE = Stroke(width = 2.4f)
+private val ROCKET_SHARD_EDGE_STROKE = Stroke(width = 1.1f, join = StrokeJoin.Round)
+private val ROCKET_GLOW_CYAN = Color(0xFF38BDF8)
+private val ROCKET_SHARD_LIGHT = Color(0xFFF8FAFC)
+private val ROCKET_SHARD_SLATE = Color(0xFF94A3B8)
+private val ROCKET_SHARD_BLUE_DARK = Color(0xFF0284C7)
+private val ROCKET_SHARD_BLUE_LIGHT = Color(0xFFE0F2FE)
 
 internal fun DrawScope.drawOrigamiPaperRocketMesh(
     centerWorld: RocketVec3,
@@ -355,9 +362,11 @@ internal fun DrawScope.drawSpotlightPaperRocketSequence(
     accent: Color,
     buffer: RocketStageScratchBuffer
 ) {
+    if (progress >= 0.999f) return
     val w = size.width
     val h = size.height
-    val glowCyan = Color(0xFF38BDF8)
+    if (w <= 1f || h <= 1f) return
+    val glowCyan = ROCKET_GLOW_CYAN
 
     if (progress < ROCKET_IMPACT_FRACTION) {
         val flightU = (progress / ROCKET_IMPACT_FRACTION).coerceIn(0f, 1f)
@@ -370,7 +379,7 @@ internal fun DrawScope.drawSpotlightPaperRocketSequence(
                 color = glowCyan.copy(alpha = 0.45f * lockProgress),
                 radius = lockR,
                 center = targetCenter,
-                style = Stroke(width = 2.4f)
+                style = ROCKET_LOCK_RETICLE_STROKE
             )
             drawCircle(
                 color = Color.White.copy(alpha = 0.65f * lockProgress),
@@ -551,9 +560,9 @@ internal fun DrawScope.drawSpotlightPaperRocketSequence(
 
             val shadeMix = (0.35f + 0.65f * abs(cosX * cosY)).coerceIn(0f, 1f)
             val baseColor = when (shard.colorRole) {
-                0 -> lerp(Color(0xFF94A3B8), Color(0xFFF8FAFC), shadeMix)
-                1 -> lerp(Color(0xFF0284C7), glowCyan, shadeMix)
-                else -> lerp(accent.copy(alpha = 0.8f), Color(0xFFE0F2FE), shadeMix)
+                0 -> lerp(ROCKET_SHARD_SLATE, ROCKET_SHARD_LIGHT, shadeMix)
+                1 -> lerp(ROCKET_SHARD_BLUE_DARK, glowCyan, shadeMix)
+                else -> lerp(accent.copy(alpha = 0.8f), ROCKET_SHARD_BLUE_LIGHT, shadeMix)
             }.copy(alpha = fadeOut)
 
             path.reset()
@@ -565,7 +574,7 @@ internal fun DrawScope.drawSpotlightPaperRocketSequence(
             drawPath(
                 path = path,
                 color = Color.White.copy(alpha = fadeOut * 0.65f),
-                style = Stroke(width = 1.1f, join = StrokeJoin.Round)
+                style = ROCKET_SHARD_EDGE_STROKE
             )
         }
 
