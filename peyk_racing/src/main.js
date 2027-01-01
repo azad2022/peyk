@@ -7,7 +7,10 @@
 import * as THREE from '../libs/three.module.js';
 import {
   AI_DIFFICULTIES,
+  CAREER_EVENTS,
+  CAR_COSTS,
   CARS,
+  ENGINE_COSTS,
   ENGINES,
   PAINTS,
   RIMS,
@@ -17,6 +20,7 @@ import {
   getEngineById,
   getPaintByHexOrId,
   getRimById,
+  getTrackById,
   isEngineCompatible
 } from './data.js';
 import { createGameRenderer, QUALITY_PRESETS } from './renderer.js';
@@ -25,7 +29,17 @@ import { AudioEngine } from './audioSystem.js';
 import { InputController } from './controls.js';
 import { GarageScene, drawDynoChart } from './garage.js';
 import { RaceSession } from './raceManager.js';
-import { DEFAULT_PROFILE, loadProfile, recordRaceResult, saveProfile } from './storage.js';
+import {
+  DEFAULT_PROFILE,
+  isItemUnlocked,
+  loadGhost,
+  loadProfile,
+  recordRaceResult,
+  recordSectorBest,
+  saveGhost,
+  saveProfile,
+  tryUnlockItem
+} from './storage.js';
 import { MultiplayerManager } from './multiplayer.js';
 
 const $ = (id) => document.getElementById(id);
@@ -82,6 +96,12 @@ class PeykRacingApp {
       onToggleLights: () => {
         this.race.toggleLights();
       },
+      onResetVehicle: () => {
+        if (this.activeView === 'race') {
+          this.race.resetPlayerToTrack();
+          showToast('خودرو به مرکز مسیر بازگشت', 1400);
+        }
+      },
       onPauseToggle: () => {
         if (this.activeView !== 'race') return;
         if (this.race.phase === 'paused') this._resumeRace();
@@ -96,17 +116,35 @@ class PeykRacingApp {
       onRemoteState: (pkt, isPatch) => this.race.applyRemoteSnapshot(pkt, isPatch),
       onPlayerDisconnected: () => showToast('یک بازیکن موقتاً قطع شد — خودرو به‌صورت شبح ادامه می‌دهد'),
       onPlayerReconnected: () => showToast('بازیکن دوباره متصل شد!'),
-      onPlayerLeft: () => showToast('یک بازیکن مسابقه را ترک کرد')
+      onPlayerLeft: () => showToast('یک بازیکن مسابقه را ترک کرد'),
+      onVersionMismatch: (msg) => {
+        const el = $('lobby-ver-error');
+        if (el) { el.textContent = msg; el.classList.remove('hidden'); }
+        showToast(msg, 3600);
+      },
+      onRematch: () => {
+        $('results-modal')?.classList.add('hidden');
+        this.race.dispose();
+        this._showScreen('menu');
+        this._openLobby();
+        showToast('بازگشت به لابی برای مسابقه مجدد');
+      }
     });
 
     this.garage = new GarageScene(this.gameRenderer, this.cameraCtrl);
     this.race = new RaceSession(this.gameRenderer, this.cameraCtrl, this.audio, this.input, this.mp);
     this.race.onHudUpdate = (snap) => this._updateHud(snap);
     this.race.onPhaseChange = (ph) => this._onRacePhaseChange(ph);
-    this.race.onRaceFinish = (standings) => this._onRaceFinish(standings);
+    this.race.onRaceFinish = (standings, extra) => this._onRaceFinish(standings, extra);
+    this.race.onSectorSplit = (sIdx, sMs) => this._onSectorSplit(sIdx, sMs);
+    this.race.onAutoReset = (reason) => {
+      showToast(reason === 'wrong_way' ? 'مسیر اشتباه — بازگشت خودکار به جاده' : 'گیر کردن خودرو — بازگشت خودکار به جاده', 1800);
+    };
 
     this._countdownHideTimer = null;
+    this._splitHideTimer = null;
     this._hudCache = {};
+    this._activeCareerEvent = null;
     this._minimapCache = { trackId: null, canvas: null, scale: 1, ox: 0, oz: 0 };
     this.lastFrameMs = performance.now();
     this._bindEvents();
@@ -156,13 +194,21 @@ class PeykRacingApp {
       this.gameRenderer.applyQuality(this.profile.quality);
       this.gameRenderer.resize(this.camera);
       this.audio.setVolume(this.profile.volume);
+      this.audio.setEngineVolume?.(this.profile.engineVolume ?? 0.72);
+      this.audio.setSfxVolume?.(this.profile.sfxVolume ?? 0.78);
       this.audio.hapticsEnabled = this.profile.hapticsEnabled;
       this.cameraCtrl.setMode(this.profile.cameraMode || 0);
       this.input.setControlMode(this.profile.controlMode || 'buttons');
+      this.input.setSensitivity(this.profile.steeringSensitivity ?? 1.0);
+      this.input.setAutoGas(!!this.profile.autoGas);
+      this.input.setTiltEnabled(!!this.profile.tiltEnabled);
       if (this.activeView === 'menu' || this.activeView === 'garage') {
         this._syncGarageCar();
         this._refreshProfileHeader();
         if (this.activeView === 'garage') this._renderGarageUI();
+      }
+      if (!this.profile.tutorialDone && this.activeView === 'menu' && !this.mp.isMultiplayerActive()) {
+        $('tutorial-modal')?.classList.remove('hidden');
       }
     } catch (err) {
       window.PeykGame?.log?.('WARN', `Profile hydration failed: ${err?.message || err}`);
@@ -170,13 +216,33 @@ class PeykRacingApp {
   }
 
   _bindEvents() {
+    const click = () => this.audio.playUiClick?.();
     // Menu
-    $('btn-quick-race').onclick = () => this._openSetup('quick');
-    $('btn-time-trial').onclick = () => this._openSetup('time_trial');
-    $('btn-free-drive').onclick = () => this._openSetup('free_drive');
-    $('btn-multiplayer').onclick = () => this._openLobby();
-    $('btn-garage').onclick = () => { this.returnToLobbyFromGarage = false; this._openGarage(); };
-    $('btn-settings').onclick = () => this._openSettings();
+    $('btn-career').onclick = () => { click(); this._openCareer(); };
+    $('btn-quick-race').onclick = () => { click(); this._openSetup('quick'); };
+    $('btn-traffic').onclick = () => { click(); this._openSetup('traffic'); };
+    $('btn-time-trial').onclick = () => { click(); this._openSetup('time_trial'); };
+    $('btn-free-drive').onclick = () => { click(); this._openSetup('free_drive'); };
+    $('btn-multiplayer').onclick = () => { click(); this._openLobby(); };
+    $('btn-garage').onclick = () => { click(); this.returnToLobbyFromGarage = false; this._openGarage(); };
+    $('btn-settings').onclick = () => { click(); this._openSettings(); };
+    $('btn-tutorial').onclick = () => { click(); $('tutorial-modal').classList.remove('hidden'); };
+
+    // Tutorial & Career modals
+    $('btn-tutorial-close').onclick = () => {
+      click();
+      this.profile.tutorialDone = true;
+      saveProfile(this.profile);
+      $('tutorial-modal').classList.add('hidden');
+    };
+    $('btn-tutorial-ok').onclick = () => {
+      click();
+      this.profile.tutorialDone = true;
+      saveProfile(this.profile);
+      $('tutorial-modal').classList.add('hidden');
+    };
+    $('btn-career-close').onclick = () => { click(); $('career-modal').classList.add('hidden'); };
+    $('career-modal').onclick = (e) => { if (e.target === $('career-modal')) $('career-modal').classList.add('hidden'); };
 
     // Garage
     $('btn-garage-back').onclick = () => {
@@ -246,10 +312,39 @@ class PeykRacingApp {
         $('settings-modal').classList.add('hidden');
       }
     };
-    $('set-volume').oninput = (e) => {
+    $('set-engine-vol').oninput = (e) => {
       const v = Number(e.target.value) / 100;
-      this.profile.volume = v;
-      this.audio.setVolume(v);
+      this.profile.engineVolume = v;
+      this.audio.setEngineVolume?.(v);
+    };
+    $('set-sfx-vol').oninput = (e) => {
+      const v = Number(e.target.value) / 100;
+      this.profile.sfxVolume = v;
+      this.audio.setSfxVolume?.(v);
+    };
+    $('set-sens').oninput = (e) => {
+      const v = Number(e.target.value) / 100;
+      this.profile.steeringSensitivity = v;
+      $('set-sens-val').textContent = v.toFixed(1);
+      this.input.setSensitivity(v);
+    };
+    $('set-autogas').onclick = () => {
+      this.profile.autoGas = !this.profile.autoGas;
+      this.input.setAutoGas(this.profile.autoGas);
+      $('set-autogas').classList.toggle('selected', this.profile.autoGas);
+    };
+    $('set-brake-assist').onclick = () => {
+      this.profile.brakeAssist = !this.profile.brakeAssist;
+      $('set-brake-assist').classList.toggle('selected', this.profile.brakeAssist);
+    };
+    $('set-steer-assist').onclick = () => {
+      this.profile.steerAssist = !this.profile.steerAssist;
+      $('set-steer-assist').classList.toggle('selected', this.profile.steerAssist);
+    };
+    $('set-tilt').onclick = () => {
+      this.profile.tiltEnabled = !this.profile.tiltEnabled;
+      this.input.setTiltEnabled(this.profile.tiltEnabled);
+      $('set-tilt').textContent = this.profile.tiltEnabled ? 'فعال' : 'خاموش';
     };
     $('set-haptics').onclick = () => {
       this.profile.hapticsEnabled = !this.profile.hapticsEnabled;
@@ -266,6 +361,16 @@ class PeykRacingApp {
       saveProfile(this.profile);
     };
     $('btn-hud-lights').onclick = () => this.race.toggleLights();
+    $('btn-hud-reset').onclick = () => {
+      this.race.resetPlayerToTrack();
+      showToast('خودرو به مرکز مسیر بازگشت', 1400);
+    };
+    $('btn-hud-reset-modal').onclick = () => {
+      $('pause-modal').classList.add('hidden');
+      this.race.resume();
+      this.race.resetPlayerToTrack();
+    };
+    $('btn-finish-traffic').onclick = () => this.race.finishTrafficSession();
     $('btn-shift-up').onclick = () => this.input.queueShift(1);
     $('btn-shift-down').onclick = () => this.input.queueShift(-1);
 
@@ -281,7 +386,7 @@ class PeykRacingApp {
     $('btn-resume').onclick = () => this._resumeRace();
     $('btn-restart').onclick = () => {
       $('pause-modal').classList.add('hidden');
-      this._startSingleRace(this.race.mode === 'multiplayer' ? 'quick' : this.race.mode);
+      this._startSingleRace(this.race.mode === 'multiplayer' ? 'quick' : this.race.mode, this._activeCareerEvent);
     };
     $('btn-quit-menu').onclick = () => {
       $('pause-modal').classList.add('hidden');
@@ -303,10 +408,9 @@ class PeykRacingApp {
     $('btn-res-replay').onclick = () => {
       $('results-modal').classList.add('hidden');
       if (this.race.mode === 'multiplayer') {
-        this._showScreen('menu');
-        this._openLobby();
+        this.mp.requestRematch();
       } else {
-        this._startSingleRace(this.race.mode);
+        this._startSingleRace(this.race.mode, this._activeCareerEvent);
       }
     };
   }
@@ -368,13 +472,47 @@ class PeykRacingApp {
   }
 
   _refreshProfileHeader() {
+    const stars = Object.values(this.profile.careerStars || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+    const maxStars = CAREER_EVENTS.length * 3;
+    $('stat-coins').textContent = String(this.profile.coins || 0);
+    $('stat-stars').textContent = `${stars}/${maxStars}`;
     $('stat-wins').textContent = String(this.profile.wins || 0);
-    $('stat-races').textContent = String(this.profile.completedRaces || 0);
     $('stat-points').textContent = String(this.profile.totalPoints || 0);
     const car = getCarById(this.profile.carId);
     const eng = getEngineById(this.profile.engineId);
     $('menu-car-name').textContent = car.name;
     $('menu-car-spec').textContent = `${eng.shortName} • ${eng.maxHp} HP • ${car.drivetrain}`;
+  }
+
+  _openCareer() {
+    const totalStars = Object.values(this.profile.careerStars || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+    $('career-stars-total').textContent = `${totalStars}/${CAREER_EVENTS.length * 3}`;
+    const grid = $('career-grid');
+    grid.innerHTML = '';
+    CAREER_EVENTS.forEach((ev) => {
+      const tr = getTrackById(ev.trackId);
+      const earned = this.profile.careerStars?.[ev.id] || 0;
+      const starStr = `${'★'.repeat(earned)}${'☆'.repeat(Math.max(0, 3 - earned))}`;
+      const card = document.createElement('div');
+      card.className = `career-card ${earned >= 3 ? 'done' : ''}`;
+      card.innerHTML = `
+        <div class="c-stars">${starStr}</div>
+        <div class="c-title">${ev.title}</div>
+        <div class="c-desc">${ev.desc}</div>
+        <div class="c-meta">${tr.name} • ${ev.laps} دور • هدف ${ev.targetTimeSec}s • 🪙${ev.rewardCoins}</div>
+      `;
+      card.onclick = () => {
+        $('career-modal').classList.add('hidden');
+        this.profile.trackId = ev.trackId;
+        this.profile.weatherId = ev.weatherId;
+        this.profile.laps = ev.laps;
+        this.profile.difficulty = ev.difficulty;
+        this._activeCareerEvent = ev;
+        this._startSingleRace('career', ev);
+      };
+      grid.appendChild(card);
+    });
+    $('career-modal').classList.remove('hidden');
   }
 
   _syncGarageCar() {
@@ -387,15 +525,24 @@ class PeykRacingApp {
   _renderGarageUI() {
     const car = getCarById(this.profile.carId);
     const engine = getEngineById(this.profile.engineId);
+    $('garage-coins').textContent = String(this.profile.coins || 0);
 
-    // Cars
+    // Cars (with coin unlock support)
     const carList = $('garage-car-list');
     carList.innerHTML = '';
     CARS.forEach((c) => {
+      const unlocked = isItemUnlocked(this.profile, 'car', c.id);
+      const cost = CAR_COSTS[c.id] || 0;
       const btn = document.createElement('button');
-      btn.className = `chip ${c.id === car.id ? 'selected' : ''}`;
-      btn.textContent = c.name;
+      btn.className = `chip ${c.id === car.id ? 'selected' : ''} ${unlocked ? '' : 'locked'}`;
+      btn.textContent = unlocked ? c.name : `🔒 ${c.name} (${cost})`;
       btn.onclick = () => {
+        if (!unlocked) {
+          const res = tryUnlockItem(this.profile, 'car', c.id, cost);
+          if (!res.ok) { showToast(`برای خرید ${c.name} به ${cost} سکه نیاز دارید`); return; }
+          this.audio.playRewardChime?.();
+          showToast(`${c.name} آزاد شد!`);
+        }
         this.profile.carId = c.id;
         if (!isEngineCompatible(c, this.profile.engineId)) {
           this.profile.engineId = c.defaultEngine;
@@ -412,11 +559,19 @@ class PeykRacingApp {
     const paintList = $('garage-paint-list');
     paintList.innerHTML = '';
     PAINTS.forEach((p) => {
+      const unlocked = isItemUnlocked(this.profile, 'paint', p.id);
+      const cost = p.cost || 0;
       const sw = document.createElement('button');
-      sw.className = `swatch ${p.id === this.profile.paintId ? 'selected' : ''}`;
+      sw.className = `swatch ${p.id === this.profile.paintId ? 'selected' : ''} ${unlocked ? '' : 'locked'}`;
       sw.style.background = p.hex;
-      sw.title = p.name;
+      sw.title = unlocked ? p.name : `${p.name} (${cost} سکه)`;
       sw.onclick = () => {
+        if (!unlocked) {
+          const res = tryUnlockItem(this.profile, 'paint', p.id, cost);
+          if (!res.ok) { showToast(`برای رنگ ${p.name} به ${cost} سکه نیاز دارید`); return; }
+          this.audio.playRewardChime?.();
+          showToast(`رنگ ${p.name} خریداری شد!`);
+        }
         this.profile.paintId = p.id;
         this.garage.updatePaint(p);
         this._renderGarageUI();
@@ -430,10 +585,18 @@ class PeykRacingApp {
     const rimList = $('garage-rim-list');
     rimList.innerHTML = '';
     RIMS.forEach((r) => {
+      const unlocked = isItemUnlocked(this.profile, 'rim', r.id);
+      const cost = r.cost || 0;
       const btn = document.createElement('button');
-      btn.className = `chip ${r.id === this.profile.rimId ? 'selected' : ''}`;
-      btn.textContent = r.name;
+      btn.className = `chip ${r.id === this.profile.rimId ? 'selected' : ''} ${unlocked ? '' : 'locked'}`;
+      btn.textContent = unlocked ? r.name : `🔒 ${r.name} (${cost})`;
       btn.onclick = () => {
+        if (!unlocked) {
+          const res = tryUnlockItem(this.profile, 'rim', r.id, cost);
+          if (!res.ok) { showToast(`برای رینگ ${r.name} به ${cost} سکه نیاز دارید`); return; }
+          this.audio.playRewardChime?.();
+          showToast(`رینگ ${r.name} خریداری شد!`);
+        }
         this.profile.rimId = r.id;
         this.garage.updateRim(r);
         this._renderGarageUI();
@@ -448,11 +611,20 @@ class PeykRacingApp {
     engList.innerHTML = '';
     car.compatibleEngines.forEach((eid) => {
       const e = ENGINES[eid];
+      const unlocked = isItemUnlocked(this.profile, 'engine', eid);
+      const cost = ENGINE_COSTS[eid] || 0;
       const div = document.createElement('div');
-      div.className = `engine-card ${eid === engine.id ? 'selected' : ''}`;
+      div.className = `engine-card ${eid === engine.id ? 'selected' : ''} ${unlocked ? '' : 'locked'}`;
       const badge = e.kind === 'ev' ? 'برقی' : (e.turbo ? 'توربو/سوپرشارژ' : 'تنفس طبیعی');
-      div.innerHTML = `<div class="e-title">${e.name}</div><div class="e-meta">${e.maxHp} HP • ${e.maxTorqueNm} Nm • ${e.massKg} kg • ${badge}</div>`;
+      const lockTxt = unlocked ? '' : ` • 🔒 ${cost} سکه`;
+      div.innerHTML = `<div class="e-title">${e.name}${lockTxt}</div><div class="e-meta">${e.maxHp} HP • ${e.maxTorqueNm} Nm • ${e.massKg} kg • ${badge}</div>`;
       div.onclick = () => {
+        if (!unlocked) {
+          const res = tryUnlockItem(this.profile, 'engine', eid, cost);
+          if (!res.ok) { showToast(`برای خرید ${e.shortName} به ${cost} سکه نیاز دارید`); return; }
+          this.audio.playRewardChime?.();
+          showToast(`موتور ${e.shortName} نصب شد!`);
+        }
         this.profile.engineId = eid;
         this.audio.playGarageRev(e);
         this._renderGarageUI();
@@ -462,13 +634,11 @@ class PeykRacingApp {
       engList.appendChild(div);
     });
 
-    // Dyno chart & mass summary
     const info = drawDynoChart($('dyno-canvas'), car, engine);
     if (info) {
       $('garage-weight-info').textContent = `وزن کل: ${info.massKg} kg • توزیع وزن جلو/عقب: ${info.wFront}% / ${info.wRear}% • انتقال قدرت: ${car.drivetrain}`;
     }
 
-    // Stats bars
     const sr = car.statsRating;
     const rows = [
       ['شتاب', sr.accel],
@@ -487,9 +657,16 @@ class PeykRacingApp {
 
   _openSetup(mode) {
     this.pendingMode = mode;
-    const titles = { quick: 'مسابقه سریع (تک‌نفره با هوش مصنوعی)', time_trial: 'تایم تریال (ثبت رکورد)', free_drive: 'رانندگی آزاد در پیست' };
+    this._activeCareerEvent = null;
+    const titles = {
+      quick: 'مسابقه سریع (تک‌نفره با هوش مصنوعی)',
+      time_trial: 'تایم تریال (با شبح بهترین دور)',
+      traffic: 'ترافیک و سبقت نزدیک (کمبو امتیاز)',
+      free_drive: 'رانندگی آزاد در پیست'
+    };
     $('setup-title').textContent = titles[mode] || titles.quick;
-    $('setup-laps-wrap').style.display = mode === 'free_drive' ? 'none' : 'block';
+    const noLaps = mode === 'free_drive' || mode === 'traffic';
+    $('setup-laps-wrap').style.display = noLaps ? 'none' : 'block';
     $('setup-diff-wrap').style.display = mode === 'quick' ? 'block' : 'none';
 
     const renderChips = () => {
@@ -658,7 +835,17 @@ class PeykRacingApp {
       });
 
       $('set-haptics').textContent = this.profile.hapticsEnabled ? 'فعال' : 'خاموش';
-      $('set-volume').value = String(Math.round(this.profile.volume * 100));
+      $('set-engine-vol').value = String(Math.round((this.profile.engineVolume ?? 0.72) * 100));
+      $('set-sfx-vol').value = String(Math.round((this.profile.sfxVolume ?? 0.78) * 100));
+      $('set-sens').value = String(Math.round((this.profile.steeringSensitivity ?? 1.0) * 100));
+      $('set-sens-val').textContent = (this.profile.steeringSensitivity ?? 1.0).toFixed(1);
+      $('set-autogas').classList.toggle('selected', !!this.profile.autoGas);
+      $('set-brake-assist').classList.toggle('selected', !!this.profile.brakeAssist);
+      $('set-steer-assist').classList.toggle('selected', !!this.profile.steerAssist);
+      $('set-tilt').textContent = this.profile.tiltEnabled ? 'فعال' : 'خاموش';
+      $('set-tilt-lbl').textContent = this.input.tiltSupported
+        ? 'کنترل با چرخش گوشی (سنسور آماده)'
+        : 'کنترل با چرخش گوشی (سنسور هنوز دریافت نشده)';
     };
     render();
     $('settings-modal').classList.remove('hidden');
@@ -672,13 +859,16 @@ class PeykRacingApp {
     $('manual-gear-row').style.display = showManual ? 'flex' : 'none';
   }
 
-  _startSingleRace(mode) {
+  async _startSingleRace(mode, careerEvent = null) {
     try {
+      this._activeCareerEvent = careerEvent;
       saveProfile(this.profile);
       this._applyControlVisibility();
       $('btn-hud-cam').textContent = CAMERA_LABELS[this.cameraCtrl.mode];
+      $('traffic-hud-badge').classList.toggle('hidden', mode !== 'traffic');
       this.gameRenderer.resize(this.camera);
       this._showScreen('race');
+      const ghostData = mode === 'time_trial' ? await loadGhost(this.profile.trackId) : null;
       this.race.start({
         mode,
         trackId: this.profile.trackId,
@@ -687,6 +877,13 @@ class PeykRacingApp {
         difficulty: this.profile.difficulty,
         quality: this.profile.quality,
         transmissionMode: this.profile.transmissionMode,
+        careerEvent,
+        ghostData,
+        assists: {
+          autoGas: this.profile.autoGas,
+          brakeAssist: this.profile.brakeAssist,
+          steerAssist: this.profile.steerAssist
+        },
         localPlayer: {
           id: 'player',
           name: 'شما',
@@ -707,6 +904,7 @@ class PeykRacingApp {
   _startMultiplayerRace(pkt) {
     try {
       $('lobby-modal').classList.add('hidden');
+      $('traffic-hud-badge').classList.add('hidden');
       this._applyControlVisibility();
       $('btn-hud-cam').textContent = CAMERA_LABELS[this.cameraCtrl.mode];
       this.gameRenderer.resize(this.camera);
@@ -716,8 +914,14 @@ class PeykRacingApp {
         trackId: pkt.cfg?.trackId || 'mountain',
         weatherId: pkt.cfg?.weatherId || 'sunny',
         laps: pkt.cfg?.laps || 2,
+        worldSeed: pkt.worldSeed || pkt.cfg?.worldSeed || 202607,
         quality: this.profile.quality,
         transmissionMode: this.profile.transmissionMode,
+        assists: {
+          autoGas: this.profile.autoGas,
+          brakeAssist: this.profile.brakeAssist,
+          steerAssist: this.profile.steerAssist
+        },
         mpPlayers: pkt.players || []
       });
     } catch (err) {
@@ -738,6 +942,25 @@ class PeykRacingApp {
     this.race.resume();
   }
 
+  _onSectorSplit(sectorIdx, sectorMs) {
+    const res = recordSectorBest(this.profile, this.race.track.id, sectorIdx, sectorMs);
+    const el = $('split-banner');
+    if (!el) return;
+    let txt = `سکتور ${sectorIdx + 1}: ${fmtMs(sectorMs)}`;
+    el.className = 'split-banner';
+    if (res.deltaMs !== 0) {
+      const sign = res.deltaMs > 0 ? '+' : '−';
+      txt += `  (${sign}${(Math.abs(res.deltaMs) / 1000).toFixed(2)}s)`;
+      el.classList.add(res.deltaMs < 0 ? 'fast' : 'slow');
+    } else if (res.isBest) {
+      el.classList.add('fast');
+    }
+    el.textContent = txt;
+    el.classList.remove('hidden');
+    clearTimeout(this._splitHideTimer);
+    this._splitHideTimer = setTimeout(() => el.classList.add('hidden'), 1800);
+  }
+
   _onRacePhaseChange(phase) {
     const cd = $('countdown-banner');
     clearTimeout(this._countdownHideTimer);
@@ -752,26 +975,42 @@ class PeykRacingApp {
     }
   }
 
-  _onRaceFinish(standings) {
+  _onRaceFinish(standings, extra = null) {
     const myEntry = standings.find((s) => s.isLocal);
+    const trafficScore = this.race.trafficSys ? this.race.trafficSys.score : 0;
     const recs = recordRaceResult(this.profile, {
       trackId: this.race.track.id,
       laps: this.race.totalLaps,
       mode: this.race.mode,
       rank: myEntry?.rank || 1,
       finishTimeMs: myEntry?.finishTimeMs || this.race.raceTimeMs,
-      bestLapMs: myEntry?.bestLapMs || 0
+      bestLapMs: myEntry?.bestLapMs || 0,
+      trafficScore,
+      careerEvent: this.race.careerEvent
     });
+    if (extra?.recordedGhost && recs.newBestLap) {
+      saveGhost(this.race.track.id, extra.recordedGhost);
+    }
     saveProfile(this.profile);
+    this.audio.playRewardChime?.();
 
-    $('results-title').textContent = myEntry?.rank === 1 ? '🏆 قهرمانی!' : `پایان مسابقه — رتبه ${myEntry?.rank}`;
+    if (this.race.mode === 'traffic') {
+      $('results-title').textContent = `پایان ترافیک — امتیاز ${trafficScore}`;
+    } else if (this.race.mode === 'career') {
+      const stars = recs.starsEarned || 0;
+      $('results-title').textContent = `پایان رویداد — ${'★'.repeat(stars)}${'☆'.repeat(Math.max(0, 3 - stars))}`;
+    } else {
+      $('results-title').textContent = myEntry?.rank === 1 ? '🏆 قهرمانی!' : `پایان مسابقه — رتبه ${myEntry?.rank}`;
+    }
+    $('results-reward-badge').textContent = recs.coinsEarned > 0 ? `+${recs.coinsEarned} سکه` : '';
     $('results-record-badge').textContent = recs.newBestRace ? '★ رکورد جدید مسابقه!' : (recs.newBestLap ? '★ رکورد جدید دور!' : '');
+    $('btn-res-replay').textContent = this.race.mode === 'multiplayer' ? 'درخواست بازی مجدد' : 'مسابقه دوباره';
     $('results-tbody').innerHTML = standings.map((s) => `
       <tr class="${s.isLocal ? 'me' : ''}">
         <td>${s.rank}</td>
         <td>${s.name}</td>
         <td>${s.carName}</td>
-        <td>${s.finished ? fmtMs(s.finishTimeMs) : `دور ${s.lap}`}</td>
+        <td>${this.race.mode === 'traffic' ? `${trafficScore} امتیاز` : (s.finished ? fmtMs(s.finishTimeMs) : `دور ${s.lap}`)}</td>
         <td>${fmtMs(s.bestLapMs)}</td>
       </tr>
     `).join('');
@@ -794,13 +1033,32 @@ class PeykRacingApp {
   }
 
   _updateHud(snap) {
-    this._setHudText('hud-rank', `${snap.rank}/${snap.totalCars}`);
-    this._setHudText('hud-lap', snap.totalLaps > 0 ? `${snap.lap}/${snap.totalLaps}` : 'آزاد');
+    const isTraffic = snap.mode === 'traffic';
+    this._setHudText('hud-rank-lbl', isTraffic ? 'امتیاز' : 'رتبه');
+    this._setHudText('hud-rank', isTraffic ? String(snap.trafficScore || 0) : `${snap.rank}/${snap.totalCars}`);
+    this._setHudText('hud-lap-lbl', isTraffic ? 'کمبو' : 'دور');
+    this._setHudText('hud-lap', isTraffic ? `×${Math.max(1, snap.trafficCombo || 1)}` : (snap.totalLaps > 0 ? `${snap.lap}/${snap.totalLaps}` : 'آزاد'));
     this._setHudText('hud-time', fmtMs(snap.raceTimeMs));
-    this._setHudText('hud-best', fmtMs(snap.bestLapMs));
+    this._setHudText('hud-best-lbl', isTraffic ? 'رکورد' : 'بهترین دور');
+    this._setHudText('hud-best', isTraffic ? String(this.profile.bestTrafficScore || 0) : fmtMs(snap.bestLapMs));
     this._setHudText('hud-fps', String(snap.fps || 60));
     this._setHudText('hud-speed', String(snap.speedKmh));
     this._setHudText('hud-gear', snap.gear);
+
+    if (isTraffic) {
+      this._setHudText('traffic-combo-txt', snap.trafficCombo > 0 ? `کمبو ×${snap.trafficCombo}` : 'آماده سبقت');
+      this._setHudText('traffic-event-txt', snap.trafficEvent || '');
+    }
+
+    const streaks = $('speed-streaks');
+    if (streaks) {
+      const op = snap.speedKmh > 135 ? Math.min(0.85, (snap.speedKmh - 135) / 145 + (snap.nitroActive ? 0.25 : 0)) : 0;
+      const opStr = op.toFixed(2);
+      if (this._hudCache._streak !== opStr) {
+        this._hudCache._streak = opStr;
+        streaks.style.opacity = opStr;
+      }
+    }
 
     const rpmPct = Math.round(Math.max(4, Math.min(100, (snap.rpm / Math.max(1000, snap.redlineRpm)) * 100)));
     this._setHudWidth('hud-rpm-fill', `${rpmPct}%`);
@@ -882,6 +1140,12 @@ class PeykRacingApp {
   }
 
   _loop(nowMs) {
+    if (this._cleanedUp) return;
+    if (document.hidden) {
+      this.lastFrameMs = nowMs;
+      requestAnimationFrame((t) => this._loop(t));
+      return;
+    }
     const dtSec = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = nowMs;
 
@@ -893,7 +1157,7 @@ class PeykRacingApp {
           !$('setup-modal')?.classList.contains('hidden') ||
           !$('lobby-modal')?.classList.contains('hidden') ||
           !$('settings-modal')?.classList.contains('hidden');
-        if (!modalOpen || !this._lastGarageDrawAt || nowMs - this._lastGarageDrawAt >= 48) {
+        if (!modalOpen || !this._lastGarageDrawAt || nowMs - this._lastGarageDrawAt >= 80) {
           this._lastGarageDrawAt = nowMs;
           this.garage.render(dtSec);
         }

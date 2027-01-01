@@ -345,16 +345,17 @@ internal fun PluginDeveloperGuideDialog(
                 )
                 HorizontalDivider()
                 Text(
-                    text = "• نسخه اسکیما: schemaVersion = ${PeykPluginConstants.PLUGIN_SCHEMA_VERSION}\n" +
+                    text = "• نسخه اسکیما: schemaVersion = ${PeykPluginConstants.PLUGIN_SCHEMA_VERSION} (سازگار با 1 و 2)\n" +
                         "• نسخه API فعلی: minPeykApiVersion = ${PeykPluginConstants.PEYK_PLUGIN_API_VERSION}\n" +
-                        "• محیط اجرا: runtime = \"${PeykPluginConstants.RUNTIME_WEB}\" (کاملاً آفلاین، بدون اسکریپت inline)\n" +
-                        "• مجوزهای مجاز: storage.private، files.export، files.import، media.pick\n" +
-                        "• پل ارتباطی امن: window.PeykPlugin (Promise-based)",
+                        "• محیط اجرا: runtime = \"${PeykPluginConstants.RUNTIME_WEB}\" (کاملاً آفلاین، بدون اسکریپت inline و بدون شبکه)\n" +
+                        "• مجوزهای اصلی: storage.private، files.export، files.import، media.pick، tasks.schedule\n" +
+                        "• مجوزهای پیشرفته v2: storage.shared، sessions.collaborate، events.subscribe، cards.publish، intents.send/receive، native.* (qr/share/notify/haptic)\n" +
+                        "• پل ارتباطی امن: window.PeykPlugin (Promise-based) + peyk-ui-kit.css خودکار",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
                     text = "• محدودیت بسته: حداکثر $maxArchiveMb مگابایت فشرده / $maxExtractedMb مگابایت استخراج‌شده / ${PeykPluginConstants.MAX_ENTRY_COUNT} فایل\n" +
-                        "• فضای ذخیره اختصاصی: حداکثر $maxStorageMb مگابایت (UTF-8) و ${PeykPluginConstants.MAX_PLUGIN_RECORD_COUNT} رکورد",
+                        "• فضای ذخیره: حداکثر $maxStorageMb مگابایت (UTF-8) و ${PeykPluginConstants.MAX_PLUGIN_RECORD_COUNT} رکورد • نرخ درخواست: ${PeykPluginConstants.MAX_BRIDGE_CALLS_PER_MINUTE} در دقیقه",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

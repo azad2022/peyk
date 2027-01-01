@@ -1,5 +1,5 @@
 /**
- * PEYK RACING — Fixed-Timestep (120Hz) 4-Wheel Vehicle Dynamics Engine
+ * PEYK RACING — Fixed-Timestep (60Hz) 4-Wheel Vehicle Dynamics Engine
  *
  * Models:
  *  - Real chassis + engine mass & longitudinal weight distribution
@@ -96,6 +96,9 @@ export function createVehicleState(car, engine, startPos, startYaw, id = 'player
     bestLapMs: 0,
     lapStartMs: 0,
     wrongWay: false,
+    _wrongWayTimer: 0,
+    _stuckTimer: 0,
+    resetFlashTimer: 0,
     isGhost: false,
     collisionCooldown: 0
   };
@@ -113,18 +116,49 @@ export function applyGearShiftInput(state, delta) {
 }
 
 export function stepVehiclePhysics(state, input, environment, dtSec = PHYSICS_DT) {
+  // Anti-tunneling safety: split large displacements into substeps (max 4)
+  const moveDist = Math.hypot(state.vx, state.vz) * dtSec;
+  if (moveDist > 1.2 && dtSec > 0.004) {
+    const subCount = Math.min(4, Math.ceil(moveDist / 1.1));
+    const subDt = dtSec / subCount;
+    let lastOut = null;
+    for (let s = 0; s < subCount; s++) {
+      lastOut = _stepVehiclePhysicsSingle(state, input, environment, subDt);
+    }
+    return lastOut;
+  }
+  return _stepVehiclePhysicsSingle(state, input, environment, dtSec);
+}
+
+function _stepVehiclePhysicsSingle(state, input, environment, dtSec = PHYSICS_DT) {
   const car = state.car;
   const engine = state.engine;
   const mass = state.massKg;
 
   if (state.collisionCooldown > 0) state.collisionCooldown = Math.max(0, state.collisionCooldown - dtSec);
+  if (state.resetFlashTimer > 0) state.resetFlashTimer = Math.max(0, state.resetFlashTimer - dtSec);
   state.lastImpactImpulse *= Math.max(0, 1 - dtSec * 12);
 
-  // Sanitize inputs
-  const throttleIn = Math.max(0, Math.min(1, input.throttle || 0));
-  const brakeIn = Math.max(0, Math.min(1, input.brake || 0));
-  const steerIn = Math.max(-1, Math.min(1, input.steer || 0)); // -1 left, +1 right
+  // Sanitize inputs (+ optional player assists passed via environment.assists)
+  const assists = environment.assists || null;
+  let throttleIn = Math.max(0, Math.min(1, input.throttle || 0));
+  let brakeIn = Math.max(0, Math.min(1, input.brake || 0));
+  let steerIn = Math.max(-1, Math.min(1, input.steer || 0)); // -1 left, +1 right
   const handbrakeIn = Math.max(0, Math.min(1, input.handbrake || 0));
+
+  if (assists) {
+    if (assists.autoGas && brakeIn < 0.05 && handbrakeIn < 0.05) {
+      throttleIn = Math.max(throttleIn, 0.94);
+    }
+    if (assists.brakeAssist && assists.suggestedBrake > 0 && brakeIn < assists.suggestedBrake) {
+      brakeIn = assists.suggestedBrake;
+      throttleIn *= 0.25;
+    }
+    if (assists.steerAssist && assists.steerNudge) {
+      steerIn = Math.max(-1, Math.min(1, steerIn + assists.steerNudge));
+    }
+  }
+
   const wantNitro = (input.nitro || 0) > 0.5 && state.nitro > 1.5 && throttleIn > 0.25 && state.engineState.gear >= 1;
 
   state.throttleInput = throttleIn;
@@ -134,10 +168,13 @@ export function stepVehiclePhysics(state, input, environment, dtSec = PHYSICS_DT
   if (wantNitro) {
     state.nitro = Math.max(0, state.nitro - 22 * dtSec);
   } else {
-    // Passive slight regen while drifting or braking
-    const driftBonus = Math.abs(state.driftAngleDeg) > 10 ? 4.5 : 0;
+    // Rewarding drift-to-nitro fill scaled by angle and speed
+    const absDrift = Math.abs(state.driftAngleDeg);
+    const driftBonus = (absDrift > 8 && state.speedMs > 9)
+      ? Math.min(14, (absDrift - 6) * 0.48 * Math.min(1.4, state.speedMs / 22))
+      : 0;
     const brakeRegen = brakeIn > 0.3 && state.speedMs > 8 ? 1.8 : 0;
-    state.nitro = Math.min(car.nitroCapacity, state.nitro + (1.4 + driftBonus + brakeRegen) * dtSec);
+    state.nitro = Math.min(car.nitroCapacity, state.nitro + (1.2 + driftBonus + brakeRegen) * dtSec);
   }
 
   // Forward (-Z at yaw=0) and Right (+X at yaw=0) unit vectors

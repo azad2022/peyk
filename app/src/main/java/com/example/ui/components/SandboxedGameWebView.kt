@@ -111,6 +111,7 @@ fun SandboxedGameWebView(
     var reloadGeneration by remember(session.sessionId) { mutableIntStateOf(0) }
     var renderCrashCount by remember(session.sessionId) { mutableIntStateOf(0) }
     var useSoftwareLayer by remember(session.sessionId) { mutableStateOf(false) }
+    var safeWebGlMode by remember(session.sessionId) { mutableStateOf(false) }
     var hasFatalRendererFailure by remember(session.sessionId) { mutableStateOf(false) }
     var pendingReloadRunnable by remember(session.sessionId) { mutableStateOf<Runnable?>(null) }
     val pendingEvents = remember(session.sessionId) { mutableListOf<JSONObject>() }
@@ -147,6 +148,7 @@ fun SandboxedGameWebView(
             put("syncMode", s.syncMode)
             put("renderer", s.renderer)
             put("orientation", s.orientation)
+            put("safeWebGl", safeWebGlMode)
             put("rttMs", s.rttMs)
             put("players", playersArr)
         }
@@ -565,7 +567,12 @@ fun SandboxedGameWebView(
                                     val rangeHeader = request.requestHeaders?.entries
                                         ?.firstOrNull { it.key.equals("Range", ignoreCase = true) }
                                         ?.value
-                                    return serveIsolatedGameResource(extractRoot, rawPath, rangeHeader)
+                                    return serveIsolatedGameResource(
+                                        extractRoot = extractRoot,
+                                        relativePath = rawPath,
+                                        rangeHeader = rangeHeader,
+                                        safeWebGlMode = safeWebGlMode
+                                    )
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -632,7 +639,9 @@ fun SandboxedGameWebView(
                                     mainHandler.post {
                                         val isWebGlGame = session.renderer.equals("webgl2", ignoreCase = true) ||
                                             session.renderer.equals("webgl", ignoreCase = true)
-                                        if (!isWebGlGame) {
+                                        if (isWebGlGame) {
+                                            safeWebGlMode = true
+                                        } else {
                                             useSoftwareLayer = true
                                         }
                                         val canAutoRecover = isScreenActive &&
@@ -672,7 +681,14 @@ private fun destroyWebViewSafely(webView: WebView?, rendererAlreadyGone: Boolean
     val detachAndDestroy = {
         runCatching {
             if (!rendererAlreadyGone) {
+                runCatching {
+                    webView.evaluateJavascript(
+                        "try{window.dispatchEvent(new Event('pagehide'));}catch(e){}",
+                        null
+                    )
+                }
                 webView.stopLoading()
+                webView.loadUrl("about:blank")
                 webView.onPause()
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {

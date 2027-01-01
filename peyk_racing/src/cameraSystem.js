@@ -47,7 +47,7 @@ export class CameraController {
     this.shake = 0;
   }
 
-  updateRaceCamera(vehicle, dtSec) {
+  updateRaceCamera(vehicle, dtSec, track = null) {
     const car = vehicle.car;
     const sinY = Math.sin(vehicle.yaw);
     const cosY = Math.cos(vehicle.yaw);
@@ -124,6 +124,64 @@ export class CameraController {
       const lookRate = 1 - Math.exp(-15 * dtSec);
       this.pos.lerp(targetPos, followRate);
       this.look.lerp(targetLook, lookRate);
+    }
+
+    // Prevent chase camera from clipping into tunnels, terrain, or solid buildings/obstacles
+    if (this.mode === 0 && track) {
+      // Check line-of-sight from car to camera against solid obstacles
+      const obs = track.obstacles;
+      if (obs && obs.length > 0) {
+        const vx0 = vehicle.x;
+        const vz0 = vehicle.z;
+        const rayX = this.pos.x - vx0;
+        const rayZ = this.pos.z - vz0;
+        const rayLen = Math.hypot(rayX, rayZ);
+        if (rayLen > 0.5) {
+          const dirX = rayX / rayLen;
+          const dirZ = rayZ / rayLen;
+          let maxSafeDist = rayLen;
+          for (let i = 0; i < obs.length; i++) {
+            const ob = obs[i];
+            if (ob.kind === 'bush' || ob.kind === 'sign') continue;
+            const ox = ob.x - vx0;
+            const oz = ob.z - vz0;
+            const proj = ox * dirX + oz * dirZ;
+            if (proj <= 0.3 || proj >= maxSafeDist + ob.r) continue;
+            const perpSq = (ox * ox + oz * oz) - proj * proj;
+            const padR = ob.r + 0.85;
+            if (perpSq < padR * padR) {
+              const hitDist = proj - Math.sqrt(Math.max(0, padR * padR - perpSq));
+              if (hitDist > 1.8 && hitDist < maxSafeDist) {
+                maxSafeDist = hitDist;
+              }
+            }
+          }
+          if (maxSafeDist < rayLen) {
+            this.pos.x = vx0 + dirX * maxSafeDist;
+            this.pos.z = vz0 + dirZ * maxSafeDist;
+          }
+        }
+      }
+
+      // Clamp height above terrain surface
+      if (typeof track.terrainHeightAt === 'function') {
+        const groundY = track.terrainHeightAt(this.pos.x, this.pos.z);
+        if (this.pos.y < groundY + 1.15) {
+          this.pos.y = groundY + 1.15;
+        }
+      }
+
+      // Clamp height inside tunnel arch so camera never pokes above tunnel roof
+      if (typeof track.sampleClosestPoint === 'function') {
+        const cInfo = track.sampleClosestPoint(this.pos.x, this.pos.z, vehicle._trackIdx ?? -1);
+        const vInfo = track.sampleClosestPoint(vehicle.x, vehicle.z, vehicle._trackIdx ?? -1);
+        if (cInfo?.sample?.isTunnel || vInfo?.sample?.isTunnel) {
+          const roadY = Math.min(cInfo?.y ?? vehicle.y, vInfo?.y ?? vehicle.y);
+          const ceilY = roadY + 4.85;
+          if (this.pos.y > ceilY) this.pos.y = ceilY;
+          if (this.pos.y < roadY + 1.55) this.pos.y = roadY + 1.55;
+        }
+      }
     }
 
     // Impact shake (kept subtle and smooth on mobile)

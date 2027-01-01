@@ -123,7 +123,7 @@ import java.io.InputStream
 import java.util.UUID
 import kotlin.math.max
 
-private const val MAX_IMPORT_BYTES = 12 * 1024 * 1024
+private const val MAX_IMPORT_BYTES = PeykPluginConstants.MAX_FILE_TRANSFER_BYTES
 private const val MAX_RECEIPT_IMAGE_BYTES = 10 * 1024 * 1024
 private const val PLUGIN_NOTIFICATION_CHANNEL = "peyk_plugin_notifications"
 
@@ -229,14 +229,32 @@ fun PluginRuntimeScreen(
         }
         ioScope.launch(Dispatchers.IO) {
             val contentResult = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    readBytesWithLimit(input, MAX_IMPORT_BYTES, "حجم فایل انتخاب‌شده بیش از ۱۲ مگابایت است.")
+                val displayName = runCatching {
+                    context.contentResolver.query(
+                        uri,
+                        arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+                }.getOrNull()?.take(120)
+                val text = context.contentResolver.openInputStream(uri)?.use { input ->
+                    readBytesWithLimit(input, MAX_IMPORT_BYTES, "حجم فایل انتخاب‌شده بیش از ۱۵ مگابایت است.")
                         .toString(Charsets.UTF_8)
                 } ?: ""
+                displayName to text
             }
             contentResult.fold(
-                onSuccess = { text ->
-                    deferred.complete(buildJsonObject { put("selected", true); put("content", text) })
+                onSuccess = { (fileName, text) ->
+                    deferred.complete(
+                        buildJsonObject {
+                            put("selected", true)
+                            put("content", text)
+                            if (!fileName.isNullOrBlank()) put("fileName", fileName)
+                        }
+                    )
                 },
                 onFailure = { err -> deferred.completeExceptionally(err) }
             )

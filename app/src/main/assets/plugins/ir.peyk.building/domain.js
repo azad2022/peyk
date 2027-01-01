@@ -387,10 +387,12 @@
   }
 
   function escapeCsvCell(value) {
-    if (typeof value === 'number') return String(value);
+    if (typeof value === 'number') {
+      return Number.isFinite(value) ? String(value) : '';
+    }
     var str = String(value === null || value === undefined ? '' : value);
-    // Guard against spreadsheet formula injection on text cells
-    if (/^[=+\-@\t\r]/.test(str)) {
+    // Guard against spreadsheet formula injection on text cells (including leading whitespace)
+    if (/^[=+\-@\t\r]|^\s+[=+\-@]/.test(str)) {
       str = "'" + str;
     }
     if (/[",\n\r]/.test(str)) {

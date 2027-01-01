@@ -1,275 +1,160 @@
 /**
- * PEYK RACING — Rich 3D Track & Environment Builder
+ * PEYK RACING — High-Craft 3D Track, Boulevard, Terrain, Atmospheric Sky & Particle Builder
  *
- * Builds:
- *  - Procedural PBR CanvasTextures (asphalt, wet asphalt, dirt, grass/sand, start banner, building windows)
- *  - Continuous 3D ribbon road + shoulders + racing kerbs + guardrails + dashed markings
- *  - Arched tunnels with ceiling lamps & bridges with piers
- *  - Sculpted terrain / mountains / dunes + coastal sea plane
- *  - InstancedMesh props (trees, palms, rocks, skyscrapers, neon billboards, streetlights)
- *  - Custom GLSL atmospheric sky dome
- *  - Dynamic particle systems (rain streaks, tire smoke / desert dust, collision sparks)
+ * Uses worldValidator.js for deterministic seeded footprint-safe prop placement and
+ * strictly non-piercing terrain heightfields. All slope rotations use Euler order 'YXZ'.
  */
-
 import * as THREE from '../libs/three.module.js';
-
-const ENV_TEX_CACHE = {
-  road: {},
-  rough: {},
-  checkered: null,
-  building: {}
-};
-
-function makeRoadTexture(surface) {
-  if (ENV_TEX_CACHE.road[surface]) return ENV_TEX_CACHE.road[surface];
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
-  const ctx = c.getContext('2d');
-
-  // Base road color
-  const isDirt = surface === 'dirt';
-  const isWet = surface === 'wet_asphalt';
-  ctx.fillStyle = isDirt ? '#9b744c' : (isWet ? '#1c2028' : '#2a2e35');
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Micro aggregate noise for realism (tuned for fast mobile startup)
-  for (let i = 0; i < 2200; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const v = Math.random();
-    if (isDirt) {
-      ctx.fillStyle = v > 0.5 ? 'rgba(185,140,95,0.22)' : 'rgba(85,55,30,0.25)';
-    } else {
-      ctx.fillStyle = v > 0.5 ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.12)';
-    }
-    ctx.fillRect(x, y, 2 + Math.random() * 2, 2 + Math.random() * 2);
-  }
-
-  // Tire groove darkening
-  const grooveGrad = ctx.createLinearGradient(0, 0, 512, 0);
-  grooveGrad.addColorStop(0.0, 'rgba(0,0,0,0.22)');
-  grooveGrad.addColorStop(0.28, 'rgba(0,0,0,0.16)');
-  grooveGrad.addColorStop(0.5, 'rgba(0,0,0,0.0)');
-  grooveGrad.addColorStop(0.72, 'rgba(0,0,0,0.16)');
-  grooveGrad.addColorStop(1.0, 'rgba(0,0,0,0.22)');
-  ctx.fillStyle = grooveGrad;
-  ctx.fillRect(0, 0, 512, 512);
-
-  if (!isDirt) {
-    // Solid white edge lines
-    ctx.fillStyle = 'rgba(241, 245, 249, 0.85)';
-    ctx.fillRect(18, 0, 12, 512);
-    ctx.fillRect(482, 0, 12, 512);
-
-    // Dashed center line
-    ctx.fillStyle = isWet ? 'rgba(250, 204, 21, 0.82)' : 'rgba(248, 250, 252, 0.78)';
-    for (let y = 20; y < 512; y += 128) {
-      ctx.fillRect(250, y, 12, 68);
-    }
-  } else {
-    // Tire ruts on desert rally track
-    ctx.fillStyle = 'rgba(110, 74, 42, 0.35)';
-    ctx.fillRect(110, 0, 44, 512);
-    ctx.fillRect(358, 0, 44, 512);
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 2;
-  tex.userData = { cached: true };
-  ENV_TEX_CACHE.road[surface] = tex;
-  return tex;
-}
-
-function makeRoadRoughnessTexture(surface) {
-  if (ENV_TEX_CACHE.rough[surface]) return ENV_TEX_CACHE.rough[surface];
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  const isWet = surface === 'wet_asphalt';
-  ctx.fillStyle = isWet ? '#666666' : (surface === 'dirt' ? '#e8e8e8' : '#c8c8c8');
-  ctx.fillRect(0, 0, 256, 256);
-
-  if (isWet) {
-    // Puddles (glossy dark spots)
-    for (let i = 0; i < 24; i++) {
-      const rx = Math.random() * 256;
-      const ry = Math.random() * 256;
-      const rad = 14 + Math.random() * 34;
-      const g = ctx.createRadialGradient(rx, ry, 2, rx, ry, rad);
-      g.addColorStop(0, 'rgba(18,18,18,0.85)');
-      g.addColorStop(1, 'rgba(102,102,102,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(rx, ry, rad, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.userData = { cached: true };
-  ENV_TEX_CACHE.rough[surface] = tex;
-  return tex;
-}
-
-function makeCheckeredTexture() {
-  if (ENV_TEX_CACHE.checkered) return ENV_TEX_CACHE.checkered;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 64;
-  const ctx = c.getContext('2d');
-  const sq = 16;
-  for (let y = 0; y < 64; y += sq) {
-    for (let x = 0; x < 256; x += sq) {
-      ctx.fillStyle = ((x / sq + y / sq) % 2 === 0) ? '#f8fafc' : '#0f172a';
-      ctx.fillRect(x, y, sq, sq);
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.userData = { cached: true };
-  ENV_TEX_CACHE.checkered = tex;
-  return tex;
-}
-
-function makeBuildingTexture(accentColor) {
-  if (ENV_TEX_CACHE.building[accentColor]) return ENV_TEX_CACHE.building[accentColor];
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#111827';
-  ctx.fillRect(0, 0, 128, 256);
-
-  for (let y = 8; y < 248; y += 16) {
-    for (let x = 8; x < 120; x += 18) {
-      const lit = Math.random() > 0.36;
-      if (lit) {
-        ctx.fillStyle = Math.random() > 0.78 ? accentColor : (Math.random() > 0.5 ? '#fde68a' : '#bae6fd');
-        ctx.fillRect(x, y, 10, 9);
-      } else {
-        ctx.fillStyle = '#1f2937';
-        ctx.fillRect(x, y, 10, 9);
-      }
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.userData = { cached: true };
-  ENV_TEX_CACHE.building[accentColor] = tex;
-  return tex;
-}
-
-function fastClosestSample(samples, x, z) {
-  const n = samples.length;
-  const stride = 4;
-  let bestIdx = 0;
-  let bestSq = Infinity;
-  for (let i = 0; i < n; i += stride) {
-    const s = samples[i];
-    const dx = x - s.x;
-    const dz = z - s.z;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < bestSq) {
-      bestSq = d2;
-      bestIdx = i;
-    }
-  }
-  const coarse = bestIdx;
-  for (let k = -6; k <= 6; k++) {
-    const idx = ((coarse + k) % n + n) % n;
-    const s = samples[idx];
-    const dx = x - s.x;
-    const dz = z - s.z;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < bestSq) {
-      bestSq = d2;
-      bestIdx = idx;
-    }
-  }
-  const sample = samples[bestIdx];
-  return { idx: bestIdx, sample, y: sample.y, distSq: bestSq };
-}
+import {
+  buildDeterministicWorldLayout,
+  isMedianActiveAtT,
+  sampleTerrainHeight
+} from './worldValidator.js';
+import {
+  buildCrossedCardGeometry,
+  buildModularBuildingMesh,
+  buildTehranTowerLandmark,
+  getPersianShopSignTextures,
+  makeArchitecturalFacadeTexture,
+  makeCheckeredTexture,
+  makeChevronTexture,
+  makeGlowTexture,
+  makeGrassCardTexture,
+  makePalmCardTexture,
+  makePersianRoadSignTexture,
+  makePineCardTexture,
+  makeRoadBumpTexture,
+  makeRoadRoughnessTexture,
+  makeRoadTexture,
+  makeShoulderTexture,
+  makeSmokeTexture,
+  makeTerrainTexture
+} from './worldAssets.js';
 
 export function buildSkyDome(weather) {
-  const geo = new THREE.SphereGeometry(900, 24, 16);
+  const sunDir = weather.id === 'sunset'
+    ? new THREE.Vector3(0.68, 0.14, -0.72).normalize()
+    : (weather.id === 'night'
+      ? new THREE.Vector3(-0.46, 0.56, 0.68).normalize()
+      : new THREE.Vector3(0.55, 0.62, -0.56).normalize());
+
+  const geo = new THREE.SphereGeometry(920, 22, 12);
+  const uniforms = {
+    topColor: { value: new THREE.Color(weather.skyTop) },
+    midColor: { value: new THREE.Color(weather.skyMid) },
+    botColor: { value: new THREE.Color(weather.skyBot) },
+    sunColor: { value: new THREE.Color(weather.sunColor) },
+    uSunDir: { value: sunDir },
+    uTime: { value: 0 },
+    uCloudCov: { value: weather.id === 'cloudy' ? 0.85 : (weather.id === 'rain' ? 0.96 : (weather.id === 'night' ? 0.25 : 0.48)) },
+    uIsNight: { value: weather.id === 'night' ? 1.0 : 0.0 },
+    uSunGlow: { value: weather.id === 'sunset' ? 1.35 : (weather.id === 'rain' || weather.id === 'cloudy' ? 0.25 : 0.95) }
+  };
+
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
-    uniforms: {
-      topColor: { value: new THREE.Color(weather.skyTop) },
-      midColor: { value: new THREE.Color(weather.skyMid) },
-      botColor: { value: new THREE.Color(weather.skyBot) }
-    },
+    uniforms,
     vertexShader: `
-      varying vec3 vWorldPos;
+      varying vec3 vDir;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
+        vDir = normalize(position);
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: `
       precision mediump float;
-      uniform vec3 topColor;
-      uniform vec3 midColor;
-      uniform vec3 botColor;
-      varying vec3 vWorldPos;
+      uniform vec3 topColor, midColor, botColor, sunColor, uSunDir;
+      uniform float uTime, uCloudCov, uIsNight, uSunGlow;
+      varying vec3 vDir;
+
+      float hash(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        return 0.65 * noise(p) + 0.35 * noise(p * 2.07 + vec2(1.7, 5.2));
+      }
       void main() {
-        float h = normalize(vWorldPos).y;
-        float tTop = pow(max(h, 0.0001), 0.7);
+        vec3 d = normalize(vDir);
+        float h = d.y;
+        float tTop = pow(max(h, 0.0001), 0.62);
         vec3 col = h >= 0.0
           ? mix(midColor, topColor, clamp(tTop, 0.0, 1.0))
-          : mix(midColor, botColor, clamp(-h * 2.5, 0.0, 1.0));
+          : mix(midColor, botColor, clamp(-h * 2.4, 0.0, 1.0));
+        float hBand = exp(-abs(h - 0.02) * 8.5) * (0.28 + 0.25 * uSunGlow);
+        col = mix(col, mix(botColor, sunColor, uSunGlow * 0.32), clamp(hBand, 0.0, 0.65));
+        float sunAmt = max(dot(d, normalize(uSunDir)), 0.0);
+        if (uIsNight < 0.5) {
+          float halo = pow(max(sunAmt, 0.0001), 12.0) * 0.42 * uSunGlow;
+          float disc = smoothstep(0.9978, 0.9992, sunAmt) * (1.2 + uSunGlow * 0.5);
+          col += sunColor * (halo + disc);
+        } else {
+          float mHalo = pow(max(sunAmt, 0.0001), 20.0) * 0.28;
+          float mDisc = smoothstep(0.9985, 0.9993, sunAmt) * 1.15;
+          col += vec3(0.75, 0.85, 1.0) * (mHalo + mDisc);
+          if (h > 0.05) {
+            vec2 sp = floor((d.xz / (h + 0.35)) * 180.0);
+            float st = hash(sp);
+            if (st > 0.9935) {
+              float twinkle = 0.55 + 0.45 * sin(uTime * 2.8 + st * 400.0);
+              col += vec3(0.85, 0.92, 1.0) * twinkle * smoothstep(0.05, 0.35, h) * 0.9;
+            }
+          }
+        }
+        if (h > 0.02 && uCloudCov > 0.05) {
+          vec2 cuv = (d.xz / (h + 0.16)) * 1.15 + vec2(uTime * 0.012, uTime * 0.005);
+          float n1 = fbm(cuv);
+          float mask = smoothstep(0.68 - uCloudCov * 0.36, 0.86 - uCloudCov * 0.22, n1);
+          float fadeH = smoothstep(0.02, 0.22, h);
+          vec3 cloudCol = mix(mix(midColor, vec3(0.92, 0.94, 0.98), 0.55), sunColor * 1.08, pow(max(sunAmt, 0.0001), 4.0) * 0.55 + uSunGlow * 0.12);
+          if (uIsNight > 0.5) cloudCol = mix(vec3(0.06, 0.10, 0.20), vec3(0.18, 0.25, 0.38), pow(max(sunAmt, 0.0001), 3.0));
+          col = mix(col, cloudCol, mask * fadeH * (0.48 + uCloudCov * 0.28));
+        }
         gl_FragColor = vec4(col, 1.0);
       }
     `
   });
-  return new THREE.Mesh(geo, mat);
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.userData = {
+    update(timeSec) { uniforms.uTime.value = timeSec; }
+  };
+  return mesh;
 }
 
-function buildRibbon(samples, offsetLeft, offsetRight, yOffset, uRepeatLen, closed = true) {
+function buildRibbon(samples, offsetLeft, offsetRight, yOffLeft, yOffRight, uRepeatLen, closed = true) {
   const n = samples.length;
   const count = closed ? n + 1 : n;
   const positions = new Float32Array(count * 2 * 3);
   const uvs = new Float32Array(count * 2 * 2);
   const indices = [];
-
   for (let i = 0; i < count; i++) {
     const s = samples[i % n];
     const vCoord = (i / n) * uRepeatLen;
-    const lx = s.x + s.rx * offsetLeft;
-    const lz = s.z + s.rz * offsetLeft;
-    const rx = s.x + s.rx * offsetRight;
-    const rz = s.z + s.rz * offsetRight;
-
     const pBase = i * 6;
-    positions[pBase] = lx;
-    positions[pBase + 1] = s.y + yOffset;
-    positions[pBase + 2] = lz;
-    positions[pBase + 3] = rx;
-    positions[pBase + 4] = s.y + yOffset;
-    positions[pBase + 5] = rz;
-
+    positions[pBase] = s.x + s.rx * offsetLeft;
+    positions[pBase + 1] = s.y + yOffLeft;
+    positions[pBase + 2] = s.z + s.rz * offsetLeft;
+    positions[pBase + 3] = s.x + s.rx * offsetRight;
+    positions[pBase + 4] = s.y + yOffRight;
+    positions[pBase + 5] = s.z + s.rz * offsetRight;
     const uvBase = i * 4;
-    uvs[uvBase] = 0;
-    uvs[uvBase + 1] = vCoord;
-    uvs[uvBase + 2] = 1;
-    uvs[uvBase + 3] = vCoord;
-
+    uvs[uvBase] = 0; uvs[uvBase + 1] = vCoord;
+    uvs[uvBase + 2] = 1; uvs[uvBase + 3] = vCoord;
     if (i < count - 1) {
-      const a = i * 2;
-      const b = a + 1;
-      const c = a + 2;
-      const d = a + 3;
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
       indices.push(a, b, c, b, d, c);
     }
   }
-
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
@@ -278,131 +163,277 @@ function buildRibbon(samples, offsetLeft, offsetRight, yOffset, uRepeatLen, clos
   return geo;
 }
 
-export function buildTrackEnvironment(track, weather, quality = 'medium') {
+/**
+ * Continuous smooth guardrail strip along left or right shoulder (no boxy rotated gaps!).
+ */
+function buildSmoothRailRibbon(samples, lateralOffset, yBottom, yTop) {
+  const n = samples.length;
+  const count = n + 1;
+  const positions = new Float32Array(count * 2 * 3);
+  const indices = [];
+  for (let i = 0; i < count; i++) {
+    const s = samples[i % n];
+    const px = s.x + s.rx * lateralOffset;
+    const pz = s.z + s.rz * lateralOffset;
+    const pBase = i * 6;
+    positions[pBase] = px; positions[pBase + 1] = s.y + yBottom; positions[pBase + 2] = pz;
+    positions[pBase + 3] = px; positions[pBase + 4] = s.y + yTop; positions[pBase + 5] = pz;
+    if (i < count - 1) {
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+      indices.push(a, b, c, b, d, c, a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export function buildTrackEnvironment(track, weather, quality = 'medium', worldSeed = null) {
   const group = new THREE.Group();
   const samples = track.samples;
   const n = samples.length;
   const halfRoad = track.halfRoad;
   const maxWall = track.maxWallOffset;
-  const texRepeat = Math.max(12, Math.round(track.totalLength / 26));
+  const texRepeat = Math.max(18, Math.round(track.totalLength / 22));
+  const isWet = weather.rainIntensity > 0 || track.surface === 'wet_asphalt';
 
-  // 1) Main road ribbon
-  const roadTex = makeRoadTexture(track.surface);
-  const roughTex = makeRoadRoughnessTexture(track.surface);
+  const layout = buildDeterministicWorldLayout(track, quality, worldSeed);
+  // Share exact solid prop obstacles with trackSystem physics & camera clipper
+  track.obstacles = layout.obstacles;
+
+  // 1) Main PBR Road Ribbon (2-lane or 4-lane boulevard)
   const roadMat = new THREE.MeshStandardMaterial({
-    map: roadTex,
-    roughnessMap: roughTex,
-    roughness: weather.rainIntensity > 0 ? 0.35 : (track.surface === 'wet_asphalt' ? 0.42 : 0.92),
-    metalness: weather.rainIntensity > 0 || track.surface === 'wet_asphalt' ? 0.25 : 0.05
+    map: makeRoadTexture(track.surface, track.laneCount || 2),
+    roughnessMap: makeRoadRoughnessTexture(track.surface),
+    bumpMap: makeRoadBumpTexture(track.surface),
+    bumpScale: track.surface === 'dirt' ? 0.14 : 0.045,
+    roughness: isWet ? 0.30 : (track.surface === 'dirt' ? 0.96 : 0.86),
+    metalness: isWet ? 0.34 : 0.06
   });
-  const roadMesh = new THREE.Mesh(buildRibbon(samples, -halfRoad, halfRoad, 0.02, texRepeat), roadMat);
+  const roadMesh = new THREE.Mesh(buildRibbon(samples, -halfRoad, halfRoad, 0.02, 0.02, texRepeat), roadMat);
   roadMesh.receiveShadow = true;
   group.add(roadMesh);
 
-  // 2) Shoulders
-  const shoulderColor = track.id === 'desert_rally' ? 0xa3784e : (track.id === 'coastal' ? 0xc2b280 : (track.id === 'city_night' ? 0x262c36 : 0x52525b));
-  const shoulderMat = new THREE.MeshStandardMaterial({ color: shoulderColor, roughness: 0.95, metalness: 0.04 });
-  const shL = new THREE.Mesh(buildRibbon(samples, -maxWall, -halfRoad, -0.02, texRepeat), shoulderMat);
-  const shR = new THREE.Mesh(buildRibbon(samples, halfRoad, maxWall, -0.02, texRepeat), shoulderMat);
-  shL.receiveShadow = true;
-  shR.receiveShadow = true;
+  // 2) Textured Shoulders / Sidewalks + Embankment Verge Skirts (welds road seamlessly to terrain!)
+  const shoulderMat = new THREE.MeshStandardMaterial({
+    map: makeShoulderTexture(track.id),
+    roughness: 0.92,
+    metalness: 0.06
+  });
+  const shY = track.id === 'city_night' ? 0.14 : 0.0;
+  const shL = new THREE.Mesh(buildRibbon(samples, -maxWall, -halfRoad, shY, shY, texRepeat * 1.6), shoulderMat);
+  const shR = new THREE.Mesh(buildRibbon(samples, halfRoad, maxWall, shY, shY, texRepeat * 1.6), shoulderMat);
+  shL.receiveShadow = true; shR.receiveShadow = true;
   group.add(shL, shR);
 
-  // 3) Checkered start/finish line + grand gantry
+  // Embankment slope skirts (outer wall -> sloped down 3.6m below road edge so ZERO floating gaps exist)
+  const embColor = track.id === 'desert_rally' ? 0x9c6d42 : (track.id === 'coastal' ? 0xb5a474 : (track.id === 'city_night' ? 0x1e293b : 0x45523b));
+  const embMat = new THREE.MeshStandardMaterial({ color: embColor, roughness: 0.96 });
+  const embL = new THREE.Mesh(buildRibbon(samples, -(maxWall + 5.5), -maxWall, -3.2, shY - 0.05, texRepeat), embMat);
+  const embR = new THREE.Mesh(buildRibbon(samples, maxWall, maxWall + 5.5, shY - 0.05, -3.2, texRepeat), embMat);
+  group.add(embL, embR);
+
+  // 3) Checkered Start/Finish Line (YXZ Euler order so slopes never twist it!) + Grand Race Gantry
   const s0 = samples[0];
   const startLine = new THREE.Mesh(
-    new THREE.PlaneGeometry(track.roadWidth, 3.2),
+    new THREE.PlaneGeometry(track.roadWidth, 3.8),
     new THREE.MeshBasicMaterial({ map: makeCheckeredTexture(), polygonOffset: true, polygonOffsetFactor: -2 })
   );
-  startLine.rotation.x = -Math.PI / 2;
-  startLine.rotation.z = s0.yaw;
+  startLine.rotation.order = 'YXZ';
+  startLine.rotation.set(-Math.PI / 2 + s0.pitch, s0.yaw, 0);
   startLine.position.set(s0.x, s0.y + 0.06, s0.z);
   group.add(startLine);
 
   const gantryGroup = new THREE.Group();
   gantryGroup.position.set(s0.x, s0.y, s0.z);
-  gantryGroup.rotation.y = s0.yaw;
-  const gantryMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 });
+  gantryGroup.rotation.order = 'YXZ';
+  gantryGroup.rotation.set(0, s0.yaw, 0);
+  const gantryMat = new THREE.MeshStandardMaterial({ color: 0x162033, metalness: 0.78, roughness: 0.28 });
+  const accentTrimMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.38, roughness: 0.3 });
   [-1, 1].forEach((side) => {
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.9, 8.8, 0.9), gantryMat);
-    pillar.position.set(side * (halfRoad + 1.4), 4.4, 0);
-    pillar.castShadow = true;
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.95, 9.2, 0.95), gantryMat);
+    pillar.position.set(side * (halfRoad + 1.45), 4.6, 0);
     gantryGroup.add(pillar);
+    const pylonGlow = new THREE.Mesh(new THREE.BoxGeometry(0.18, 6.2, 1.0), accentTrimMat);
+    pylonGlow.position.set(side * (halfRoad + 1.0), 4.2, 0);
+    gantryGroup.add(pylonGlow);
   });
-  const crossbar = new THREE.Mesh(new THREE.BoxGeometry(track.roadWidth + 3.8, 1.8, 0.8), gantryMat);
-  crossbar.position.set(0, 8.2, 0);
+  const crossbar = new THREE.Mesh(new THREE.BoxGeometry(track.roadWidth + 4.4, 2.1, 1.1), gantryMat);
+  crossbar.position.set(0, 8.6, 0);
   gantryGroup.add(crossbar);
-  const ledMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
-  const ledStrip = new THREE.Mesh(new THREE.BoxGeometry(track.roadWidth + 2.2, 0.32, 0.86), ledMat);
-  ledStrip.position.set(0, 7.6, 0);
-  gantryGroup.add(ledStrip);
-  group.add(gantryGroup);
 
-  // 4) Guardrails & Racing Kerbs on curves (instanced for high FPS)
-  const railGeo = new THREE.BoxGeometry(0.32, 0.85, track.segArc * 1.15);
+  const bannerTex = makeCheckeredTexture();
+  const banner = new THREE.Mesh(
+    new THREE.PlaneGeometry(track.roadWidth + 1.4, 1.2),
+    new THREE.MeshBasicMaterial({ map: bannerTex, side: THREE.DoubleSide })
+  );
+  banner.position.set(0, 8.85, 0.58);
+  gantryGroup.add(banner);
+  const bannerBack = banner.clone();
+  bannerBack.position.z = -0.58;
+  gantryGroup.add(bannerBack);
+
+  const gantryLights = [];
+  for (let i = -2; i <= 2; i++) {
+    const podMat = new THREE.MeshBasicMaterial({ color: 0x2a1414 });
+    const pod = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 10), podMat);
+    pod.position.set(i * 1.45, 7.62, 0.56);
+    gantryGroup.add(pod);
+    gantryLights.push(podMat);
+  }
+  group.add(gantryGroup);
+  group.userData.gantryLights = gantryLights;
+
+  // 4) Smooth Continuous Guardrail Ribbon + Vertical Posts + Kerbs + Chevron Boards
   const railMat = new THREE.MeshStandardMaterial({
     color: track.id === 'city_night' ? 0x64748b : 0xcbd5e1,
-    metalness: 0.68,
-    roughness: 0.34
+    metalness: 0.72, roughness: 0.30, side: THREE.DoubleSide
   });
-  const railMesh = new THREE.InstancedMesh(railGeo, railMat, n * 2);
-  const kerbGeo = new THREE.BoxGeometry(0.95, 0.14, track.segArc * 1.05);
-  const kerbMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 });
-  const kerbMesh = new THREE.InstancedMesh(kerbGeo, kerbMat, n * 2);
-  const dummy = new THREE.Object3D();
-  const cRed = new THREE.Color(0xdc2626);
-  const cWhite = new THREE.Color(0xf8fafc);
-  let rIdx = 0, kIdx = 0;
+  group.add(
+    new THREE.Mesh(buildSmoothRailRibbon(samples, -maxWall, 0.42, 0.92), railMat),
+    new THREE.Mesh(buildSmoothRailRibbon(samples, maxWall, 0.42, 0.92), railMat)
+  );
 
-  for (let i = 0; i < n; i++) {
+  const dummy = new THREE.Object3D();
+  dummy.rotation.order = 'YXZ';
+
+  // Rail posts (instanced)
+  const postStep = quality === 'low' ? 4 : 2;
+  const postCount = Math.ceil(n / postStep) * 2;
+  const postGeo = new THREE.BoxGeometry(0.18, 0.95, 0.18);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.4 });
+  const posts = new THREE.InstancedMesh(postGeo, postMat, postCount);
+  let postIdx = 0;
+  for (let i = 0; i < n; i += postStep) {
     const s = samples[i];
-    const isCurve = Math.abs(s.curvature) > 0.0045;
     [-1, 1].forEach((side) => {
-      dummy.position.set(s.x + s.rx * side * (maxWall + 0.18), s.y + 0.42, s.z + s.rz * side * (maxWall + 0.18));
-      dummy.rotation.set(s.pitch, s.yaw, 0);
+      if (postIdx >= postCount) return;
+      dummy.position.set(s.x + s.rx * side * (maxWall + 0.08), s.y + 0.46, s.z + s.rz * side * (maxWall + 0.08));
+      dummy.rotation.set(0, s.yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      railMesh.setMatrixAt(rIdx++, dummy.matrix);
+      posts.setMatrixAt(postIdx++, dummy.matrix);
+    });
+  }
+  posts.count = postIdx; posts.instanceMatrix.needsUpdate = true;
+  group.add(posts);
 
-      if (isCurve && track.surface !== 'dirt') {
-        dummy.position.set(s.x + s.rx * side * (halfRoad + 0.42), s.y + 0.05, s.z + s.rz * side * (halfRoad + 0.42));
+  // Racing kerbs & reflective corner chevrons (fixed YXZ order!)
+  const kerbGeo = new THREE.BoxGeometry(1.05, 0.16, track.segArc * 1.08);
+  const kerbMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 });
+  const kerbMesh = new THREE.InstancedMesh(kerbGeo, kerbMat, n * 2);
+  const chevronGeo = new THREE.BoxGeometry(0.18, 0.95, 2.2);
+  const chevronMat = new THREE.MeshBasicMaterial({ map: makeChevronTexture() });
+  const chevronMesh = new THREE.InstancedMesh(chevronGeo, chevronMat, Math.ceil(n / 2));
+  const cRed = new THREE.Color(track.id === 'desert_rally' ? 0xd97706 : 0xdc2626);
+  const cWhite = new THREE.Color(0xf8fafc);
+  let kIdx = 0, chIdx = 0;
+  for (let i = 0; i < n; i++) {
+    const s = samples[i];
+    const absCurv = Math.abs(s.curvature);
+    if (absCurv > 0.0028 && track.surface !== 'dirt') {
+      [-1, 1].forEach((side) => {
+        dummy.position.set(s.x + s.rx * side * (halfRoad + 0.48), s.y + 0.08, s.z + s.rz * side * (halfRoad + 0.48));
+        dummy.rotation.set(s.pitch, s.yaw, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         kerbMesh.setMatrixAt(kIdx, dummy.matrix);
         kerbMesh.setColorAt(kIdx, i % 2 === 0 ? cRed : cWhite);
         kIdx++;
-      }
-    });
+      });
+    }
+    if (!s.isTunnel && absCurv > 0.0052 && i % 3 === 0 && chIdx < chevronMesh.count) {
+      const outerSide = s.curvature > 0 ? -1 : 1;
+      dummy.position.set(s.x + s.rx * outerSide * (maxWall + 0.45), s.y + 1.42, s.z + s.rz * outerSide * (maxWall + 0.45));
+      dummy.rotation.set(0, s.yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      chevronMesh.setMatrixAt(chIdx++, dummy.matrix);
+    }
   }
-  railMesh.count = rIdx;
-  railMesh.instanceMatrix.needsUpdate = true;
-  group.add(railMesh);
   if (kIdx > 0) {
-    kerbMesh.count = kIdx;
-    kerbMesh.instanceMatrix.needsUpdate = true;
+    kerbMesh.count = kIdx; kerbMesh.instanceMatrix.needsUpdate = true;
     if (kerbMesh.instanceColor) kerbMesh.instanceColor.needsUpdate = true;
     group.add(kerbMesh);
-  } else {
-    kerbGeo.dispose();
-    kerbMat.dispose();
+  } else { kerbGeo.dispose(); kerbMat.dispose(); }
+  if (chIdx > 0) {
+    chevronMesh.count = chIdx; chevronMesh.instanceMatrix.needsUpdate = true;
+    group.add(chevronMesh);
+  } else { chevronGeo.dispose(); chevronMat.dispose(); }
+
+  // 5) Raised Planted Boulevard Median (city_night ONLY — with safe openings!)
+  if ((track.medianWidth || 0) > 0.5) {
+    const medIndices = [];
+    for (let i = 0; i < n; i++) {
+      if (isMedianActiveAtT(track, samples[i].t)) medIndices.push(i);
+    }
+    if (medIndices.length > 0) {
+      const medGeo = new THREE.BoxGeometry(track.medianWidth, 0.38, track.segArc * 1.06);
+      const medMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78 });
+      const medCurbs = new THREE.InstancedMesh(medGeo, medMat, medIndices.length);
+      const turfGeo = new THREE.BoxGeometry(track.medianWidth - 0.5, 0.14, track.segArc * 1.04);
+      const turfMat = new THREE.MeshStandardMaterial({ color: 0x2f5e34, roughness: 0.95 });
+      const medTurf = new THREE.InstancedMesh(turfGeo, turfMat, medIndices.length);
+
+      for (let k = 0; k < medIndices.length; k++) {
+        const s = samples[medIndices[k]];
+        dummy.position.set(s.x, s.y + 0.19, s.z);
+        dummy.rotation.set(s.pitch, s.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        medCurbs.setMatrixAt(k, dummy.matrix);
+
+        dummy.position.set(s.x, s.y + 0.39, s.z);
+        dummy.updateMatrix();
+        medTurf.setMatrixAt(k, dummy.matrix);
+      }
+      medCurbs.count = medIndices.length; medCurbs.instanceMatrix.needsUpdate = true;
+      medTurf.count = medIndices.length; medTurf.instanceMatrix.needsUpdate = true;
+      group.add(medCurbs, medTurf);
+    }
+
+    // Median double-arm lamps & planted median trees
+    if (layout.medianLamps.length > 0) {
+      const mlPole = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 6.8, 0.22), new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.8, roughness: 0.3 }), layout.medianLamps.length);
+      const mlArm = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 0.18, 0.42), new THREE.MeshBasicMaterial({ color: 0xffe8a3 }), layout.medianLamps.length);
+      layout.medianLamps.forEach((p, idx) => {
+        dummy.position.set(p.x, p.y + 3.4, p.z); dummy.rotation.set(0, p.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+        mlPole.setMatrixAt(idx, dummy.matrix);
+        dummy.position.set(p.x, p.y + 6.75, p.z); dummy.updateMatrix();
+        mlArm.setMatrixAt(idx, dummy.matrix);
+      });
+      mlPole.instanceMatrix.needsUpdate = true; mlArm.instanceMatrix.needsUpdate = true;
+      group.add(mlPole, mlArm);
+    }
+    if (layout.medianTrees.length > 0) {
+      const mtTrunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.26, 3.0, 6), new THREE.MeshStandardMaterial({ color: 0x4b3828, roughness: 0.95 }), layout.medianTrees.length);
+      const mtCrown = new THREE.InstancedMesh(buildCrossedCardGeometry(3.8, 4.4, 2.2), new THREE.MeshStandardMaterial({ map: makePineCardTexture(), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.88 }), layout.medianTrees.length);
+      layout.medianTrees.forEach((t, idx) => {
+        dummy.position.set(t.x, t.y + 1.5 * t.scale, t.z); dummy.rotation.set(0, t.yaw, 0); dummy.scale.setScalar(t.scale); dummy.updateMatrix();
+        mtTrunk.setMatrixAt(idx, dummy.matrix);
+        dummy.position.set(t.x, t.y + 2.2 * t.scale, t.z); dummy.updateMatrix();
+        mtCrown.setMatrixAt(idx, dummy.matrix);
+      });
+      mtTrunk.instanceMatrix.needsUpdate = true; mtCrown.instanceMatrix.needsUpdate = true;
+      group.add(mtTrunk, mtCrown);
+    }
   }
 
-  // 5) Tunnels (arched portal + overhead warm sodium lamps — instanced for mobile FPS)
-  const tunnelIndices = [];
-  const bridgeIndices = [];
+  // 6) Ribbed Arched Tunnels (fixed YXZ!) & Bridges
+  const tunnelIndices = [], bridgeIndices = [];
   for (let i = 0; i < n; i++) {
     if (samples[i].isTunnel) tunnelIndices.push(i);
     if (samples[i].isBridge) bridgeIndices.push(i);
   }
-
   if (tunnelIndices.length > 0) {
-    const tunnelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9, side: THREE.DoubleSide });
-    const tunnelArchGeo = new THREE.CylinderGeometry(maxWall + 0.8, maxWall + 0.8, track.segArc * 1.18, 12, 1, true, 0, Math.PI);
+    const tunnelMat = new THREE.MeshStandardMaterial({ color: 0x263142, roughness: 0.92, side: THREE.DoubleSide });
+    const archR = maxWall + 1.0;
+    const tunnelArchGeo = new THREE.CylinderGeometry(archR, archR, track.segArc * 1.18, 14, 1, true, 0, Math.PI);
     tunnelArchGeo.rotateZ(Math.PI / 2);
     tunnelArchGeo.rotateY(Math.PI / 2);
     const arches = new THREE.InstancedMesh(tunnelArchGeo, tunnelMat, tunnelIndices.length);
-
-    const lampIndices = tunnelIndices.filter((i) => i % 3 === 0);
     for (let k = 0; k < tunnelIndices.length; k++) {
       const s = samples[tunnelIndices[k]];
       dummy.position.set(s.x, s.y - 0.5, s.z);
@@ -411,49 +442,43 @@ export function buildTrackEnvironment(track, weather, quality = 'medium') {
       dummy.updateMatrix();
       arches.setMatrixAt(k, dummy.matrix);
     }
-    arches.count = tunnelIndices.length;
-    arches.instanceMatrix.needsUpdate = true;
+    arches.count = tunnelIndices.length; arches.instanceMatrix.needsUpdate = true;
     group.add(arches);
 
+    const lampIndices = tunnelIndices.filter((i) => i % 2 === 0);
     if (lampIndices.length > 0) {
-      const lampGeo = new THREE.BoxGeometry(2.6, 0.25, 1.0);
-      const lampMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
+      const lampGeo = new THREE.BoxGeometry(2.8, 0.28, 1.1);
+      const lampMat = new THREE.MeshBasicMaterial({ color: 0xfed7aa });
       const lamps = new THREE.InstancedMesh(lampGeo, lampMat, lampIndices.length);
       for (let k = 0; k < lampIndices.length; k++) {
         const s = samples[lampIndices[k]];
-        dummy.position.set(s.x, s.y + maxWall - 0.9, s.z);
+        dummy.position.set(s.x, s.y + archR - 1.4, s.z);
         dummy.rotation.set(s.pitch, s.yaw, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         lamps.setMatrixAt(k, dummy.matrix);
       }
-      lamps.count = lampIndices.length;
-      lamps.instanceMatrix.needsUpdate = true;
+      lamps.count = lampIndices.length; lamps.instanceMatrix.needsUpdate = true;
       group.add(lamps);
     }
   }
-
-  // 6) Bridge deck skirts & tall support piers (instanced for mobile FPS)
   if (bridgeIndices.length > 0) {
     const concreteMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
-    const deckGeo = new THREE.BoxGeometry(track.roadWidth + track.shoulderWidth * 2, 0.9, track.segArc * 1.1);
-    const decks = new THREE.InstancedMesh(deckGeo, concreteMat, bridgeIndices.length);
+    const decks = new THREE.InstancedMesh(new THREE.BoxGeometry(track.roadWidth + track.shoulderWidth * 2, 1.0, track.segArc * 1.12), concreteMat, bridgeIndices.length);
     for (let k = 0; k < bridgeIndices.length; k++) {
       const s = samples[bridgeIndices[k]];
-      dummy.position.set(s.x, s.y - 0.48, s.z);
+      dummy.position.set(s.x, s.y - 0.52, s.z);
       dummy.rotation.set(s.pitch, s.yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       decks.setMatrixAt(k, dummy.matrix);
     }
-    decks.count = bridgeIndices.length;
-    decks.instanceMatrix.needsUpdate = true;
+    decks.count = bridgeIndices.length; decks.instanceMatrix.needsUpdate = true;
     group.add(decks);
 
     const pierIndices = bridgeIndices.filter((i) => i % 4 === 0);
     if (pierIndices.length > 0) {
-      const pierGeo = new THREE.BoxGeometry(track.roadWidth * 0.72, 1, 2.2);
-      const piers = new THREE.InstancedMesh(pierGeo, concreteMat, pierIndices.length);
+      const piers = new THREE.InstancedMesh(new THREE.BoxGeometry(track.roadWidth * 0.72, 1, 2.3), concreteMat, pierIndices.length);
       for (let k = 0; k < pierIndices.length; k++) {
         const s = samples[pierIndices[k]];
         const pierH = Math.max(8, s.y + 14);
@@ -463,197 +488,292 @@ export function buildTrackEnvironment(track, weather, quality = 'medium') {
         dummy.updateMatrix();
         piers.setMatrixAt(k, dummy.matrix);
       }
-      piers.count = pierIndices.length;
-      piers.instanceMatrix.needsUpdate = true;
+      piers.count = pierIndices.length; piers.instanceMatrix.needsUpdate = true;
       group.add(piers);
     }
   }
 
-  // 7) Sculpted Terrain Mesh outside road corridor (fast coarse-to-fine track lookup)
-  const terrainRes = quality === 'low' ? 24 : (quality === 'high' ? 46 : 32);
-  const terrainSize = 1150;
+  // 7) High-Resolution Sculpted Terrain (strictly <= road surface minus clearance everywhere!)
+  const terrainRes = quality === 'low' ? 42 : (quality === 'high' ? 76 : 58);
+  const terrainSize = 1220;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, terrainRes, terrainRes);
   terrainGeo.rotateX(-Math.PI / 2);
   const posAttr = terrainGeo.attributes.position;
+  const colors = new Float32Array(posAttr.count * 3);
+  const tmpCol = new THREE.Color();
+
   for (let i = 0; i < posAttr.count; i++) {
     const vx = posAttr.getX(i) + 120;
     const vz = posAttr.getZ(i) - 20;
-    posAttr.setX(i, vx);
-    posAttr.setZ(i, vz);
-    const closest = fastClosestSample(samples, vx, vz);
-    const dist = Math.sqrt(closest.distSq);
-    const roadClear = maxWall + 5;
-    let h = closest.y - 1.4;
-    if (track.id === 'mountain') {
-      const hill = (Math.sin(vx * 0.011) * Math.cos(vz * 0.010) + Math.sin((vx + vz) * 0.006)) * 34 + 12;
-      const mountainWall = Math.max(0, (dist - roadClear) / 140);
-      h = dist < roadClear ? closest.y - 1.6 : closest.y - 1.6 + Math.min(110, hill * mountainWall + mountainWall * mountainWall * 42);
-      if (closest.sample.isBridge && dist < 55) h = closest.y - 14;
-    } else if (track.id === 'coastal') {
-      if (dist < roadClear) {
-        h = closest.y - 1.2;
-      } else if (vx > 200 || vz < -220) {
-        h = -5.5; // ocean basin
-      } else {
-        h = closest.y - 0.8 + Math.min(28, Math.pow(Math.max(0, (dist - roadClear) / 90), 1.3) * 18);
-      }
-      if (closest.sample.isBridge && dist < 40) h = -6.0;
-    } else if (track.id === 'desert_rally') {
-      const dune = (Math.sin(vx * 0.014) * Math.cos(vz * 0.013) + Math.sin(vx * 0.025 + vz * 0.01) * 0.5) * 20;
-      const blend = Math.min(1, Math.max(0, (dist - roadClear) / 48));
-      h = closest.y - 1.2 + dune * blend;
-    } else {
-      // city_night flat asphalt urban floor
-      h = -0.35;
-    }
+    posAttr.setX(i, vx); posAttr.setZ(i, vz);
+    const h = sampleTerrainHeight(track, vx, vz);
     posAttr.setY(i, h);
-  }
-  terrainGeo.computeVertexNormals();
 
-  const groundColor = track.id === 'mountain' ? 0x3b5933 : (track.id === 'desert_rally' ? 0xc29258 : (track.id === 'coastal' ? 0xc8b580 : 0x18202c));
-  const terrainMat = new THREE.MeshStandardMaterial({ color: groundColor, roughness: 0.96, metalness: 0.02 });
-  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+    if (track.id === 'mountain') {
+      if (h > 64) tmpCol.setHex(0xe2e8f0);
+      else if (h > 34) tmpCol.setHex(0x6b7280);
+      else if (h > 14) tmpCol.setHex(0x416638);
+      else tmpCol.setHex(0x2f4f2b);
+    } else if (track.id === 'coastal') {
+      const seaDist = Math.max(vx - 215, -vz - 225);
+      if (seaDist > 18) tmpCol.setHex(0x7c7250);
+      else if (h > 9) tmpCol.setHex(0x4a7b47);
+      else tmpCol.setHex(0xdcc994);
+    } else if (track.id === 'desert_rally') {
+      tmpCol.setHex(h > 10 ? 0xdca468 : (h > 2 ? 0xc28a52 : 0x9c683a));
+    } else {
+      tmpCol.setHex(0x192231);
+    }
+    colors[i * 3] = tmpCol.r; colors[i * 3 + 1] = tmpCol.g; colors[i * 3 + 2] = tmpCol.b;
+  }
+  terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  terrainGeo.computeVertexNormals();
+  const terrainMesh = new THREE.Mesh(terrainGeo, new THREE.MeshStandardMaterial({
+    map: makeTerrainTexture(track.id),
+    vertexColors: true,
+    roughness: track.id === 'city_night' ? 0.65 : 0.96,
+    metalness: track.id === 'city_night' ? 0.16 : 0.02
+  }));
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
-  // Coastal ocean water plane
+  // Alborz snowy peak silhouette ring (far backdrop mountains)
+  if (track.id === 'mountain') {
+    const peakGeo = new THREE.ConeGeometry(85, 160, 7);
+    const peakMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.9 });
+    const snowMat = new THREE.MeshBasicMaterial({ color: 0xf1f5f9 });
+    const peaks = new THREE.InstancedMesh(peakGeo, peakMat, 14);
+    const caps = new THREE.InstancedMesh(new THREE.ConeGeometry(34, 62, 7), snowMat, 14);
+    for (let i = 0; i < 14; i++) {
+      const ang = (i / 14) * Math.PI * 2;
+      const dist = 480 + (i % 3) * 80;
+      const px = 110 + Math.cos(ang) * dist;
+      const pz = -20 + Math.sin(ang) * dist;
+      const sc = 0.85 + (i % 4) * 0.28;
+      dummy.position.set(px, 55 * sc, pz); dummy.rotation.set(0, ang, 0); dummy.scale.set(sc * 1.2, sc, sc * 1.2); dummy.updateMatrix();
+      peaks.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(px, 118 * sc, pz); dummy.scale.set(sc * 1.2, sc, sc * 1.2); dummy.updateMatrix();
+      caps.setMatrixAt(i, dummy.matrix);
+    }
+    peaks.instanceMatrix.needsUpdate = true; caps.instanceMatrix.needsUpdate = true;
+    group.add(peaks, caps);
+  }
+
+  // Animated shimmering Gulf ocean shader
+  let waterUpdater = null;
   if (track.waterLevel !== null) {
-    const waterGeo = new THREE.PlaneGeometry(1800, 1800);
+    const waterGeo = new THREE.PlaneGeometry(2000, 2000, 24, 24);
     waterGeo.rotateX(-Math.PI / 2);
-    const waterMat = new THREE.MeshStandardMaterial({
-      color: weather.id === 'sunset' ? 0x1d4e68 : (weather.id === 'night' ? 0x09192b : 0x0e7490),
-      roughness: 0.16,
-      metalness: 0.72,
+    const wUniforms = {
+      uTime: { value: 0 },
+      uBaseColor: { value: new THREE.Color(weather.id === 'sunset' ? 0x1e4d6b : (weather.id === 'night' ? 0x08192c : 0x0891b2)) },
+      uFoamColor: { value: new THREE.Color(weather.id === 'sunset' ? 0xfbbf24 : (weather.id === 'night' ? 0x38bdf8 : 0xe0f2fe)) }
+    };
+    const waterMat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 0.88
+      uniforms: wUniforms,
+      vertexShader: `
+        uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          vUv = position.xz * 0.04;
+          vec3 p = position;
+          p.y += sin(p.x * 0.03 + uTime * 1.4) * 0.25 + cos(p.z * 0.025 + uTime * 1.1) * 0.20;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }
+      `,
+      fragmentShader: `
+        precision mediump float;
+        uniform float uTime;
+        uniform vec3 uBaseColor, uFoamColor;
+        varying vec2 vUv;
+        void main() {
+          float w = sin(vUv.x * 4.5 + uTime * 1.5) * cos(vUv.y * 4.0 - uTime * 1.2);
+          float shimmer = smoothstep(0.65, 0.98, w) * 0.35;
+          vec3 col = mix(uBaseColor, uFoamColor, shimmer);
+          gl_FragColor = vec4(col, 0.88);
+        }
+      `
     });
     const water = new THREE.Mesh(waterGeo, waterMat);
     water.position.y = track.waterLevel;
     group.add(water);
+    waterUpdater = (t) => { wUniforms.uTime.value = t; };
   }
 
-  // 8) Track-themed Instanced Props (Trees / Palms / Rocks / Buildings / Streetlights)
-  const propBudget = quality === 'low' ? 0.35 : (quality === 'high' ? 0.90 : 0.55);
-  const seedRand = (() => {
-    let s = track.id.length * 1337 + 42;
-    return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
-  })();
-
-  if (track.id === 'mountain' || track.id === 'coastal') {
-    const treeCount = Math.floor(210 * propBudget);
-    const trunkGeo = new THREE.CylinderGeometry(0.32, 0.55, track.id === 'coastal' ? 8.5 : 5.5, 6);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.95 });
-    const crownGeo = track.id === 'coastal'
-      ? new THREE.DodecahedronGeometry(3.2, 0)
-      : new THREE.ConeGeometry(3.4, 10.5, 7);
-    const crownMat = new THREE.MeshStandardMaterial({ color: track.id === 'coastal' ? 0x2f855a : 0x1f4d2b, roughness: 0.88 });
-
-    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
-    let placed = 0;
-    for (let i = 0; i < treeCount * 2 && placed < treeCount; i++) {
-      const s = samples[Math.floor(seedRand() * n)];
-      if (s.isBridge || s.isTunnel) continue;
-      const side = seedRand() > 0.5 ? 1 : -1;
-      const dist = maxWall + 5 + seedRand() * 58;
-      const px = s.x + s.rx * side * dist;
-      const pz = s.z + s.rz * side * dist;
-      if (track.id === 'coastal' && (px > 200 || pz < -220)) continue;
-      const scale = 0.72 + seedRand() * 0.95;
-      const py = s.y - 0.8;
-
-      dummy.position.set(px, py + (track.id === 'coastal' ? 4.2 : 2.6) * scale, pz);
-      dummy.rotation.set(0, seedRand() * Math.PI * 2, 0);
-      dummy.scale.setScalar(scale);
-      dummy.updateMatrix();
-      trunks.setMatrixAt(placed, dummy.matrix);
-
-      dummy.position.set(px, py + (track.id === 'coastal' ? 8.4 : 7.8) * scale, pz);
-      dummy.scale.set(scale, scale * (track.id === 'coastal' ? 0.45 : 1.0), scale);
-      dummy.updateMatrix();
-      crowns.setMatrixAt(placed, dummy.matrix);
-      placed++;
-    }
-    trunks.count = placed;
-    crowns.count = placed;
-    trunks.instanceMatrix.needsUpdate = true;
-    crowns.instanceMatrix.needsUpdate = true;
-    group.add(trunks, crowns);
-  }
-
-  if (track.id === 'desert_rally' || track.id === 'mountain') {
-    const rockCount = Math.floor(110 * propBudget);
-    const rockGeo = new THREE.DodecahedronGeometry(2.6, 0);
-    const rockMat = new THREE.MeshStandardMaterial({
-      color: track.id === 'desert_rally' ? 0x9c6e44 : 0x64748b,
-      roughness: 0.92
+  // 8) Alpha Leaf-Card Trees & Palms (InstancedMesh, low draw calls, lush silhouettes!)
+  if (layout.trees.length > 0) {
+    const isPalm = track.id === 'coastal';
+    const trunkGeo = new THREE.CylinderGeometry(isPalm ? 0.22 : 0.28, isPalm ? 0.42 : 0.52, isPalm ? 9.0 : 5.0, 6);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: isPalm ? 0x6b4e38 : 0x4e3528, roughness: 0.95 });
+    const cardGeo = isPalm
+      ? buildCrossedCardGeometry(7.8, 5.2, 8.8)
+      : buildCrossedCardGeometry(7.2, 10.6, 6.2);
+    const cardMat = new THREE.MeshStandardMaterial({
+      map: isPalm ? makePalmCardTexture() : makePineCardTexture(),
+      alphaTest: 0.38,
+      side: THREE.DoubleSide,
+      roughness: 0.88
     });
-    const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
-    let rPlaced = 0;
-    for (let i = 0; i < rockCount * 2 && rPlaced < rockCount; i++) {
-      const s = samples[Math.floor(seedRand() * n)];
-      if (s.isTunnel || s.isBridge) continue;
-      const side = seedRand() > 0.5 ? 1 : -1;
-      const dist = maxWall + 4 + seedRand() * 48;
-      dummy.position.set(s.x + s.rx * side * dist, s.y - 0.5, s.z + s.rz * side * dist);
-      dummy.rotation.set(seedRand(), seedRand(), seedRand());
-      dummy.scale.set(0.6 + seedRand() * 2.2, 0.5 + seedRand() * 1.6, 0.6 + seedRand() * 2.0);
+    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, layout.trees.length);
+    const cards = new THREE.InstancedMesh(cardGeo, cardMat, layout.trees.length);
+    layout.trees.forEach((t, idx) => {
+      dummy.position.set(t.x, t.y + (isPalm ? 4.4 : 2.4) * t.scale, t.z);
+      dummy.rotation.set(t.lean, t.yaw, t.lean * 0.5);
+      dummy.scale.setScalar(t.scale);
       dummy.updateMatrix();
-      rocks.setMatrixAt(rPlaced++, dummy.matrix);
-    }
-    rocks.count = rPlaced;
+      trunks.setMatrixAt(idx, dummy.matrix);
+      dummy.position.set(t.x, t.y, t.z);
+      dummy.rotation.set(0, t.yaw, t.lean * 0.4);
+      dummy.updateMatrix();
+      cards.setMatrixAt(idx, dummy.matrix);
+    });
+    trunks.instanceMatrix.needsUpdate = true; cards.instanceMatrix.needsUpdate = true;
+    group.add(trunks, cards);
+  }
+
+  // Grass tufts near road edges
+  if (layout.grassTufts.length > 0) {
+    const gGeo = buildCrossedCardGeometry(1.7, 1.35, 0.55);
+    const gMat = new THREE.MeshStandardMaterial({
+      map: makeGrassCardTexture(),
+      color: track.id === 'desert_rally' ? 0xb59b60 : 0xffffff,
+      alphaTest: 0.4,
+      side: THREE.DoubleSide,
+      roughness: 0.95
+    });
+    const tufts = new THREE.InstancedMesh(gGeo, gMat, layout.grassTufts.length);
+    layout.grassTufts.forEach((g, idx) => {
+      dummy.position.set(g.x, g.y, g.z);
+      dummy.rotation.set(0, g.yaw, 0);
+      dummy.scale.setScalar(g.scale);
+      dummy.updateMatrix();
+      tufts.setMatrixAt(idx, dummy.matrix);
+    });
+    tufts.instanceMatrix.needsUpdate = true;
+    group.add(tufts);
+  }
+
+  // Rocks / boulders
+  if (layout.rocks.length > 0) {
+    const rockGeo = new THREE.DodecahedronGeometry(2.4, 0);
+    const rockMat = new THREE.MeshStandardMaterial({ color: track.id === 'desert_rally' ? 0xa37146 : 0x64748b, roughness: 0.92 });
+    const rocks = new THREE.InstancedMesh(rockGeo, rockMat, layout.rocks.length);
+    layout.rocks.forEach((r, idx) => {
+      dummy.position.set(r.x, r.y + r.sy * 0.4, r.z);
+      dummy.rotation.set(r.tilt, r.yaw, 0);
+      dummy.scale.set(r.sx, r.sy, r.sz);
+      dummy.updateMatrix();
+      rocks.setMatrixAt(idx, dummy.matrix);
+    });
     rocks.instanceMatrix.needsUpdate = true;
     group.add(rocks);
   }
 
-  if (track.id === 'city_night') {
-    // Skyscrapers with lit window textures + neon edge billboards
-    const bCount = Math.floor(96 * propBudget);
-    const bGeo = new THREE.BoxGeometry(1, 1, 1);
-    const bMat = new THREE.MeshStandardMaterial({
-      map: makeBuildingTexture('#a855f7'),
-      emissiveMap: makeBuildingTexture('#38bdf8'),
-      emissive: new THREE.Color(0xffffff),
-      emissiveIntensity: 0.55,
-      roughness: 0.45,
-      metalness: 0.35
-    });
-    const buildings = new THREE.InstancedMesh(bGeo, bMat, bCount);
-    let placed = 0;
-    for (let i = 0; i < bCount * 3 && placed < bCount; i++) {
-      const s = samples[Math.floor(seedRand() * n)];
-      if (s.isTunnel) continue;
-      const side = seedRand() > 0.5 ? 1 : -1;
-      const dist = maxWall + 14 + seedRand() * 55;
-      const bx = s.x + s.rx * side * dist;
-      const bz = s.z + s.rz * side * dist;
-      // Ensure building doesn't collide with another track segment
-      const check = fastClosestSample(samples, bx, bz);
-      if (check.distSq < (maxWall + 10) * (maxWall + 10)) continue;
-      const w = 12 + seedRand() * 18;
-      const d = 12 + seedRand() * 18;
-      const h = 24 + seedRand() * 68;
-      dummy.position.set(bx, h * 0.5 - 0.5, bz);
-      dummy.rotation.set(0, s.yaw, 0);
-      dummy.scale.set(w, h, d);
+  // Lut desert kalut mesas (flat-topped layered sandstone formations)
+  if (layout.kaluts.length > 0) {
+    const kGeo = new THREE.CylinderGeometry(0.62, 1.0, 1, 7);
+    const kMat = new THREE.MeshStandardMaterial({ color: 0xb07746, roughness: 0.95 });
+    const kaluts = new THREE.InstancedMesh(kGeo, kMat, layout.kaluts.length);
+    layout.kaluts.forEach((k, idx) => {
+      dummy.position.set(k.x, k.y + k.h * 0.48, k.z);
+      dummy.rotation.set(0, k.yaw, 0);
+      dummy.scale.set(k.rx, k.h, k.rz);
       dummy.updateMatrix();
-      buildings.setMatrixAt(placed++, dummy.matrix);
-    }
-    buildings.count = placed;
-    buildings.instanceMatrix.needsUpdate = true;
-    group.add(buildings);
+      kaluts.setMatrixAt(idx, dummy.matrix);
+    });
+    kaluts.instanceMatrix.needsUpdate = true;
+    group.add(kaluts);
   }
 
-  // Streetlights (visible on city_night, coastal, mountain — glowing brightly at night/sunset/rain)
+  // Alborz village houses
+  if (layout.villageHouses.length > 0) {
+    const hMat = new THREE.MeshStandardMaterial({ map: makeArchitecturalFacadeTexture('house'), roughness: 0.85 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.82 });
+    layout.villageHouses.forEach((h) => {
+      const hg = new THREE.Group();
+      hg.position.set(h.x, h.y, h.z);
+      hg.rotation.y = h.yaw;
+      const box = new THREE.Mesh(new THREE.BoxGeometry(h.w, h.h, h.d), hMat);
+      box.position.y = h.h * 0.5; hg.add(box);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(h.w, h.d) * 0.78, 2.2, 4), roofMat);
+      roof.position.y = h.h + 1.1; roof.rotation.y = Math.PI / 4; hg.add(roof);
+      group.add(hg);
+    });
+  }
+
+  // Coastal port containers & cranes
+  if (layout.portProps.length > 0) {
+    const cColors = [0xdc2626, 0x0284c7, 0xd97706, 0x15803d];
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.65 });
+    layout.portProps.forEach((p) => {
+      const pg = new THREE.Group();
+      pg.position.set(p.x, p.y, p.z);
+      pg.rotation.y = p.yaw;
+      if (p.isCrane) {
+        const leg1 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 18, 0.9), steelMat);
+        leg1.position.set(-2.5, 9, 0); pg.add(leg1);
+        const leg2 = leg1.clone(); leg2.position.x = 2.5; pg.add(leg2);
+        const boom = new THREE.Mesh(new THREE.BoxGeometry(20, 1.4, 1.2), steelMat);
+        boom.position.set(4, 18, 0); boom.rotation.z = -0.14; pg.add(boom);
+      } else {
+        const mat = new THREE.MeshStandardMaterial({ color: cColors[p.colorIdx % cColors.length], roughness: 0.65, metalness: 0.35 });
+        const box1 = new THREE.Mesh(new THREE.BoxGeometry(6.0, 2.6, 2.5), mat);
+        box1.position.y = 1.3; pg.add(box1);
+        const box2 = new THREE.Mesh(new THREE.BoxGeometry(6.0, 2.6, 2.5), new THREE.MeshStandardMaterial({ color: cColors[(p.colorIdx + 1) % cColors.length], roughness: 0.65, metalness: 0.35 }));
+        box2.position.set(0, 3.9, 0); pg.add(box2);
+      }
+      group.add(pg);
+    });
+  }
+
+  // Modular city buildings (real-world meter-tiled UVs, zero stretched cubes!) + Tehran Milad tower landmark
+  if (layout.buildings.length > 0) {
+    const shopSignTexs = getPersianShopSignTextures();
+    const glassTex = makeArchitecturalFacadeTexture('glass');
+    const darkTex = makeArchitecturalFacadeTexture('dark');
+    const warmTex = makeArchitecturalFacadeTexture('warm');
+    const sharedMats = {
+      glass: new THREE.MeshStandardMaterial({ map: glassTex, emissiveMap: glassTex, emissive: 0x99ccff, emissiveIntensity: 0.55, roughness: 0.25, metalness: 0.65 }),
+      aptDark: new THREE.MeshStandardMaterial({ map: darkTex, emissiveMap: darkTex, emissive: 0xffd28a, emissiveIntensity: 0.45, roughness: 0.72, metalness: 0.12 }),
+      aptWarm: new THREE.MeshStandardMaterial({ map: warmTex, emissiveMap: warmTex, emissive: 0xffd28a, emissiveIntensity: 0.42, roughness: 0.78, metalness: 0.08 }),
+      concreteDark: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.88 }),
+      roofMetal: new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45, metalness: 0.65 }),
+      waterTank: new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5, metalness: 0.4 }),
+      neonRim: [0x22d3ee, 0xa855f7, 0xf59e0b, 0xf43f5e].map((c) => new THREE.MeshBasicMaterial({ color: c })),
+      awning: [0x0284c7, 0xdc2626, 0x15803d].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }))
+    };
+    layout.buildings.forEach((b) => group.add(buildModularBuildingMesh(b, sharedMats, shopSignTexs)));
+    const tower = buildTehranTowerLandmark();
+    tower.position.set(160, -0.6, -460);
+    group.add(tower);
+  }
+
+  // Persian roadside signs
+  if (layout.signs.length > 0) {
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.35 });
+    layout.signs.forEach((sg) => {
+      const sGroup = new THREE.Group();
+      sGroup.position.set(sg.x, sg.y, sg.z);
+      sGroup.rotation.y = sg.yaw;
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.6, 0.14), poleMat);
+      p.position.y = 1.8; sGroup.add(p);
+      const board = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.6, 1.3),
+        new THREE.MeshBasicMaterial({ map: makePersianRoadSignTexture(sg.kind, track.id), side: THREE.DoubleSide })
+      );
+      board.position.set(0, 3.1, 0.09); sGroup.add(board);
+      group.add(sGroup);
+    });
+  }
+
+  // Roadside streetlights + glow halos
   const lightsLit = weather.lightsOnAuto || track.id === 'city_night';
-  const poleStep = quality === 'low' ? 10 : 6;
+  const poleStep = quality === 'low' ? 12 : 7;
   const poleCount = Math.ceil(n / poleStep);
-  const poleGeo = new THREE.BoxGeometry(0.24, 6.8, 0.24);
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.4 });
-  const bulbGeo = new THREE.BoxGeometry(1.4, 0.22, 0.55);
-  const bulbMat = new THREE.MeshBasicMaterial({ color: lightsLit ? 0xffe8a3 : 0x94a3b8 });
-  const poles = new THREE.InstancedMesh(poleGeo, poleMat, poleCount);
-  const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, poleCount);
+  const poles = new THREE.InstancedMesh(new THREE.BoxGeometry(0.24, 7.0, 0.24), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.36 }), poleCount);
+  const bulbs = new THREE.InstancedMesh(new THREE.BoxGeometry(1.5, 0.22, 0.58), new THREE.MeshBasicMaterial({ color: lightsLit ? 0xffe8a3 : 0x94a3b8 }), poleCount);
+  const glowPositions = [];
   let pIdx = 0;
   for (let i = 0; i < n; i += poleStep) {
     const s = samples[i];
@@ -661,170 +781,235 @@ export function buildTrackEnvironment(track, weather, quality = 'medium') {
     const side = (pIdx % 2 === 0) ? 1 : -1;
     const px = s.x + s.rx * side * (maxWall + 0.9);
     const pz = s.z + s.rz * side * (maxWall + 0.9);
-    dummy.position.set(px, s.y + 3.4, pz);
-    dummy.rotation.set(0, s.yaw, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
+    dummy.position.set(px, s.y + 3.5, pz); dummy.rotation.set(0, s.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
     poles.setMatrixAt(pIdx, dummy.matrix);
-
-    dummy.position.set(px - s.rx * side * 0.7, s.y + 6.7, pz - s.rz * side * 0.7);
-    dummy.updateMatrix();
+    const bx = px - s.rx * side * 0.75;
+    const by = s.y + 6.9;
+    const bz = pz - s.rz * side * 0.75;
+    dummy.position.set(bx, by, bz); dummy.updateMatrix();
     bulbs.setMatrixAt(pIdx, dummy.matrix);
+    if (lightsLit) glowPositions.push(bx, by - 0.15, bz);
     pIdx++;
   }
-  poles.count = pIdx;
-  bulbs.count = pIdx;
-  poles.instanceMatrix.needsUpdate = true;
-  bulbs.instanceMatrix.needsUpdate = true;
+  poles.count = pIdx; bulbs.count = pIdx;
+  poles.instanceMatrix.needsUpdate = true; bulbs.instanceMatrix.needsUpdate = true;
   group.add(poles, bulbs);
+  if (glowPositions.length > 0) {
+    const gGeo = new THREE.BufferGeometry();
+    gGeo.setAttribute('position', new THREE.Float32BufferAttribute(glowPositions, 3));
+    group.add(new THREE.Points(gGeo, new THREE.PointsMaterial({
+      map: makeGlowTexture(), color: track.id === 'city_night' ? 0xffe6a0 : 0xffd28a,
+      size: 9.5, sizeAttenuation: true, transparent: true, opacity: weather.id === 'night' ? 0.56 : 0.34,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    })));
+  }
 
+  group.userData.updateWater = waterUpdater;
   return group;
 }
 
-/**
- * Dynamic Particle Systems: rain streaks + tire smoke / desert dust + collision sparks.
- */
+function createSoftPointPool(maxCount, texture, additive = false) {
+  const pos = new Float32Array(maxCount * 3);
+  const vel = new Float32Array(maxCount * 3);
+  const life = new Float32Array(maxCount);
+  const maxLife = new Float32Array(maxCount);
+  const startSize = new Float32Array(maxCount);
+  const endSize = new Float32Array(maxCount);
+  const size = new Float32Array(maxCount);
+  const alpha = new Float32Array(maxCount);
+  const baseAlpha = new Float32Array(maxCount);
+  const color = new Float32Array(maxCount * 3);
+  for (let i = 0; i < maxCount; i++) {
+    pos[i * 3 + 1] = -999; alpha[i] = 0; size[i] = 1;
+    color[i * 3] = 1; color[i * 3 + 1] = 1; color[i * 3 + 2] = 1;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+  geo.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(color, 3));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uMap: { value: texture }, uScale: { value: 310.0 } },
+    vertexShader: `
+      attribute float aSize; attribute float aAlpha; attribute vec3 aColor;
+      uniform float uScale; varying float vAlpha; varying vec3 vColor;
+      void main() {
+        vAlpha = aAlpha; vColor = aColor;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = clamp(aSize * (uScale / max(1.5, -mv.z)), 2.0, 72.0);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      precision mediump float; uniform sampler2D uMap; varying float vAlpha; varying vec3 vColor;
+      void main() {
+        if (vAlpha <= 0.005) discard;
+        vec4 tex = texture2D(uMap, gl_PointCoord);
+        float a = tex.a * vAlpha;
+        if (a <= 0.005) discard;
+        gl_FragColor = vec4(tex.rgb * vColor, a);
+      }
+    `,
+    transparent: true, depthWrite: false,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending
+  });
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  return { maxCount, pos, vel, life, maxLife, startSize, endSize, size, alpha, baseAlpha, color, geo, mat, points, cursor: 0 };
+}
+
 export function createParticleSystem(weather, track, quality = 'medium') {
   const group = new THREE.Group();
-  const scale = quality === 'low' ? 0.5 : (quality === 'high' ? 1.2 : 0.85);
+  const scale = quality === 'low' ? 0.58 : (quality === 'high' ? 1.25 : 0.90);
+  const smokeTex = makeSmokeTexture();
+  const glowTex = makeGlowTexture();
 
-  // Rain streaks
-  let rainMesh = null;
-  let rainPositions = null;
-  const rainCount = weather.rainIntensity > 0 ? Math.floor(220 * scale) : 0;
+  let rainMesh = null, rainPositions = null;
+  const rainCount = weather.rainIntensity > 0 ? Math.floor(200 * scale) : 0;
   if (rainCount > 0) {
     rainPositions = new Float32Array(rainCount * 6);
     for (let i = 0; i < rainCount; i++) {
-      const rx = (Math.random() - 0.5) * 60;
-      const ry = Math.random() * 26;
-      const rz = (Math.random() - 0.5) * 60;
-      rainPositions[i * 6] = rx;
-      rainPositions[i * 6 + 1] = ry;
-      rainPositions[i * 6 + 2] = rz;
-      rainPositions[i * 6 + 3] = rx - 0.15;
-      rainPositions[i * 6 + 4] = ry - 1.3;
-      rainPositions[i * 6 + 5] = rz;
+      const rx = (Math.random() - 0.5) * 64, ry = Math.random() * 28, rz = (Math.random() - 0.5) * 64;
+      rainPositions[i * 6] = rx; rainPositions[i * 6 + 1] = ry; rainPositions[i * 6 + 2] = rz;
+      rainPositions[i * 6 + 3] = rx - 0.22; rainPositions[i * 6 + 4] = ry - 1.5; rainPositions[i * 6 + 5] = rz + 0.14;
     }
     const rGeo = new THREE.BufferGeometry();
     rGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
-    const rMat = new THREE.LineBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.42 });
-    rainMesh = new THREE.LineSegments(rGeo, rMat);
+    rainMesh = new THREE.LineSegments(rGeo, new THREE.LineBasicMaterial({ color: 0xdbeafe, transparent: true, opacity: 0.44 }));
     rainMesh.frustumCulled = false;
     group.add(rainMesh);
   }
 
-  // Smoke / dust pool
-  const dustCount = Math.floor(85 * scale);
-  const dustPos = new Float32Array(dustCount * 3);
-  const dustVel = new Float32Array(dustCount * 3);
-  const dustLife = new Float32Array(dustCount);
-  for (let i = 0; i < dustCount; i++) dustPos[i * 3 + 1] = -999;
+  // Skid-mark instanced ring buffer (1 single draw call!)
+  const maxSkids = Math.floor(180 * scale);
+  const skidGeo = new THREE.PlaneGeometry(0.32, 0.95);
+  skidGeo.rotateX(-Math.PI / 2);
+  const skidMat = new THREE.MeshBasicMaterial({ color: track.surface === 'dirt' ? 0x5c3c1e : 0x0b0d12, transparent: true, opacity: 0.45, depthWrite: false });
+  const skidMesh = new THREE.InstancedMesh(skidGeo, skidMat, maxSkids);
+  skidMesh.frustumCulled = false;
+  const skidDummy = new THREE.Object3D();
+  skidDummy.position.set(0, -999, 0);
+  skidDummy.updateMatrix();
+  for (let i = 0; i < maxSkids; i++) skidMesh.setMatrixAt(i, skidDummy.matrix);
+  skidMesh.instanceMatrix.needsUpdate = true;
+  let skidCursor = 0;
+  group.add(skidMesh);
 
-  const dustGeo = new THREE.BufferGeometry();
-  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
-  const dustMat = new THREE.PointsMaterial({
-    color: track.surface === 'dirt' ? 0xc29563 : 0xe2e8f0,
-    size: track.surface === 'dirt' ? 1.85 : 1.25,
-    transparent: true,
-    opacity: track.surface === 'dirt' ? 0.58 : 0.42,
-    depthWrite: false
-  });
-  const dustPoints = new THREE.Points(dustGeo, dustMat);
-  dustPoints.frustumCulled = false;
-  group.add(dustPoints);
+  const exhaustPool = createSoftPointPool(Math.floor(96 * scale), smokeTex, false);
+  const dustPool = createSoftPointPool(Math.floor(80 * scale), smokeTex, false);
+  const sparkPool = createSoftPointPool(Math.floor(48 * scale), glowTex, true);
+  group.add(exhaustPool.points, dustPool.points, sparkPool.points);
+  const isDirt = track.surface === 'dirt';
 
-  // Sparks pool
-  const sparkCount = Math.floor(32 * scale);
-  const sparkPos = new Float32Array(sparkCount * 3);
-  const sparkVel = new Float32Array(sparkCount * 3);
-  const sparkLife = new Float32Array(sparkCount);
-  for (let i = 0; i < sparkCount; i++) sparkPos[i * 3 + 1] = -999;
-  const sparkGeo = new THREE.BufferGeometry();
-  sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
-  const sparkMat = new THREE.PointsMaterial({
-    color: 0xfbbf24,
-    size: 0.45,
-    transparent: true,
-    opacity: 0.95,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const sparkPoints = new THREE.Points(sparkGeo, sparkMat);
-  sparkPoints.frustumCulled = false;
-  group.add(sparkPoints);
-
-  let dustCursor = 0;
-  let sparkCursor = 0;
+  function updatePool(pool, dtSec, gravity, drag, riseAccel) {
+    let dirty = false;
+    for (let i = 0; i < pool.maxCount; i++) {
+      const l = pool.life[i];
+      if (l > 0) {
+        const nl = l - dtSec; pool.life[i] = nl;
+        if (nl <= 0) { pool.pos[i * 3 + 1] = -999; pool.alpha[i] = 0; }
+        else {
+          const t = 1 - nl / Math.max(0.05, pool.maxLife[i]);
+          const i3 = i * 3;
+          pool.vel[i3] *= drag;
+          pool.vel[i3 + 1] = (pool.vel[i3 + 1] + (riseAccel - gravity) * dtSec) * drag;
+          pool.vel[i3 + 2] *= drag;
+          pool.pos[i3] += pool.vel[i3] * dtSec;
+          pool.pos[i3 + 1] += pool.vel[i3 + 1] * dtSec;
+          pool.pos[i3 + 2] += pool.vel[i3 + 2] * dtSec;
+          pool.size[i] = pool.startSize[i] + (pool.endSize[i] - pool.startSize[i]) * Math.pow(t, 0.72);
+          const env = t < 0.14 ? (t / 0.14) : Math.pow(1 - (t - 0.14) / 0.86, 1.35);
+          pool.alpha[i] = pool.baseAlpha[i] * Math.max(0, env);
+        }
+        dirty = true;
+      }
+    }
+    if (dirty) {
+      pool.geo.attributes.position.needsUpdate = true;
+      pool.geo.attributes.aSize.needsUpdate = true;
+      pool.geo.attributes.aAlpha.needsUpdate = true;
+    }
+  }
 
   return {
     group,
-    emitDust(x, y, z, vx, vz, count = 1) {
-      for (let k = 0; k < count; k++) {
-        const i = dustCursor % dustCount;
-        dustCursor++;
-        dustPos[i * 3] = x + (Math.random() - 0.5) * 0.5;
-        dustPos[i * 3 + 1] = y + 0.15;
-        dustPos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.5;
-        dustVel[i * 3] = vx * 0.18 + (Math.random() - 0.5) * 2.2;
-        dustVel[i * 3 + 1] = 1.2 + Math.random() * 2.0;
-        dustVel[i * 3 + 2] = vz * 0.18 + (Math.random() - 0.5) * 2.2;
-        dustLife[i] = 0.65 + Math.random() * 0.55;
-      }
+    emitSkid(x, y, z, yaw) {
+      skidDummy.position.set(x, y + 0.045, z);
+      skidDummy.rotation.set(0, yaw, 0);
+      skidDummy.scale.set(1, 1, 1);
+      skidDummy.updateMatrix();
+      skidMesh.setMatrixAt(skidCursor, skidDummy.matrix);
+      skidCursor = (skidCursor + 1) % maxSkids;
+      skidMesh.instanceMatrix.needsUpdate = true;
     },
-    emitSparks(x, y, z, count = 12) {
+    emitExhaust(x, y, z, outVx, outVy, outVz, intensity = 0.5, tint = 'normal') {
+      const i = exhaustPool.cursor++ % exhaustPool.maxCount, i3 = i * 3;
+      exhaustPool.pos[i3] = x + (Math.random() - 0.5) * 0.08;
+      exhaustPool.pos[i3 + 1] = y + (Math.random() - 0.5) * 0.06;
+      exhaustPool.pos[i3 + 2] = z + (Math.random() - 0.5) * 0.08;
+      exhaustPool.vel[i3] = outVx + (Math.random() - 0.5) * 0.7;
+      exhaustPool.vel[i3 + 1] = outVy + 0.65 + Math.random() * 0.55;
+      exhaustPool.vel[i3 + 2] = outVz + (Math.random() - 0.5) * 0.7;
+      const lv = 0.42 + Math.random() * 0.46 + intensity * 0.25;
+      exhaustPool.life[i] = lv; exhaustPool.maxLife[i] = lv;
+      exhaustPool.startSize[i] = 0.30 + intensity * 0.24;
+      exhaustPool.endSize[i] = 1.65 + intensity * 1.35;
+      exhaustPool.baseAlpha[i] = tint === 'nitro' ? 0.56 : (tint === 'shift' ? 0.62 : (0.24 + intensity * 0.26));
+      if (tint === 'nitro') { exhaustPool.color[i3] = 0.46; exhaustPool.color[i3 + 1] = 0.85; exhaustPool.color[i3 + 2] = 1.0; }
+      else if (tint === 'shift') { exhaustPool.color[i3] = 0.42; exhaustPool.color[i3 + 1] = 0.38; exhaustPool.color[i3 + 2] = 0.36; }
+      else { const sh = weather.id === 'night' ? 0.58 : (0.88 - intensity * 0.22); exhaustPool.color[i3] = sh; exhaustPool.color[i3 + 1] = sh * 1.01; exhaustPool.color[i3 + 2] = sh * 1.04; }
+      exhaustPool.geo.attributes.aColor.needsUpdate = true;
+    },
+    emitDust(x, y, z, vx, vz, count = 1, kind = 'auto') {
+      const isRainSpray = kind === 'spray';
+      const useDirtColor = kind === 'dirt' || (kind === 'auto' && isDirt);
       for (let k = 0; k < count; k++) {
-        const i = sparkCursor % sparkCount;
-        sparkCursor++;
-        sparkPos[i * 3] = x;
-        sparkPos[i * 3 + 1] = y + 0.4;
-        sparkPos[i * 3 + 2] = z;
-        sparkVel[i * 3] = (Math.random() - 0.5) * 14;
-        sparkVel[i * 3 + 1] = 2 + Math.random() * 7;
-        sparkVel[i * 3 + 2] = (Math.random() - 0.5) * 14;
-        sparkLife[i] = 0.25 + Math.random() * 0.25;
+        const i = dustPool.cursor++ % dustPool.maxCount, i3 = i * 3;
+        dustPool.pos[i3] = x + (Math.random() - 0.5) * 0.42;
+        dustPool.pos[i3 + 1] = y + 0.14;
+        dustPool.pos[i3 + 2] = z + (Math.random() - 0.5) * 0.42;
+        dustPool.vel[i3] = vx * 0.16 + (Math.random() - 0.5) * 1.8;
+        dustPool.vel[i3 + 1] = (isRainSpray ? 1.5 : 1.0) + Math.random() * 1.6;
+        dustPool.vel[i3 + 2] = vz * 0.16 + (Math.random() - 0.5) * 1.8;
+        const lv = isRainSpray ? (0.40 + Math.random() * 0.28) : (0.68 + Math.random() * 0.52);
+        dustPool.life[i] = lv; dustPool.maxLife[i] = lv;
+        dustPool.startSize[i] = isRainSpray ? 0.65 : 0.85;
+        dustPool.endSize[i] = useDirtColor ? 4.2 : (isRainSpray ? 3.2 : 3.6);
+        dustPool.baseAlpha[i] = useDirtColor ? 0.52 : (isRainSpray ? 0.32 : 0.42);
+        if (useDirtColor) { dustPool.color[i3] = 0.78; dustPool.color[i3 + 1] = 0.59; dustPool.color[i3 + 2] = 0.39; }
+        else if (isRainSpray) { dustPool.color[i3] = 0.80; dustPool.color[i3 + 1] = 0.88; dustPool.color[i3 + 2] = 0.96; }
+        else { dustPool.color[i3] = 0.92; dustPool.color[i3 + 1] = 0.94; dustPool.color[i3 + 2] = 0.96; }
       }
+      dustPool.geo.attributes.aColor.needsUpdate = true;
+    },
+    emitSparks(x, y, z, count = 12, colorHex = 0xffb347) {
+      const r = ((colorHex >> 16) & 255) / 255, g = ((colorHex >> 8) & 255) / 255, b = (colorHex & 255) / 255;
+      for (let k = 0; k < count; k++) {
+        const i = sparkPool.cursor++ % sparkPool.maxCount, i3 = i * 3;
+        sparkPool.pos[i3] = x; sparkPool.pos[i3 + 1] = y + 0.34; sparkPool.pos[i3 + 2] = z;
+        sparkPool.vel[i3] = (Math.random() - 0.5) * 14;
+        sparkPool.vel[i3 + 1] = 2.2 + Math.random() * 7.5;
+        sparkPool.vel[i3 + 2] = (Math.random() - 0.5) * 14;
+        const lv = 0.22 + Math.random() * 0.24;
+        sparkPool.life[i] = lv; sparkPool.maxLife[i] = lv;
+        sparkPool.startSize[i] = 0.65; sparkPool.endSize[i] = 0.14; sparkPool.baseAlpha[i] = 0.98;
+        sparkPool.color[i3] = r; sparkPool.color[i3 + 1] = g; sparkPool.color[i3 + 2] = b;
+      }
+      sparkPool.geo.attributes.aColor.needsUpdate = true;
     },
     update(dtSec, focusPos) {
-      // Update rain streaks around active camera
       if (rainMesh && focusPos) {
         rainMesh.position.set(focusPos.x, focusPos.y - 6, focusPos.z);
         for (let i = 0; i < rainCount; i++) {
-          let ry = rainPositions[i * 6 + 1] - 32 * dtSec;
-          if (ry < 0) ry += 26;
-          rainPositions[i * 6 + 1] = ry;
-          rainPositions[i * 6 + 4] = ry - 1.3;
+          let ry = rainPositions[i * 6 + 1] - 34 * dtSec;
+          if (ry < 0) ry += 28;
+          rainPositions[i * 6 + 1] = ry; rainPositions[i * 6 + 4] = ry - 1.5;
         }
         rainMesh.geometry.attributes.position.needsUpdate = true;
       }
-
-      // Update dust/smoke
-      let dirtyD = false;
-      for (let i = 0; i < dustCount; i++) {
-        if (dustLife[i] > 0) {
-          dustLife[i] -= dtSec;
-          dustPos[i * 3] += dustVel[i * 3] * dtSec;
-          dustPos[i * 3 + 1] += dustVel[i * 3 + 1] * dtSec;
-          dustPos[i * 3 + 2] += dustVel[i * 3 + 2] * dtSec;
-          if (dustLife[i] <= 0) dustPos[i * 3 + 1] = -999;
-          dirtyD = true;
-        }
-      }
-      if (dirtyD) dustGeo.attributes.position.needsUpdate = true;
-
-      // Update sparks
-      let dirtyS = false;
-      for (let i = 0; i < sparkCount; i++) {
-        if (sparkLife[i] > 0) {
-          sparkLife[i] -= dtSec;
-          sparkVel[i * 3 + 1] -= 18 * dtSec;
-          sparkPos[i * 3] += sparkVel[i * 3] * dtSec;
-          sparkPos[i * 3 + 1] += sparkVel[i * 3 + 1] * dtSec;
-          sparkPos[i * 3 + 2] += sparkVel[i * 3 + 2] * dtSec;
-          if (sparkLife[i] <= 0) sparkPos[i * 3 + 1] = -999;
-          dirtyS = true;
-        }
-      }
-      if (dirtyS) sparkGeo.attributes.position.needsUpdate = true;
+      updatePool(exhaustPool, dtSec, 0.0, 0.96, 1.35);
+      updatePool(dustPool, dtSec, 0.0, 0.955, 0.75);
+      updatePool(sparkPool, dtSec, 18.0, 0.985, 0.0);
     }
   };
 }

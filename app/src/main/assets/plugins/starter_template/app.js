@@ -4,6 +4,14 @@
   var COLLECTION = 'notes';
   var isBusy = false;
 
+  function setBusy(busy) {
+    isBusy = Boolean(busy);
+    var saveBtn = document.getElementById('saveBtn');
+    var exportBtn = document.getElementById('exportBtn');
+    if (saveBtn) saveBtn.disabled = isBusy;
+    if (exportBtn) exportBtn.disabled = isBusy;
+  }
+
   function setStatus(text, isError) {
     var el = document.getElementById('statusText');
     if (!el) return;
@@ -31,7 +39,7 @@
       btn.textContent = 'حذف';
       btn.addEventListener('click', async function () {
         if (isBusy) return;
-        isBusy = true;
+        setBusy(true);
         try {
           await window.PeykPlugin.storage.delete(COLLECTION, rec.recordId);
           await renderNotes();
@@ -39,7 +47,7 @@
         } catch (err) {
           setStatus((err && err.message) || 'خطا در حذف یادداشت.', true);
         } finally {
-          isBusy = false;
+          setBusy(false);
         }
       });
       li.appendChild(span);
@@ -58,6 +66,7 @@
       var env = await window.PeykPlugin.getEnvironment();
       if (env && env.isDarkTheme) {
         document.body.classList.add('dark');
+        document.body.classList.add('theme-dark');
       }
       document.getElementById('pluginTitle').textContent = info.name;
       document.getElementById('pluginMeta').textContent =
@@ -68,7 +77,7 @@
         var input = document.getElementById('noteInput');
         var text = input.value.trim().slice(0, 500);
         if (!text) return;
-        isBusy = true;
+        setBusy(true);
         try {
           var id = 'n_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
           await window.PeykPlugin.storage.set(COLLECTION, id, {
@@ -81,13 +90,13 @@
         } catch (err) {
           setStatus((err && err.message) || 'خطا در ذخیره یادداشت.', true);
         } finally {
-          isBusy = false;
+          setBusy(false);
         }
       });
 
       document.getElementById('exportBtn').addEventListener('click', async function () {
         if (isBusy) return;
-        isBusy = true;
+        setBusy(true);
         try {
           var backup = await window.PeykPlugin.storage.exportBackup();
           var res = await window.PeykPlugin.files.exportText(
@@ -97,11 +106,13 @@
           );
           if (res && res.saved) {
             setStatus('فایل پشتیبان با موفقیت ذخیره شد.', false);
+          } else if (!res || !res.cancelled) {
+            setStatus('ذخیره فایل پشتیبان ناموفق بود.', true);
           }
         } catch (err) {
           setStatus((err && err.message) || 'خطا در خروجی گرفتن از فایل پشتیبان.', true);
         } finally {
-          isBusy = false;
+          setBusy(false);
         }
       });
 

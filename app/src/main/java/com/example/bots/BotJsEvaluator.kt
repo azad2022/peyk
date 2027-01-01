@@ -82,7 +82,8 @@ internal object BotResultParser {
             .ifBlank { fallbackStorageJson }
         val storageBytes = rawStorage.toByteArray(Charsets.UTF_8).size
         val storageIsValidObject = runCatching { JSONObject(rawStorage) }.isSuccess
-        val safeStorage = if (storageBytes <= BOT_MAX_STORAGE_BYTES && storageIsValidObject) {
+        // Transactional safety: discard partial storage mutations if the bot threw an error.
+        val safeStorage = if (error == null && storageBytes <= BOT_MAX_STORAGE_BYTES && storageIsValidObject) {
             rawStorage
         } else {
             fallbackStorageJson
@@ -430,6 +431,7 @@ class HeadlessWebViewBotEvaluator(
         lastLoadedBotId = null
         runCatching {
             wv.stopLoading()
+            wv.loadUrl("about:blank")
             wv.onPause()
             wv.webChromeClient = null
             wv.webViewClient = WebViewClient()
@@ -455,12 +457,17 @@ class HeadlessWebViewBotEvaluator(
               var nativeJsonParse = JSON.parse;
               var nativeJsonStringify = JSON.stringify;
               var nativeHasOwn = Object.prototype.hasOwnProperty;
+              var nativeObjectKeys = Object.keys;
+              var nativeFreeze = Object.freeze;
               var nativeIsArray = Array.isArray;
               var nativeCreate = Object.create;
               var nativeFunction = Function;
 
               function isSafeKey(k) {
                 return !!k && k !== "__proto__" && k !== "constructor" && k !== "prototype";
+              }
+              function normalizeStorageKey(raw) {
+                return String(raw == null ? "" : raw).trim().slice(0, 80);
               }
 
               function runBot(source, eventJson, storageJson, permsJson) {
@@ -471,6 +478,14 @@ class HeadlessWebViewBotEvaluator(
                 var perms = nativeCreate(null);
                 var storage = nativeCreate(null);
                 var event = {};
+                if (typeof source !== "string") {
+                  return nativeJsonStringify({
+                    actions: [],
+                    storage: storageJson || "{}",
+                    error: "کد ربات نامعتبر است.",
+                    logs: []
+                  });
+                }
                 try {
                   var permArr = nativeJsonParse(permsJson || "[]");
                   if (nativeIsArray(permArr)) {
@@ -480,10 +495,10 @@ class HeadlessWebViewBotEvaluator(
                 try {
                   var parsedStorage = nativeJsonParse(storageJson || "{}");
                   if (parsedStorage && typeof parsedStorage === "object" && !nativeIsArray(parsedStorage)) {
-                    var sKeys = Object.keys(parsedStorage);
+                    var sKeys = nativeObjectKeys(parsedStorage);
                     for (var sk = 0; sk < sKeys.length; sk++) {
-                      var sKey = sKeys[sk];
-                      if (isSafeKey(sKey)) storage[sKey] = parsedStorage[sKey];
+                      var sKey = normalizeStorageKey(sKeys[sk]);
+                      if (isSafeKey(sKey)) storage[sKey] = parsedStorage[sKeys[sk]];
                     }
                   }
                 } catch (e) { storage = nativeCreate(null); }
@@ -491,89 +506,106 @@ class HeadlessWebViewBotEvaluator(
 
                 function hasPerm(p) { return !!perms[String(p || "").trim().toUpperCase()]; }
                 function pushAction(obj) {
-                  if (actions.length < MAX_ACTIONS) actions.push(obj);
+                  if (actions.length >= MAX_ACTIONS) return false;
+                  actions.push(obj);
+                  return true;
                 }
 
-                var api = {
+                var api = nativeFreeze({
                   hasPermission: hasPerm,
                   log: function(msg) {
                     if (logs.length < 10) logs.push(String(msg == null ? "" : msg).slice(0, 240));
                   },
                   reply: function(text) {
                     if (!hasPerm("SEND_MESSAGE")) return false;
-                    pushAction({
+                    var cleanText = String(text == null ? "" : text).trim();
+                    if (!cleanText) return false;
+                    return pushAction({
                       type: "SEND_MESSAGE",
-                      text: String(text == null ? "" : text),
+                      text: cleanText,
                       replyToMessageId: event.messageId || ""
                     });
-                    return true;
                   },
                   sendMessage: function(text, opts) {
                     if (!hasPerm("SEND_MESSAGE")) return false;
+                    var cleanText = String(text == null ? "" : text).trim();
+                    if (!cleanText) return false;
                     var o = opts && typeof opts === "object" ? opts : {};
-                    pushAction({
+                    return pushAction({
                       type: "SEND_MESSAGE",
-                      text: String(text == null ? "" : text),
-                      replyToMessageId: typeof o.replyToMessageId === "string" ? o.replyToMessageId : "",
+                      text: cleanText,
+                      replyToMessageId: typeof o.replyToMessageId === "string" ? o.replyToMessageId.trim() : "",
                       isSilent: !!o.isSilent
                     });
-                    return true;
                   },
                   sendPoll: function(question, options, allowMultiple) {
                     if (!hasPerm("SEND_POLL")) return false;
-                    if (!nativeIsArray(options) || options.length < 2) return false;
-                    pushAction({
+                    var cleanQuestion = String(question == null ? "" : question).trim();
+                    if (!cleanQuestion || !nativeIsArray(options)) return false;
+                    var cleanOpts = [];
+                    var seenOpt = nativeCreate(null);
+                    for (var oi = 0; oi < options.length && cleanOpts.length < 10; oi++) {
+                      var ov = String(options[oi] == null ? "" : options[oi]).trim().slice(0, 120);
+                      if (ov && !seenOpt[ov]) {
+                        seenOpt[ov] = true;
+                        cleanOpts.push(ov);
+                      }
+                    }
+                    if (cleanOpts.length < 2) return false;
+                    return pushAction({
                       type: "SEND_POLL",
-                      question: String(question == null ? "" : question),
-                      options: options.slice(0, 10).map(function(x) { return String(x); }),
+                      question: cleanQuestion,
+                      options: cleanOpts,
                       allowMultiple: !!allowMultiple
                     });
-                    return true;
                   },
                   deleteMessage: function(messageId) {
                     if (!hasPerm("DELETE_MESSAGE")) return false;
-                    pushAction({ type: "DELETE_MESSAGE", messageId: String(messageId || event.messageId || "") });
-                    return true;
+                    var targetId = String(messageId || event.messageId || "").trim();
+                    if (!targetId) return false;
+                    return pushAction({ type: "DELETE_MESSAGE", messageId: targetId });
                   },
                   pinMessage: function(messageId, pinned) {
                     if (!hasPerm("PIN_MESSAGE")) return false;
-                    pushAction({ type: "PIN_MESSAGE", messageId: String(messageId || event.messageId || ""), pinned: pinned !== false });
-                    return true;
+                    var targetId = String(messageId || event.messageId || "").trim();
+                    if (!targetId) return false;
+                    return pushAction({ type: "PIN_MESSAGE", messageId: targetId, pinned: pinned !== false });
                   },
                   muteMember: function(memberId, muted) {
                     if (!hasPerm("MUTE_MEMBER")) return false;
-                    pushAction({ type: "MUTE_MEMBER", memberId: String(memberId || ""), muted: muted !== false });
-                    return true;
+                    var targetMember = String(memberId || "").trim();
+                    if (!targetMember) return false;
+                    return pushAction({ type: "MUTE_MEMBER", memberId: targetMember, muted: muted !== false });
                   },
                   getMembers: function() {
                     if (!hasPerm("READ_MEMBERS")) return [];
-                    return nativeIsArray(event.members) ? event.members : [];
+                    return nativeIsArray(event.members) ? event.members.slice() : [];
                   },
                   getStorage: function(key, fallback) {
                     if (!hasPerm("BOT_STORAGE")) return fallback;
-                    var k = String(key || "");
+                    var k = normalizeStorageKey(key);
                     if (!isSafeKey(k)) return fallback;
                     return nativeHasOwn.call(storage, k) ? storage[k] : fallback;
                   },
                   setStorage: function(key, value) {
                     if (!hasPerm("BOT_STORAGE")) return false;
-                    var k = String(key || "").slice(0, 80);
+                    var k = normalizeStorageKey(key);
                     if (!isSafeKey(k)) return false;
                     storage[k] = value;
                     return true;
                   },
                   removeStorage: function(key) {
                     if (!hasPerm("BOT_STORAGE")) return false;
-                    var k = String(key || "");
+                    var k = normalizeStorageKey(key);
                     if (!isSafeKey(k)) return false;
                     delete storage[k];
                     return true;
                   },
                   getStorageKeys: function() {
                     if (!hasPerm("BOT_STORAGE")) return [];
-                    return Object.keys(storage);
+                    return nativeObjectKeys(storage);
                   }
-                };
+                });
 
                 var handler = null;
                 var PeykBot = {
@@ -587,7 +619,7 @@ class HeadlessWebViewBotEvaluator(
                     "PeykBot", "api", "event",
                     "window", "globalThis", "self", "top", "parent", "frames",
                     "document", "location", "navigator", "history", "postMessage",
-                    "importScripts", "Function",
+                    "importScripts", "Function", "Reflect", "Proxy",
                     "fetch", "XMLHttpRequest", "WebSocket", "EventSource",
                     "BroadcastChannel", "MessageChannel", "Worker", "SharedWorker", "ServiceWorker",
                     "localStorage", "sessionStorage", "indexedDB",
@@ -600,7 +632,7 @@ class HeadlessWebViewBotEvaluator(
                     PeykBot, api, event,
                     undefined, undefined, undefined, undefined, undefined, undefined,
                     undefined, undefined, undefined, undefined, undefined,
-                    undefined, undefined,
+                    undefined, undefined, undefined, undefined,
                     undefined, undefined, undefined, undefined,
                     undefined, undefined, undefined, undefined, undefined,
                     undefined, undefined, undefined,
@@ -624,8 +656,19 @@ class HeadlessWebViewBotEvaluator(
                   errorMsg = String(err && err.message ? err.message : err).slice(0, 300);
                 }
 
-                var serializedStorage = "{}";
-                try { serializedStorage = nativeJsonStringify(storage); } catch (e) { serializedStorage = storageJson || "{}"; }
+                var serializedStorage = storageJson || "{}";
+                if (errorMsg === null) {
+                  try {
+                    var encoded = nativeJsonStringify(storage);
+                    if (typeof encoded === "string" && encoded.charAt(0) === "{") {
+                      serializedStorage = encoded;
+                    } else {
+                      errorMsg = "ساختار حافظه ربات معتبر نبود و ذخیره نشد.";
+                    }
+                  } catch (e) {
+                    errorMsg = "خطا در ذخیره‌سازی حافظه ربات (احتمالاً ارجاع حلقوی در JSON).";
+                  }
+                }
                 return nativeJsonStringify({
                   actions: actions,
                   storage: serializedStorage,

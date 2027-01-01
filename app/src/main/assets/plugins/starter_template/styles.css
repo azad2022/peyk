@@ -6,7 +6,8 @@ body {
   color: #102030;
   direction: rtl;
 }
-body.dark {
+body.dark,
+body.theme-dark {
   background: #0f141d;
   color: #eef3fa;
 }
@@ -22,18 +23,20 @@ body.dark {
   padding: 16px;
   margin-bottom: 12px;
 }
-body.dark .card {
+body.dark .card,
+body.theme-dark .card {
   background: #18202c;
   border-color: #2a3648;
 }
 h1 { font-size: 18px; margin: 0 0 6px; }
 h2 { font-size: 15px; margin: 0 0 10px; }
 .muted { color: #5b697c; font-size: 13px; margin: 6px 0 0; }
-body.dark .muted { color: #9fb0c5; }
+body.dark .muted,
+body.theme-dark .muted { color: #9fb0c5; }
 .row { display: flex; gap: 8px; }
 input {
   flex: 1;
-  min-height: 44px;
+  min-height: 48px;
   border: 1px solid #cbd5e1;
   border-radius: 12px;
   padding: 0 12px;
@@ -42,13 +45,14 @@ input {
   font-family: inherit;
   font-size: 14px;
 }
-body.dark input {
+body.dark input,
+body.theme-dark input {
   background: #202a39;
   border-color: #35445a;
   color: #eef3fa;
 }
 button {
-  min-height: 44px;
+  min-height: 48px;
   padding: 0 16px;
   border: none;
   border-radius: 12px;
@@ -58,11 +62,16 @@ button {
   font-family: inherit;
   cursor: pointer;
 }
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
 button.secondary {
   background: #e6efff;
   color: #1463ff;
 }
-body.dark button.secondary {
+body.dark button.secondary,
+body.theme-dark button.secondary {
   background: rgba(76, 141, 255, 0.2);
   color: #8ab4ff;
 }
@@ -82,16 +91,18 @@ body.dark button.secondary {
 .list li span {
   overflow-wrap: anywhere;
 }
-body.dark .list li { border-color: #2a3648; }
+body.dark .list li,
+body.theme-dark .list li { border-color: #2a3648; }
 .del {
   background: #fdebed;
   color: #d13442;
-  min-height: 44px;
+  min-height: 48px;
   padding: 0 12px;
   font-size: 12px;
   flex-shrink: 0;
 }
-body.dark .del {
+body.dark .del,
+body.theme-dark .del {
   background: rgba(255, 107, 120, 0.18);
   color: #ff8c96;
 }

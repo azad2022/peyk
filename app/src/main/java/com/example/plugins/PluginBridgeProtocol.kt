@@ -443,7 +443,8 @@ class PluginBridgeDispatcher(
                 if (!selected) {
                     buildJsonObject { put("selected", false) }
                 } else {
-                    val content = obj?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val content = obj.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val fileName = obj.get("fileName")?.jsonPrimitive?.contentOrNull?.take(120)?.takeIf { it.isNotBlank() }
                     val bytes = content.toByteArray(Charsets.UTF_8)
                     require(bytes.size <= PeykPluginConstants.MAX_FILE_TRANSFER_BYTES) {
                         "حجم فایل انتخاب‌شده بیش از سقف مجاز است."
@@ -457,6 +458,7 @@ class PluginBridgeDispatcher(
                         put("totalBytes", bytes.size)
                         put("chunkBytes", PeykPluginConstants.BRIDGE_CHUNK_BYTES)
                         put("sha256", sha)
+                        if (fileName != null) put("fileName", fileName)
                     }
                 }
             }
@@ -1044,7 +1046,7 @@ object PeykPluginSdkScript {
                     offset = res.nextOffset || 0;
                     if (res.eof) break;
                   }
-                  return { selected: true, content: parts.join(''), sha256: meta.sha256 };
+                  return { selected: true, content: parts.join(''), sha256: meta.sha256, fileName: meta.fileName || null };
                 } finally {
                   try { await invoke('files.importClose', { transferId: tid }); } catch (_) {}
                 }

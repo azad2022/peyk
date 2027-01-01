@@ -3,7 +3,7 @@
   "pluginId": "ir.peyk.auto",
   "name": "خودرویار پیک",
   "description": "مدیریت خودرو، ثبت تعویض روغن و یادآوری سرویس",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "PEYK Studio",
   "minPeykApiVersion": 2,
   "sdkVersion": 2,

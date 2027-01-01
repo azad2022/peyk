@@ -196,7 +196,14 @@ class PeykBotRuntimeEngine(
         val pollMessage = chatRepository.getMessageById(messageId)
         if (pollMessage != null && pollMessage.chatId != chat.peerId) return
         val decodedPoll = pollMessage?.pollJson?.let { chatRepository.decodePoll(it) }
+        if (optionIndex < 0) return
+        if (decodedPoll != null && optionIndex >= decodedPoll.options.size) return
         val optionText = decodedPoll?.options?.getOrNull(optionIndex)?.text.orEmpty()
+        val voterIsAdmin = if (voterId == "me") {
+            chat.myRole == MemberRole.OWNER || chat.myRole == MemberRole.ADMIN
+        } else {
+            chatRepository.isRemoteMemberAdminOrOwner(chat.peerId, voterId)
+        }
 
         dispatchToGroupBots(chat, "POLL_VOTE") { bot, perms ->
             val triggers = packageManager.parseTriggers(bot)
@@ -212,8 +219,10 @@ class PeykBotRuntimeEngine(
                 put("botName", bot.name)
                 put("senderId", voterId)
                 put("senderName", voterName)
+                put("senderIsAdmin", voterIsAdmin)
                 put("messageId", messageId)
                 put("pollOptionIndex", optionIndex)
+                put("pollOptionCount", decodedPoll?.options?.size ?: 0)
                 put("pollQuestion", decodedPoll?.question.orEmpty())
                 put("pollOptionText", optionText)
                 put("pollIsFromThisBot", pollMessage?.senderId == "$BOT_SENDER_PREFIX${bot.botId}")
@@ -295,6 +304,12 @@ class PeykBotRuntimeEngine(
                 )
             }
 
+            if (result.logs.isNotEmpty()) {
+                result.logs.forEach { logLine ->
+                    runCatching { android.util.Log.d("PeykBotRuntime", "[${bot.botId}] $logLine") }
+                }
+            }
+
             val finalError = result.error ?: if (rateLimited) {
                 "محدودیت نرخ اجرا: حداکثر $RATE_LIMIT_MAX_ACTIONS عملیات در ۱۰ ثانیه."
             } else {
@@ -303,7 +318,7 @@ class PeykBotRuntimeEngine(
             groupBotDao.recordExecution(
                 chatId = chat.peerId,
                 botId = bot.botId,
-                storageJson = if (grantedPerms.contains(BotPermission.BOT_STORAGE)) {
+                storageJson = if (grantedPerms.contains(BotPermission.BOT_STORAGE) && result.error == null) {
                     result.updatedStorageJson
                 } else {
                     link.storageJson

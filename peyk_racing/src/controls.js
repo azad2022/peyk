@@ -1,14 +1,21 @@
 /**
- * PEYK RACING — Touch & Keyboard Input Manager
+ * PEYK RACING — Touch, Keyboard & Optional Device-Tilt Input Manager
  * Supports dual-thumb landscape touch (buttons or continuous steering slider),
- * holdable gas/brake/handbrake/nitro, manual shifting, camera/lights toggles,
- * and full keyboard fallback for desktop/emulator testing.
+ * adjustable steering sensitivity, optional auto-gas, manual shifting,
+ * quick reset (KeyR), camera/lights toggles, and real DeviceOrientationEvent tilt
+ * (activated only when the WebView actually delivers non-null sensor readings).
  */
 
 export class InputController {
   constructor(callbacks = {}) {
     this.cb = callbacks;
-    this.controlMode = 'buttons'; // 'buttons' | 'slider'
+    this.controlMode = 'buttons'; // 'buttons' | 'slider' | 'tilt'
+    this.steeringSensitivity = 1.0; // 0.5..1.6
+    this.autoGas = false;
+    this.tiltEnabled = false;
+    this.tiltSupported = false;
+    this.tiltSteer = 0;
+
     this.touchState = {
       left: false,
       right: false,
@@ -21,12 +28,39 @@ export class InputController {
     this.keys = new Set();
     this.pendingShift = 0;
     this._boundElements = [];
+    this._analogSteerSmoothed = 0;
+
     this._onKeyDown = (e) => this._handleKey(e, true);
     this._onKeyUp = (e) => this._handleKey(e, false);
     this._onBlur = () => this.reset();
-    window.addEventListener('keydown', this._onKeyDown);
-    window.addEventListener('keyup', this._onKeyUp);
-    window.addEventListener('blur', this._onBlur);
+    this._onOrient = (e) => this._handleOrientation(e);
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', this._onKeyDown);
+      window.addEventListener('keyup', this._onKeyUp);
+      window.addEventListener('blur', this._onBlur);
+      if ('DeviceOrientationEvent' in window) {
+        window.addEventListener('deviceorientation', this._onOrient, { passive: true });
+      }
+    }
+  }
+
+  _handleOrientation(e) {
+    if (!e || (e.beta == null && e.gamma == null)) return;
+    if (Math.abs(e.beta || 0) < 0.01 && Math.abs(e.gamma || 0) < 0.01) return;
+    this.tiltSupported = true;
+    if (!this.tiltEnabled) return;
+    // Landscape phone tilt: beta controls left/right tilt angle relative to upright hold
+    const orient = (typeof screen !== 'undefined' && screen.orientation?.angle) || (typeof window !== 'undefined' ? (window.orientation || 0) : 0);
+    let rawAngle = e.beta || 0;
+    if (orient === -90 || orient === 270) rawAngle = -rawAngle;
+    const deadZone = 3.0;
+    if (Math.abs(rawAngle) < deadZone) {
+      this.tiltSteer = 0;
+    } else {
+      const s = (rawAngle - Math.sign(rawAngle) * deadZone) / 24.0;
+      this.tiltSteer = Math.max(-1, Math.min(1, s * this.steeringSensitivity));
+    }
   }
 
   _handleKey(e, down) {
@@ -38,6 +72,7 @@ export class InputController {
       if (!this.keys.has(code)) {
         if (code === 'KeyC') this.cb.onCycleCamera?.();
         if (code === 'KeyL') this.cb.onToggleLights?.();
+        if (code === 'KeyR') this.cb.onResetVehicle?.();
         if (code === 'KeyE') this.pendingShift = 1;
         if (code === 'KeyQ') this.pendingShift = -1;
         if (code === 'Escape' || code === 'KeyP') this.cb.onPauseToggle?.();
@@ -84,9 +119,9 @@ export class InputController {
       const rect = trackEl.getBoundingClientRect();
       const center = rect.left + rect.width * 0.5;
       const half = Math.max(10, rect.width * 0.46);
-      const val = Math.max(-1, Math.min(1, (clientX - center) / half));
-      this.touchState.sliderSteer = val;
-      knobEl.style.transform = `translateX(${val * half}px)`;
+      const raw = Math.max(-1, Math.min(1, (clientX - center) / half));
+      this.touchState.sliderSteer = raw;
+      knobEl.style.transform = `translateX(${raw * half}px)`;
     };
 
     const onDown = (e) => {
@@ -121,6 +156,20 @@ export class InputController {
     this.touchState.left = false;
     this.touchState.right = false;
     this.touchState.sliderSteer = 0;
+    this._analogSteerSmoothed = 0;
+  }
+
+  setSensitivity(val) {
+    this.steeringSensitivity = Math.max(0.5, Math.min(1.6, Number(val) || 1.0));
+  }
+
+  setAutoGas(enabled) {
+    this.autoGas = !!enabled;
+  }
+
+  setTiltEnabled(enabled) {
+    this.tiltEnabled = !!enabled;
+    if (!enabled) this.tiltSteer = 0;
   }
 
   queueShift(delta) {
@@ -141,18 +190,30 @@ export class InputController {
     const kbHb = this.keys.has('Space');
     const kbNitro = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.keys.has('KeyN');
 
-    let steer = 0;
+    let rawSteer = 0;
+    const touchOverride = this.touchState.left || this.touchState.right || kbLeft || kbRight;
     if (this.controlMode === 'slider' && Math.abs(this.touchState.sliderSteer) > 0.01) {
-      steer = this.touchState.sliderSteer;
-    } else {
-      if (this.touchState.left || kbLeft) steer -= 1;
-      if (this.touchState.right || kbRight) steer += 1;
+      rawSteer = Math.max(-1, Math.min(1, this.touchState.sliderSteer * this.steeringSensitivity));
+    } else if (touchOverride) {
+      if (this.touchState.left || kbLeft) rawSteer -= 1;
+      if (this.touchState.right || kbRight) rawSteer += 1;
+      rawSteer = Math.max(-1, Math.min(1, rawSteer * Math.min(1.25, this.steeringSensitivity)));
+    } else if (this.tiltEnabled && this.tiltSupported) {
+      rawSteer = this.tiltSteer;
     }
 
+    // Smooth analog-feel steering ramp (faster return to center than turn-in)
+    const rate = Math.abs(rawSteer) > Math.abs(this._analogSteerSmoothed) ? 0.34 : 0.48;
+    this._analogSteerSmoothed += (rawSteer - this._analogSteerSmoothed) * rate;
+    if (Math.abs(this._analogSteerSmoothed) < 0.008 && rawSteer === 0) this._analogSteerSmoothed = 0;
+
+    const brake = (this.touchState.brake || kbBrake) ? 1 : 0;
+    const throttle = (this.touchState.gas || kbGas || (this.autoGas && brake < 0.1)) ? 1 : 0;
+
     return {
-      steer,
-      throttle: (this.touchState.gas || kbGas) ? 1 : 0,
-      brake: (this.touchState.brake || kbBrake) ? 1 : 0,
+      steer: this._analogSteerSmoothed,
+      throttle,
+      brake,
       handbrake: (this.touchState.handbrake || kbHb) ? 1 : 0,
       nitro: (this.touchState.nitro || kbNitro) ? 1 : 0
     };
@@ -167,12 +228,19 @@ export class InputController {
     this.touchState.brake = false;
     this.touchState.handbrake = false;
     this.touchState.nitro = false;
+    this.tiltSteer = 0;
+    this._analogSteerSmoothed = 0;
     this.pendingShift = 0;
   }
 
   dispose() {
-    window.removeEventListener('keydown', this._onKeyDown);
-    window.removeEventListener('keyup', this._onKeyUp);
-    window.removeEventListener('blur', this._onBlur);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('keydown', this._onKeyDown);
+      window.removeEventListener('keyup', this._onKeyUp);
+      window.removeEventListener('blur', this._onBlur);
+      if ('DeviceOrientationEvent' in window) {
+        window.removeEventListener('deviceorientation', this._onOrient);
+      }
+    }
   }
 }

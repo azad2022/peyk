@@ -28,18 +28,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.Radar
-import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.foundation.Image
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +66,12 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.PeykDatabase
 import com.example.ui.components.AnimatedDrawerRocket3DIcon
+import com.example.ui.components.DrawerBookmarkIcon
+import com.example.ui.components.DrawerGames3DIcon
+import com.example.ui.components.DrawerGuideIcon
+import com.example.ui.components.DrawerPlugins3DIcon
+import com.example.ui.components.DrawerRadarIcon
+import com.example.ui.components.DrawerSettingsIcon
 import com.example.ui.components.PeerAvatar
 import com.example.ui.theme.AppDarkMode
 import com.example.ui.theme.DeveloperDisplayFontFamily
@@ -313,7 +313,7 @@ internal fun HomeDrawerContent(
                 NavigationDrawerItem(
                     label = { Text("پیام‌های ذخیره شده", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     selected = false,
-                    icon = { Icon(Icons.Filled.Bookmark, contentDescription = null) },
+                    icon = { DrawerBookmarkIcon(modifier = Modifier.size(24.dp)) },
                     shape = RoundedCornerShape(14.dp),
                     colors = drawerItemColors,
                     onClick = {
@@ -325,7 +325,7 @@ internal fun HomeDrawerContent(
                 NavigationDrawerItem(
                     label = { Text("دستگاه‌های نزدیک", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     selected = uiState.selectedTab == 1,
-                    icon = { Icon(Icons.Filled.Radar, contentDescription = null) },
+                    icon = { DrawerRadarIcon(isDark = palette.isDark, modifier = Modifier.size(24.dp)) },
                     shape = RoundedCornerShape(14.dp),
                     colors = drawerItemColors,
                     onClick = {
@@ -337,7 +337,7 @@ internal fun HomeDrawerContent(
                 NavigationDrawerItem(
                     label = { Text("تنظیمات", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     selected = false,
-                    icon = { Icon(Icons.Filled.SettingsIcon, contentDescription = null) },
+                    icon = { DrawerSettingsIcon(isDark = palette.isDark, modifier = Modifier.size(24.dp)) },
                     shape = RoundedCornerShape(14.dp),
                     colors = drawerItemColors,
                     onClick = {
@@ -357,7 +357,7 @@ internal fun HomeDrawerContent(
                 NavigationDrawerItem(
                     label = { Text("بازی‌ها", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     selected = false,
-                    icon = { Icon(Icons.Filled.SportsEsports, contentDescription = null) },
+                    icon = { DrawerGames3DIcon(modifier = Modifier.size(24.dp)) },
                     shape = RoundedCornerShape(14.dp),
                     colors = drawerItemColors,
                     onClick = {
@@ -371,7 +371,7 @@ internal fun HomeDrawerContent(
                 NavigationDrawerItem(
                     label = { Text("افزونه‌ها", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     selected = false,
-                    icon = { Icon(Icons.Filled.Extension, contentDescription = null) },
+                    icon = { DrawerPlugins3DIcon(modifier = Modifier.size(24.dp)) },
                     shape = RoundedCornerShape(14.dp),
                     colors = drawerItemColors,
                     onClick = {
@@ -385,7 +385,7 @@ internal fun HomeDrawerContent(
                 NavigationDrawerItem(
                     label = { Text("راهنما", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     selected = false,
-                    icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
+                    icon = { DrawerGuideIcon(modifier = Modifier.size(24.dp)) },
                     shape = RoundedCornerShape(14.dp),
                     colors = drawerItemColors,
                     onClick = {

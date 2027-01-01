@@ -90,7 +90,8 @@ internal const val PEYK_GAME_CSP_HEADER =
 internal fun serveIsolatedGameResource(
     extractRoot: File,
     relativePath: String,
-    rangeHeader: String?
+    rangeHeader: String?,
+    safeWebGlMode: Boolean = false
 ): WebResourceResponse {
     val decoded = runCatching { Uri.decode(relativePath) }.getOrDefault(relativePath)
     val cleanRel = decoded.replace('\\', '/').trimStart('/')
@@ -117,7 +118,8 @@ internal fun serveIsolatedGameResource(
     if (ext == "html" || ext == "htm") {
         val rawHtml = runCatching { target.readText(Charsets.UTF_8) }.getOrNull()
             ?: return emptyStatusResponse(500, "Internal Error")
-        val scriptTag = "<script>$PEYK_GAME_BOOTSTRAP_SCRIPT</script>"
+        val safeFlagPrefix = if (safeWebGlMode) "window.__peykSafeWebGl=true;" else ""
+        val scriptTag = "<script>$safeFlagPrefix$PEYK_GAME_BOOTSTRAP_SCRIPT</script>"
         val headMatch = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(rawHtml)
         val injectedHtml = if (headMatch != null) {
             rawHtml.replaceRange(headMatch.range, "${headMatch.value}\n$scriptTag")

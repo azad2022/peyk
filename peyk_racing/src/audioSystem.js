@@ -65,6 +65,8 @@ export class AudioEngine {
     this.windGain = null;
 
     this.volume = 0.62;
+    this.engineVolume = 0.72;
+    this.sfxVolume = 0.78;
     this.hapticsEnabled = true;
     this.running = false;
     this.muted = false;
@@ -205,8 +207,16 @@ export class AudioEngine {
   setVolume(vol) {
     this.volume = Math.max(0, Math.min(1, vol));
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume * 0.72, this.ctx.currentTime, 0.05);
+      this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume * 0.78, this.ctx.currentTime, 0.05);
     }
+  }
+
+  setEngineVolume(vol) {
+    this.engineVolume = Math.max(0, Math.min(1, vol));
+  }
+
+  setSfxVolume(vol) {
+    this.sfxVolume = Math.max(0, Math.min(1, vol));
   }
 
   setMuted(m) {
@@ -239,7 +249,8 @@ export class AudioEngine {
       this.engineOsc2Gain.gain.setTargetAtTime(0.18, now, 0.06);
       this.engineOsc3Gain.gain.setTargetAtTime(0, now, 0.06);
       this.engineFilter.frequency.setTargetAtTime(210 + rpmNorm * 260, now, 0.06);
-      this.engineGain.gain.setTargetAtTime(0.015 + rpmNorm * 0.048 + thr * 0.025, now, 0.05);
+      const eVol = (0.015 + rpmNorm * 0.048 + thr * 0.025) * this.engineVolume;
+      this.engineGain.gain.setTargetAtTime(eVol, now, 0.05);
       this.airGain.gain.setTargetAtTime(0, now, 0.06);
     } else {
       // Warm, deep cylinder note: throttle adds richness & growl without harshness
@@ -249,24 +260,22 @@ export class AudioEngine {
       const pitch = baseHz * (0.85 + rpmNorm * 2.05);
 
       this.engineOsc1.frequency.setTargetAtTime(pitch, now, 0.045);
-      // Sub-octave warmth (4/6/8-cyl) or subtle fifth body (12-cyl)
       const harmMul = eng.cylinders === 12 ? 1.5 : 0.503;
       this.engineOsc2.frequency.setTargetAtTime(pitch * harmMul, now, 0.045);
       this.engineOsc2Gain.gain.setTargetAtTime(eng.cylinders === 12 ? 0.22 : 0.58, now, 0.06);
 
-      // Softly filtered exhaust pulse adds authentic texture with zero bee-buzz
       this.engineOsc3.frequency.setTargetAtTime(pitch * 0.996, now, 0.045);
       this.engineSubFilter.frequency.setTargetAtTime(125 + rpmNorm * 310 + thr * 95, now, 0.055);
       this.engineOsc3Gain.gain.setTargetAtTime(0.16 + thr * 0.14, now, 0.055);
 
       this.engineFilter.frequency.setTargetAtTime(140 + rpmNorm * 380 + thr * 120, now, 0.055);
-      const vol = 0.048 + rpmNorm * 0.068 + thr * 0.042;
-      this.engineGain.gain.setTargetAtTime(Math.min(0.16, vol), now, 0.05);
+      const vol = (0.048 + rpmNorm * 0.068 + thr * 0.042) * this.engineVolume;
+      this.engineGain.gain.setTargetAtTime(Math.min(0.18, vol), now, 0.05);
 
       if (eng.turbo) {
         const boostFrac = Math.max(0, Math.min(1, es.boostBar / Math.max(0.1, eng.turbo.maxBoostBar)));
         this.airFilter.frequency.setTargetAtTime(500 + boostFrac * 240, now, 0.07);
-        this.airGain.gain.setTargetAtTime(boostFrac * 0.022, now, 0.07);
+        this.airGain.gain.setTargetAtTime(boostFrac * 0.022 * this.engineVolume, now, 0.07);
       } else {
         this.airGain.gain.setTargetAtTime(0, now, 0.07);
       }
@@ -276,13 +285,13 @@ export class AudioEngine {
     const isDirt = vehicle.surfaceType === 'dirt' || vehicle.surfaceType === 'grass';
     this.scrubFilter.frequency.setTargetAtTime(isDirt ? 210 : (500 + Math.min(180, vehicle.speedMs * 2.4)), now, 0.06);
     this.scrubFilter.Q.setTargetAtTime(isDirt ? 0.75 : 0.85, now, 0.06);
-    const scrubAmt = isDirt
+    const scrubAmt = (isDirt
       ? Math.min(0.085, (vehicle.speedMs / 36) * 0.065 + vehicle.skidIntensity * 0.03)
-      : Math.min(0.062, Math.max(0, vehicle.skidIntensity - 0.18) * 0.075);
+      : Math.min(0.062, Math.max(0, vehicle.skidIntensity - 0.18) * 0.075)) * this.sfxVolume;
     this.scrubGain.gain.setTargetAtTime(scrubAmt, now, 0.05);
 
     // Subtle wind rush at high speed
-    const windAmt = Math.min(0.048, Math.pow(vehicle.speedMs / 85, 1.6) * 0.048);
+    const windAmt = Math.min(0.048, Math.pow(vehicle.speedMs / 85, 1.6) * 0.048) * this.sfxVolume;
     this.windGain.gain.setTargetAtTime(windAmt, now, 0.09);
   }
 
@@ -412,12 +421,67 @@ export class AudioEngine {
       const t = now + idx * 0.095;
       osc.frequency.value = hz;
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.095, t + 0.015);
+      g.gain.linearRampToValueAtTime(0.095 * this.sfxVolume, t + 0.015);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
       osc.connect(g);
       g.connect(this.compressor);
       osc.start(t);
       osc.stop(t + 0.26);
+    });
+  }
+
+  playUiClick() {
+    if (!this.ctx || !this.running || this.sfxVolume <= 0.01) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(340, now + 0.045);
+    g.gain.setValueAtTime(0.055 * this.sfxVolume, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    osc.connect(g);
+    g.connect(this.compressor);
+    osc.start(now);
+    osc.stop(now + 0.055);
+  }
+
+  playNearMiss(combo = 1) {
+    if (!this.ctx || !this.running || this.sfxVolume <= 0.01) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    const base = 360 + Math.min(8, combo) * 42;
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.14);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.08 * this.sfxVolume, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(g);
+    g.connect(this.compressor);
+    osc.start(now);
+    osc.stop(now + 0.18);
+    this.haptic('light');
+  }
+
+  playRewardChime() {
+    if (!this.ctx || !this.running || this.sfxVolume <= 0.01) return;
+    const notes = [523, 659, 784];
+    const now = this.ctx.currentTime;
+    notes.forEach((hz, idx) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      const t = now + idx * 0.075;
+      osc.frequency.value = hz;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.075 * this.sfxVolume, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(g);
+      g.connect(this.compressor);
+      osc.start(t);
+      osc.stop(t + 0.24);
     });
   }
 

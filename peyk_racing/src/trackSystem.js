@@ -8,6 +8,8 @@
  *  - yaw = atan2(-tx, -tz)
  */
 
+import { isMedianActiveAtT, sampleTerrainHeight } from './worldValidator.js';
+
 function catmullRom(p0, p1, p2, p3, t) {
   const t2 = t * t;
   const t3 = t2 * t;
@@ -154,6 +156,9 @@ export function buildTrackData(trackDef, numSamples = 280) {
 
   const halfRoad = trackDef.roadWidth * 0.5;
   const maxWallOffset = halfRoad + trackDef.shoulderWidth;
+  const medianWidth = trackDef.medianWidth || 0;
+  const medianOpenings = trackDef.medianOpenings || [];
+  const laneCount = trackDef.laneCount || 2;
   const checkpoints = [0.25, 0.5, 0.75];
 
   return {
@@ -162,6 +167,10 @@ export function buildTrackData(trackDef, numSamples = 280) {
     name: trackDef.name,
     roadWidth: trackDef.roadWidth,
     shoulderWidth: trackDef.shoulderWidth,
+    laneCount,
+    medianWidth,
+    medianHalf: medianWidth * 0.5,
+    medianOpenings,
     halfRoad,
     maxWallOffset,
     surface: trackDef.surface,
@@ -173,6 +182,7 @@ export function buildTrackData(trackDef, numSamples = 280) {
     numSamples,
     samples,
     checkpoints,
+    obstacles: [],
     bounds: { minX, maxX, minZ, maxZ, minY, maxY },
     sampleAtIndex(idx) {
       return samples[((idx % numSamples) + numSamples) % numSamples];
@@ -266,11 +276,19 @@ export function buildTrackData(trackDef, numSamples = 280) {
       // Staggered 2-column grid behind start line (t wrapping backward from 0.992)
       const row = Math.floor(slotIndex / 2);
       const col = slotIndex % 2;
-      const distBehind = 8 + row * 9.5;
+      const distBehind = 9 + row * 9.8;
       const tPos = ((1 - distBehind / totalLength) % 1 + 1) % 1;
       const sm = this.sampleAtT(tPos);
-      const laneSep = Math.min(3.4, halfRoad * 0.48);
-      const lateral = totalCars === 1 ? 0 : (col === 0 ? -laneSep : laneSep);
+      // Respect boulevard median if active behind the line (otherwise use wide open plaza)
+      const hasMedian = isMedianActiveAtT(this, tPos);
+      let lateral = 0;
+      if (hasMedian) {
+        const rightCenter = (medianWidth * 0.5 + halfRoad) * 0.5;
+        lateral = totalCars === 1 ? rightCenter : (col === 0 ? rightCenter - 1.7 : rightCenter + 1.7);
+      } else {
+        const laneSep = Math.min(3.8, halfRoad * 0.44);
+        lateral = totalCars === 1 ? 0 : (col === 0 ? -laneSep : laneSep);
+      }
       return {
         x: sm.x + sm.rx * lateral,
         y: sm.y,
@@ -280,6 +298,12 @@ export function buildTrackData(trackDef, numSamples = 280) {
         t: tPos
       };
     },
+    isMedianAt(t) {
+      return isMedianActiveAtT(this, t);
+    },
+    terrainHeightAt(x, z) {
+      return sampleTerrainHeight(this, x, z);
+    },
     /**
      * Evaluate track height at arbitrary XZ (used for terrain blending outside road)
      */
@@ -288,6 +312,34 @@ export function buildTrackData(trackDef, numSamples = 280) {
       return { y: c.y, dist: Math.sqrt(c.distSq), lateral: c.lateral, isBridge: c.sample.isBridge, isTunnel: c.sample.isTunnel };
     }
   };
+}
+
+/**
+ * Safely places a vehicle back on the nearest road centerline (for auto-reset / unstuck / manual reset).
+ */
+export function resetVehicleToTrack(track, state) {
+  const sm = track.sampleAtT(state.splineT || 0);
+  const lateral = (track.medianWidth || 0) > 0.5 && isMedianActiveAtT(track, sm.t)
+    ? (track.medianHalf + (track.halfRoad - track.medianHalf) * 0.5)
+    : 0;
+  state.x = sm.x + sm.rx * lateral;
+  state.y = sm.y;
+  state.z = sm.z + sm.rz * lateral;
+  state.vx = 0;
+  state.vy = 0;
+  state.vz = 0;
+  state.yaw = sm.yaw;
+  state.pitch = sm.pitch;
+  state.roll = 0;
+  state.pitchVel = 0;
+  state.rollVel = 0;
+  state.angularVelY = 0;
+  state.steerAngle = 0;
+  state.wrongWay = false;
+  state._wrongWayTimer = 0;
+  state._stuckTimer = 0;
+  state._trackIdx = Math.floor(sm.t * track.numSamples) % track.numSamples;
+  state.resetFlashTimer = 1.4;
 }
 
 /**
@@ -343,14 +395,86 @@ export function updateVehicleOnTrack(track, state, totalLaps, raceTimeMs, weathe
     }
   }
 
-  // Checkpoint & lap progression (prevents reverse-crossing cheats)
+  // Solid raised boulevard median collision (city_night outside safe openings)
+  if ((track.medianWidth || 0) > 0.5 && isMedianActiveAtT(track, newT)) {
+    const minMedLat = track.medianHalf + state.car.width * 0.44;
+    if (Math.abs(info.lateral) < minMedLat) {
+      const side = info.lateral >= 0 ? 1 : -1;
+      const push = minMedLat - Math.abs(info.lateral);
+      state.x += info.sample.rx * side * push;
+      state.z += info.sample.rz * side * push;
+      // Inward velocity toward median gets reflected cleanly
+      const vnIn = -(state.vx * info.sample.rx * side + state.vz * info.sample.rz * side);
+      if (vnIn > 0) {
+        const rest = vnIn > 2.0 ? 0.28 : 0.10;
+        state.vx += (1 + rest) * vnIn * info.sample.rx * side;
+        state.vz += (1 + rest) * vnIn * info.sample.rz * side;
+        if (vnIn > 1.4) {
+          const scrub = Math.max(0.92, 1 - Math.min(0.08, vnIn * 0.008));
+          state.vx *= scrub;
+          state.vz *= scrub;
+        }
+        if (vnIn > impactImpulse) impactImpulse = vnIn;
+        if (vnIn > 2.4) {
+          state.damage = Math.min(100, state.damage + Math.min(10, vnIn * 0.42));
+          state.lastImpactImpulse = Math.max(state.lastImpactImpulse, vnIn);
+        }
+      }
+    }
+  }
+
+  // Solid prop/obstacle collision (trees, rocks, buildings, kaluts, houses)
+  const obsList = track.obstacles;
+  if (obsList && obsList.length > 0) {
+    const carR = state.car.width * 0.46;
+    for (let i = 0; i < obsList.length; i++) {
+      const ob = obsList[i];
+      const dx = state.x - ob.x;
+      const dz = state.z - ob.z;
+      const minD = ob.r + carR;
+      if (dx * dx + dz * dz < minD * minD) {
+        const d = Math.max(1e-4, Math.hypot(dx, dz));
+        const nx = dx / d;
+        const nz = dz / d;
+        const pen = minD - d;
+        state.x += nx * pen;
+        state.z += nz * pen;
+        const vn = -(state.vx * nx + state.vz * nz);
+        if (vn > 0) {
+          const rest = 0.26;
+          state.vx += (1 + rest) * vn * nx;
+          state.vz += (1 + rest) * vn * nz;
+          if (vn > impactImpulse) impactImpulse = vn;
+          if (vn > 2.0) {
+            state.damage = Math.min(100, state.damage + Math.min(12, vn * 0.5));
+            state.lastImpactImpulse = Math.max(state.lastImpactImpulse, vn);
+          }
+        }
+      }
+    }
+  }
+
+  // Checkpoint, sector split & lap progression (prevents reverse-crossing cheats)
   let lapCompleted = false;
   let raceFinished = false;
+  let sectorCrossed = -1;
+  let sectorTimeMs = 0;
+
   if (!state.finished) {
     const cpIdx = state.maxCheckpoint;
-    if (cpIdx === 0 && newT > 0.18 && newT < 0.45) state.maxCheckpoint = 1;
-    else if (cpIdx === 1 && newT > 0.45 && newT < 0.70) state.maxCheckpoint = 2;
-    else if (cpIdx === 2 && newT > 0.70 && newT < 0.95) state.maxCheckpoint = 3;
+    if (cpIdx === 0 && newT > 0.22 && newT < 0.45) {
+      state.maxCheckpoint = 1;
+      sectorCrossed = 0;
+      sectorTimeMs = Math.max(500, raceTimeMs - (state.lapStartMs || 0));
+    } else if (cpIdx === 1 && newT > 0.48 && newT < 0.72) {
+      state.maxCheckpoint = 2;
+      sectorCrossed = 1;
+      sectorTimeMs = Math.max(500, raceTimeMs - (state.lapStartMs || 0));
+    } else if (cpIdx === 2 && newT > 0.73 && newT < 0.95) {
+      state.maxCheckpoint = 3;
+      sectorCrossed = 2;
+      sectorTimeMs = Math.max(500, raceTimeMs - (state.lapStartMs || 0));
+    }
 
     // Crossed start/finish line forward (from >0.85 to <0.15) with all 3 checkpoints cleared
     if (prevT > 0.85 && newT < 0.15 && state.maxCheckpoint === 3) {
@@ -386,7 +510,10 @@ export function updateVehicleOnTrack(track, state, totalLaps, raceTimeMs, weathe
     impactImpulse,
     lapCompleted,
     raceFinished,
+    sectorCrossed,
+    sectorTimeMs,
     isTunnel: info.sample.isTunnel,
-    isBridge: info.sample.isBridge
+    isBridge: info.sample.isBridge,
+    onMedian: (track.medianWidth || 0) > 0.5 && isMedianActiveAtT(track, newT)
   };
 }

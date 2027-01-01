@@ -99,7 +99,15 @@
     if (!iso || typeof iso !== 'string') return null;
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
     if (!m) return null;
-    return { gy: parseInt(m[1], 10), gm: parseInt(m[2], 10), gd: parseInt(m[3], 10) };
+    var gy = parseInt(m[1], 10);
+    var gm = parseInt(m[2], 10);
+    var gd = parseInt(m[3], 10);
+    if (gm < 1 || gm > 12 || gd < 1 || gd > 31) return null;
+    var dt = new Date(Date.UTC(gy, gm - 1, gd));
+    if (dt.getUTCFullYear() !== gy || dt.getUTCMonth() !== gm - 1 || dt.getUTCDate() !== gd) {
+      return null;
+    }
+    return { gy: gy, gm: gm, gd: gd };
   }
 
   function isoToJalaliString(iso, withMonthName) {

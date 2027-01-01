@@ -11,6 +11,8 @@
  *    ACTION, ACTION_ACK, STATE, STATE_PATCH, PING_UPDATE, GAME_END
  */
 
+import { GAME_VERSION } from './data.js';
+
 const MAX_FAST_BYTES = 3900;
 const MAX_PATCH_BYTES = 31000;
 
@@ -124,7 +126,8 @@ export class MultiplayerManager {
     this.players = new Map(); // id -> { id, name, isHost, connected, pingMs, carId, engineId, paintId, rimId, ready }
     this.remoteInputs = new Map(); // id -> latest input object
     this.disconnectedIds = new Set();
-    this.lobbyConfig = { trackId: 'mountain', laps: 2, weatherId: 'sunny' };
+    this.mismatchedPeers = new Map(); // id -> remoteVersion
+    this.lobbyConfig = { trackId: 'mountain', laps: 2, weatherId: 'sunny', worldSeed: 202607 };
     this.seq = 0;
     this.lastSendInputAt = 0;
     this.lastPatchAt = 0;
@@ -309,16 +312,25 @@ export class MultiplayerManager {
         shiftDown: !!payload.sd
       });
     } else if (payload.t === 'lobby_sel' && fromId) {
+      if (payload.ver && payload.ver !== GAME_VERSION) {
+        this.mismatchedPeers.set(fromId, String(payload.ver));
+        this.cb.onVersionMismatch?.(`نسخه بازی بازیکن (${payload.ver}) با نسخه شما (${GAME_VERSION}) مطابقت ندارد`);
+      } else {
+        this.mismatchedPeers.delete(fromId);
+      }
       const p = this.players.get(fromId);
       if (p) {
         if (payload.carId) p.carId = payload.carId;
         if (payload.engineId) p.engineId = payload.engineId;
         if (payload.paintId) p.paintId = payload.paintId;
         if (payload.rimId) p.rimId = payload.rimId;
+        if (payload.ver) p.ver = payload.ver;
         if (typeof payload.ready === 'boolean') p.ready = payload.ready;
         this.cb.onLobbyUpdate?.(this.getPlayersList(), this.lobbyConfig);
         if (this.isHost) this.broadcastLobbyState();
       }
+    } else if (payload.t === 'rematch_req') {
+      this.cb.onRematch?.();
     }
   }
 
@@ -327,6 +339,9 @@ export class MultiplayerManager {
     const state = safeParse(rawState);
     if (!state) return;
     if (state.t === 'lobby') {
+      if (state.ver && state.ver !== GAME_VERSION) {
+        this.cb.onVersionMismatch?.(`نسخه بازی میزبان (${state.ver}) با نسخه شما (${GAME_VERSION}) همخوانی ندارد. لطفاً بازی را به‌روزرسانی کنید.`);
+      }
       if (state.cfg) this.lobbyConfig = { ...this.lobbyConfig, ...state.cfg };
       if (Array.isArray(state.players)) {
         state.players.forEach((rp) => {
@@ -338,7 +353,17 @@ export class MultiplayerManager {
       return;
     }
     if (state.t === 'start_race') {
+      if (state.ver && state.ver !== GAME_VERSION) {
+        this.cb.onVersionMismatch?.(`امکان شروع نیست: نسخه میزبان (${state.ver}) با نسخه شما (${GAME_VERSION}) متفاوت است.`);
+        return;
+      }
+      this.prevCarSnapMap.clear();
       this.cb.onStartRace?.(state);
+      return;
+    }
+    if (state.t === 'rematch') {
+      this.prevCarSnapMap.clear();
+      this.cb.onRematch?.();
       return;
     }
     if (state.t === 'sf' || Array.isArray(state.cars)) {
@@ -376,6 +401,9 @@ export class MultiplayerManager {
   canHostStartRace() {
     const list = this.getPlayersList().filter((p) => p.connected);
     if (list.length < 2) return { ok: false, reason: 'برای شروع حداقل ۲ بازیکن واقعی لازم است' };
+    if (this.mismatchedPeers.size > 0) {
+      return { ok: false, reason: 'نسخه بازی یکی از بازیکنان متفاوت است — همه باید نسخه ۱.۲.۰ داشته باشند' };
+    }
     const notReady = list.find((p) => !p.isHost && !p.ready);
     if (notReady) return { ok: false, reason: `${notReady.name} هنوز آماده نیست` };
     return { ok: true, reason: '' };
@@ -383,7 +411,7 @@ export class MultiplayerManager {
 
   sendLobbySelection(sel) {
     const self = this.players.get(this.localPlayerId);
-    if (self) Object.assign(self, sel);
+    if (self) Object.assign(self, { ...sel, ver: GAME_VERSION });
     this.cb.onLobbyUpdate?.(this.getPlayersList(), this.lobbyConfig);
     if (!this.isMultiplayerActive()) return;
     if (typeof sel.ready === 'boolean') {
@@ -393,7 +421,7 @@ export class MultiplayerManager {
       this.broadcastLobbyState();
     } else {
       try {
-        window.PeykGame.sendActionReliable?.({ t: 'lobby_sel', ...sel });
+        window.PeykGame.sendActionReliable?.({ t: 'lobby_sel', ver: GAME_VERSION, ...sel });
       } catch { /* noop */ }
     }
   }
@@ -407,7 +435,7 @@ export class MultiplayerManager {
 
   broadcastLobbyState() {
     if (!this.isHost || !this.isMultiplayerActive()) return;
-    const payload = { t: 'lobby', cfg: this.lobbyConfig, players: this.getPlayersList() };
+    const payload = { t: 'lobby', ver: GAME_VERSION, cfg: this.lobbyConfig, players: this.getPlayersList() };
     try { window.PeykGame.broadcastState?.(payload); } catch { /* noop */ }
   }
 
@@ -416,15 +444,33 @@ export class MultiplayerManager {
     const check = this.canHostStartRace();
     if (!check.ok) return false;
     const roster = this.getPlayersList().filter((p) => p.connected);
+    const seed = ((Date.now() ^ 0x5f3759df) >>> 0);
+    this.lobbyConfig.worldSeed = seed;
     const payload = {
       t: 'start_race',
+      ver: GAME_VERSION,
+      worldSeed: seed,
       cfg: this.lobbyConfig,
       players: roster,
       startedAt: Date.now()
     };
+    this.prevCarSnapMap.clear();
     try { window.PeykGame.broadcastState?.(payload); } catch { /* noop */ }
     this.cb.onStartRace?.(payload);
     return true;
+  }
+
+  requestRematch() {
+    if (!this.isMultiplayerActive()) return;
+    if (this.isHost) {
+      this.players.forEach((p) => { if (!p.isHost) p.ready = false; });
+      this.prevCarSnapMap.clear();
+      try { window.PeykGame.broadcastState?.({ t: 'rematch', ver: GAME_VERSION }); } catch { /* noop */ }
+      this.cb.onRematch?.();
+      this.broadcastLobbyState();
+    } else {
+      try { window.PeykGame.sendActionReliable?.({ t: 'rematch_req', ver: GAME_VERSION }); } catch { /* noop */ }
+    }
   }
 
   sendLocalInput(input, lightsOn, nowMs) {

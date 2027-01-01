@@ -10,6 +10,62 @@ import {
   computeTotalMassKg
 } from './engineSystem.js';
 
+let SHOWROOM_FLOOR_TEX = null;
+function getShowroomFloorTexture() {
+  if (SHOWROOM_FLOOR_TEX) return SHOWROOM_FLOOR_TEX;
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  // Radial studio vignette base (slate metallic concrete)
+  const bg = ctx.createRadialGradient(cx, cy, size * 0.08, cx, cy, size * 0.5);
+  bg.addColorStop(0, '#273449');
+  bg.addColorStop(0.32, '#182233');
+  bg.addColorStop(0.72, '#0f172a');
+  bg.addColorStop(1, '#080c16');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle concentric measurement rings
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  ctx.lineWidth = 1.5;
+  [0.14, 0.21, 0.30, 0.40].forEach((r) => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, size * r, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+
+  // Radial studio floor seams
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.07)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * size * 0.14, cy + Math.sin(a) * size * 0.14);
+    ctx.lineTo(cx + Math.cos(a) * size * 0.49, cy + Math.sin(a) * size * 0.49);
+    ctx.stroke();
+  }
+
+  // Soft studio noise grain
+  for (let i = 0; i < 2200; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const alpha = Math.random() * 0.04;
+    ctx.fillStyle = Math.random() > 0.5 ? `rgba(255,255,255,${alpha})` : `rgba(0,0,0,${alpha})`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData = { cached: true };
+  SHOWROOM_FLOOR_TEX = tex;
+  return tex;
+}
+
 export class GarageScene {
   constructor(gameRenderer, cameraCtrl) {
     this.gameRenderer = gameRenderer;
@@ -55,10 +111,15 @@ export class GarageScene {
     rimLight2.position.set(7, 3, -7);
     this.scene.add(rimLight2);
 
-    // Showroom studio floor
+    // Showroom studio floor with radial polished concrete texture & subtle rings
     const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(28, 48),
-      new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.32, metalness: 0.55 })
+      new THREE.CircleGeometry(28, 64),
+      new THREE.MeshStandardMaterial({
+        map: getShowroomFloorTexture(),
+        color: 0xffffff,
+        roughness: 0.28,
+        metalness: 0.48
+      })
     );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
@@ -81,6 +142,14 @@ export class GarageScene {
     ring.position.y = 0.14;
     this.turntable.add(ring);
 
+    const outerGlowRing = new THREE.Mesh(
+      new THREE.TorusGeometry(3.86, 0.025, 8, 64),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 })
+    );
+    outerGlowRing.rotation.x = Math.PI / 2;
+    outerGlowRing.position.y = 0.03;
+    this.turntable.add(outerGlowRing);
+
     // Overhead studio light ring for realistic car paint reflections
     const lightRing = new THREE.Mesh(
       new THREE.TorusGeometry(5.5, 0.12, 8, 48),
@@ -100,10 +169,17 @@ export class GarageScene {
     if (this.keyLight) {
       this.keyLight.castShadow = !!this.gameRenderer.renderer.shadowMap.enabled;
     }
-    this.carMesh = createVehicleMesh(car, paintDef, rimDef, { withHeadlightBeams: false, showcase: true, quality });
+    const safeWebGl = typeof window !== 'undefined' && !!window.__peykSafeWebGl;
+    this.carMesh = createVehicleMesh(car, paintDef, rimDef, {
+      withHeadlightBeams: false,
+      showcase: quality === 'high' && !safeWebGl,
+      quality: safeWebGl ? 'low' : quality
+    });
     this.carMesh.root.position.set(0, 0.14, 0);
     this.carMesh.headlightMat.emissiveIntensity = 2.8;
     this.carMesh.tailLightMat.emissiveIntensity = 1.9;
+    this.carMesh.headlightFlares?.forEach((f) => { f.material.opacity = 0.42; });
+    this.carMesh.taillightFlares?.forEach((f) => { f.material.opacity = 0.46; });
     this.turntable.add(this.carMesh.root);
   }
 

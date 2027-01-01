@@ -367,6 +367,7 @@ class PluginWebViewRuntime(
             runCatching {
                 if (!rendererAlreadyGone) {
                     view.stopLoading()
+                    view.loadUrl("about:blank")
                     view.onPause()
                     view.clearHistory()
                 }
@@ -437,10 +438,20 @@ class PluginWebViewRuntime(
             }
 
             val effectiveRel = cleanPath.ifEmpty { entryPoint }
-            val file = PluginArchiveSecurity.resolveSafeAssetFile(extractDir, effectiveRel) ?: return null
+            val notFoundResponse = {
+                WebResourceResponse(
+                    "text/plain",
+                    "UTF-8",
+                    404,
+                    "Not Found",
+                    commonHeaders,
+                    ByteArrayInputStream(ByteArray(0))
+                )
+            }
+            val file = PluginArchiveSecurity.resolveSafeAssetFile(extractDir, effectiveRel) ?: return notFoundResponse()
             val mime = guessMimeType(effectiveRel)
             return if (mime == "text/html") {
-                val rawHtml = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return null
+                val rawHtml = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return notFoundResponse()
                 val injectedHtml = injectSecurityAndSdk(
                     html = rawHtml,
                     sdkSrc = "/${PeykPluginConstants.SDK_SCRIPT_PATH}",
@@ -455,7 +466,7 @@ class PluginWebViewRuntime(
                     ByteArrayInputStream(injectedHtml.toByteArray(Charsets.UTF_8))
                 )
             } else {
-                val stream = runCatching { FileInputStream(file) }.getOrNull() ?: return null
+                val stream = runCatching { FileInputStream(file) }.getOrNull() ?: return notFoundResponse()
                 WebResourceResponse(
                     mime,
                     if (mime.startsWith("text/") || mime == "application/javascript" || mime == "application/json" || mime == "image/svg+xml") "UTF-8" else null,

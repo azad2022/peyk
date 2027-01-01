@@ -15,10 +15,11 @@ import java.util.zip.ZipOutputStream
  * and manifest validation for `.peykbot` packages.
  */
 internal object PeykBotArchiveSecurity {
-    private val VALID_BOT_ID_REGEX = Regex("^[A-Za-z0-9._-]{3,64}$")
+    private val VALID_BOT_ID_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$")
     private val VALID_COMMAND_REGEX = Regex("^[a-zA-Z0-9_]{1,24}$")
     private val BLOCKED_EXTENSIONS = setOf(
-        "dex", "jar", "so", "apk", "aab", "exe", "bat", "cmd", "sh", "elf", "dll", "dylib", "class"
+        "dex", "jar", "so", "apk", "aab", "exe", "bat", "cmd", "sh", "elf", "dll", "dylib", "class",
+        "py", "php", "wasm", "vbs", "ps1"
     )
     val ALLOWED_ICON_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp")
 
@@ -123,6 +124,15 @@ internal object PeykBotArchiveSecurity {
         }
         if (manifest.name.length > 60) {
             return "نام ربات نباید بیشتر از ۶۰ کاراکتر باشد."
+        }
+        if (manifest.description.length > 600) {
+            return "توضیحات ربات نباید بیشتر از ۶۰۰ کاراکتر باشد."
+        }
+        if (manifest.author.length > 64) {
+            return "نام سازنده ربات نباید بیشتر از ۶۴ کاراکتر باشد."
+        }
+        if (manifest.version.length > 32) {
+            return "نسخه ربات نباید بیشتر از ۳۲ کاراکتر باشد."
         }
         val entryRel = normalizeRelativePath(manifest.entryPoint).substringBefore('?').ifBlank { "bot.js" }
         val entryExt = entryRel.substringAfterLast('.', "").lowercase()

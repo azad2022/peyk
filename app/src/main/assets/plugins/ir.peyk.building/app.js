@@ -1,4 +1,4 @@
-/* Peyk Building Manager — Official Plugin v1.3.0 (ir.peyk.building)
+/* Peyk Building Manager — Official Plugin v1.4.0 (ir.peyk.building)
  * Uses ONLY the public window.PeykPlugin async API.
  * Strictly offline, integer money arithmetic, Jalali UI display with ISO storage.
  * Zero inline scripts, zero inline event handlers, strict CSP compliance.
@@ -722,8 +722,17 @@
     var chartHtml = monthly.length === 0
       ? '<div class="muted" style="text-align:center;padding:12px;">داده ماهانه‌ای برای نمایش وجود ندارد.</div>'
       : monthly.map(function (r) {
-          var incW = Math.round((r.income * 100) / maxVal);
-          var expW = Math.round((r.expense * 100) / maxVal);
+          var incW = 0;
+          var expW = 0;
+          if (typeof BigInt === 'function') {
+            incW = Number((BigInt(Math.max(0, Math.trunc(r.income))) * BigInt(100)) / BigInt(maxVal));
+            expW = Number((BigInt(Math.max(0, Math.trunc(r.expense))) * BigInt(100)) / BigInt(maxVal));
+          } else {
+            incW = Math.round((r.income * 100) / maxVal);
+            expW = Math.round((r.expense * 100) / maxVal);
+          }
+          incW = Math.min(100, Math.max(0, incW));
+          expW = Math.min(100, Math.max(0, expW));
           return (
             '<div class="chart-row">' +
             '  <div class="chart-label-row">' +
@@ -1610,7 +1619,11 @@
       csv,
       'text/csv'
     );
-    if (res && res.saved) showToast('گزارش CSV ذخیره شد.', 'success');
+    if (res && res.saved) {
+      showToast('گزارش CSV ذخیره شد.', 'success');
+    } else if (!res || !res.cancelled) {
+      showToast('ذخیره فایل ناموفق بود.', 'error');
+    }
   }
 
   async function handleExportBackup() {
@@ -1620,7 +1633,11 @@
       backup.json,
       'application/json'
     );
-    if (res && res.saved) showToast('فایل پشتیبان با موفقیت ذخیره شد.', 'success');
+    if (res && res.saved) {
+      showToast('فایل پشتیبان با موفقیت ذخیره شد.', 'success');
+    } else if (!res || !res.cancelled) {
+      showToast('ذخیره فایل ناموفق بود.', 'error');
+    }
   }
 
   async function handleImportBackup() {
@@ -1632,8 +1649,14 @@
       if (!parsed || parsed.format !== 'peyk-plugin-backup' || !Array.isArray(parsed.records)) {
         throw new Error('فرمت فایل پشتیبان نامعتبر است.');
       }
-      if (parsed.pluginId && parsed.pluginId !== 'ir.peyk.building') {
+      if (parsed.pluginId !== 'ir.peyk.building') {
         throw new Error('این فایل پشتیبان متعلق به افزونه دیگری است.');
+      }
+      for (var ri = 0; ri < parsed.records.length; ri++) {
+        var rec = parsed.records[ri];
+        if (!rec || typeof rec !== 'object' || typeof rec.collection !== 'string' || !rec.collection.trim() || typeof rec.recordId !== 'string' || !rec.recordId.trim()) {
+          throw new Error('ساختار یکی از رکوردهای پشتیبان نامعتبر است.');
+        }
       }
       previewCount = parsed.records.length;
     } catch (err) {
@@ -1690,17 +1713,23 @@
 
       if (action === 'go-tab') {
         state.tab = el.getAttribute('data-tab') || 'dashboard';
-        return render();
+        render();
+        try { window.scrollTo(0, 0); } catch (_) {}
+        return;
       }
       if (action === 'go-debtors') {
         state.tab = 'charges';
         state.chargeFilter = 'debtors';
-        return render();
+        render();
+        try { window.scrollTo(0, 0); } catch (_) {}
+        return;
       }
       if (action === 'go-maintenance') {
         state.tab = 'expenses';
         state.expensesSubTab = 'maintenance';
-        return render();
+        render();
+        try { window.scrollTo(0, 0); } catch (_) {}
+        return;
       }
 
       if (action === 'open-building-modal') return openBuildingModal(null);
@@ -1829,7 +1858,8 @@
         var nRow = nSummary.perUnit.find(function (r) { return r.unit.id === nUnitId; });
         if (!nRow) return;
         var noticeTxt = D.buildUnitDebtNoticeText(activeB, nRow, J.formatMoney, J.toPersianDigits);
-        return openNoticeModal('اعلان بدهی واحد ' + nRow.unit.number, noticeTxt, 'debt_notice_unit_' + J.toEnglishDigits(nRow.unit.number));
+        var safeUnitSuffix = J.toEnglishDigits(nRow.unit.number).replace(/[^a-zA-Z0-9._-]/g, '_');
+        return openNoticeModal('اعلان بدهی واحد ' + nRow.unit.number, noticeTxt, 'debt_notice_unit_' + (safeUnitSuffix || 'unit'));
       }
       if (action === 'open-all-debtors-notice') {
         var actB = getActiveBuilding();
@@ -1840,12 +1870,17 @@
       }
       if (action === 'copy-notice-text') return await handleCopyNotice();
       if (action === 'export-notice-txt' && state.modal && state.modal.type === 'notice') {
+        var rawPrefix = String(state.modal.fileNamePrefix || 'peyk_notice').replace(/[^a-zA-Z0-9._-]/g, '_');
         var saved = await window.PeykPlugin.files.exportText(
-          (state.modal.fileNamePrefix || 'peyk_notice') + '.txt',
+          (rawPrefix || 'peyk_notice') + '.txt',
           state.modal.text,
           'text/plain'
         );
-        if (saved && saved.saved) showToast('فایل متنی اعلان ذخیره شد.', 'success');
+        if (saved && saved.saved) {
+          showToast('فایل متنی اعلان ذخیره شد.', 'success');
+        } else if (!saved || !saved.cancelled) {
+          showToast('ذخیره فایل ناموفق بود.', 'error');
+        }
         return;
       }
 

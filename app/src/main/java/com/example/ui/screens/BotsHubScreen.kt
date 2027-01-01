@@ -55,8 +55,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.bots.BotAiPromptBuilder
 import com.example.bots.BotPermission
-import com.example.bots.PeykBotStandardSpec
 import com.example.data.local.InstalledBotEntity
 import com.example.data.local.PeerChatEntity
 import com.example.media.rememberPeykMediaLauncher
@@ -300,11 +300,18 @@ fun BotsHubScreen(
                 AiBotCreatorSheetContent(
                     accent = palette.accent,
                     onAccent = palette.onAccent,
-                    onCopyPrompt = {
-                        clipboard.setText(AnnotatedString(PeykBotStandardSpec.AI_PROMPT_TEMPLATE))
+                    onCopyPrompt = { idea ->
+                        clipboard.setText(AnnotatedString(BotAiPromptBuilder.buildSpecializedPrompt(idea)))
                         showAiCreatorSheet = false
                         scope.launch {
-                            snackbarHostState.showSnackbar("پرامپت استاندارد ساخت ربات کپی شد!")
+                            snackbarHostState.showSnackbar("پرامپت تخصصی ساخت ربات کپی شد!")
+                        }
+                    },
+                    onCopyManifestTemplate = {
+                        clipboard.setText(AnnotatedString(BotAiPromptBuilder.minimalManifestTemplate))
+                        showAiCreatorSheet = false
+                        scope.launch {
+                            snackbarHostState.showSnackbar("قالب manifest.json کپی شد!")
                         }
                     },
                     onShareSampleTemplate = {

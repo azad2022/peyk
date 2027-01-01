@@ -1,11 +1,12 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "pluginId": "ir.peyk.template.starter",
   "name": "قالب نمونه افزونه پیک",
   "description": "قالب پایه و استاندارد برای ساخت افزونه‌های آفلاین سازگار با هسته پیک",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "توسعه‌دهنده مستقل",
-  "minPeykApiVersion": 1,
+  "minPeykApiVersion": 2,
+  "sdkVersion": 2,
   "runtime": "web",
   "entryPoint": "index.html",
   "capabilities": [

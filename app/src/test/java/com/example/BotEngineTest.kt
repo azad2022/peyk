@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.LayoutDirection
@@ -16,6 +17,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.bots.BOT_SENDER_PREFIX
 import com.example.bots.BotAction
+import com.example.bots.BotAiPromptBuilder
 import com.example.bots.BotCommandSpec
 import com.example.bots.BotExecutionResult
 import com.example.bots.BotJsEvaluator
@@ -23,6 +25,7 @@ import com.example.bots.BotPermission
 import com.example.bots.BotResultParser
 import com.example.bots.PeykBotPackageManager
 import com.example.bots.PeykBotRuntimeEngine
+import com.example.bots.PeykBotStandardSpec
 import com.example.bots.SAMPLE_GROUP_BOT_ID
 import com.example.data.local.ChatType
 import com.example.data.local.GroupMemberEntity
@@ -931,7 +934,112 @@ class BotEngineTest {
         composeRule.onNodeWithTag("bots_hub_list").performScrollToIndex(0)
         composeRule.onNodeWithTag("open_ai_bot_studio_button").performClick()
         composeRule.onNodeWithText("استودیو ساخت ربات با هوش مصنوعی").assertIsDisplayed()
-        composeRule.onNodeWithTag("bots_copy_ai_prompt_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("bots_ai_idea_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("bots_copy_ai_prompt_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("bots_copy_manifest_template_button").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `audit round 2 verifies transactional rollback, poll vote admin and bounds, archive hardening, and AI prompt builder`() = runBlocking {
+        // 1. BotResultParser MUST roll back storage if script returned an error
+        val errRaw = """{"actions":[],"storage":"{\"corrupted\":true}","error":"ReferenceError: x is not defined"}"""
+        val errParsed = BotResultParser.parse(errRaw, """{"clean":1}""")
+        assertEquals("""{"clean":1}""", errParsed.updatedStorageJson)
+        assertNotNull(errParsed.error)
+
+        // 2. Archive security rejects leading-dot botId, .wasm/.py files, and oversized description
+        val validScript = "PeykBot.onEvent(function(){});".toByteArray()
+        val leadingDotManifest = """{"schemaVersion":1,"botId":".hidden.bot","name":"مخفی","entryPoint":"bot.js"}"""
+        val leadingDotZip = writeZip(
+            File(tempDir, "leadingdot.peykbot"),
+            mapOf("manifest.json" to leadingDotManifest.toByteArray(), "bot.js" to validScript)
+        )
+        assertTrue(botManager.installFromArchiveFile(leadingDotZip).isFailure)
+
+        val okManifest = """{"schemaVersion":1,"botId":"com.audit.sec2","name":"امنیت","entryPoint":"bot.js"}"""
+        val pyZip = writeZip(
+            File(tempDir, "withpy.peykbot"),
+            mapOf("manifest.json" to okManifest.toByteArray(), "bot.js" to validScript, "tool.py" to "print(1)".toByteArray())
+        )
+        assertTrue(botManager.installFromArchiveFile(pyZip).isFailure)
+
+        val longDescManifest = """{"schemaVersion":1,"botId":"com.audit.longdesc","name":"طولانی","description":"${"ا".repeat(650)}","entryPoint":"bot.js"}"""
+        val longDescZip = writeZip(
+            File(tempDir, "longdesc.peykbot"),
+            mapOf("manifest.json" to longDescManifest.toByteArray(), "bot.js" to validScript)
+        )
+        assertTrue(botManager.installFromArchiveFile(longDescZip).isFailure)
+
+        // 3. POLL_VOTE passes senderIsAdmin + pollOptionCount and ignores out-of-bounds optionIndex
+        val pollBotManifest = """
+            {
+              "schemaVersion": 1,
+              "botId": "com.audit.pollv2",
+              "name": "ربات نظرسنجی ۲",
+              "entryPoint": "bot.js",
+              "permissions": ["SEND_MESSAGE", "BOT_STORAGE"],
+              "triggers": { "onMessage": false, "onCommand": false, "onPollVote": true }
+            }
+        """.trimIndent()
+        val pollBotZip = writeZip(
+            File(tempDir, "pollv2.peykbot"),
+            mapOf("manifest.json" to pollBotManifest.toByteArray(), "bot.js" to validScript)
+        )
+        val pollBot = botManager.installFromArchiveFile(pollBotZip).getOrThrow()
+        val groupId = "grp_poll_v2"
+        db.chatDao().upsertChat(
+            PeerChatEntity(groupId, "گروه رای", chatType = ChatType.GROUP, ownerId = "me", myRole = MemberRole.OWNER, memberCount = 2)
+        )
+        val pollJson = chatRepo.encodePoll(
+            com.example.data.local.PollData(
+                question = "زمان جلسه؟",
+                options = listOf(com.example.data.local.PollOption("شنبه", 0), com.example.data.local.PollOption("یکشنبه", 0))
+            )
+        )
+        db.messageDao().insertMessage(
+            MessageEntity("p_v2", groupId, "me", "مالک", MessageType.POLL, "زمان جلسه؟", pollJson = pollJson, status = MessageStatus.SENT, timestamp = 100L)
+        )
+        botManager.attachBotToGroup(groupId, pollBot.botId, setOf(BotPermission.SEND_MESSAGE, BotPermission.BOT_STORAGE))
+
+        val seenEvents = mutableListOf<org.json.JSONObject>()
+        val captureEval = object : BotJsEvaluator {
+            override suspend fun evaluate(
+                botScript: String,
+                eventJson: String,
+                storageJson: String,
+                grantedPermissions: Set<BotPermission>,
+                botId: String
+            ): BotExecutionResult {
+                seenEvents.add(org.json.JSONObject(eventJson))
+                return BotExecutionResult(updatedStorageJson = """{"shouldNotSave":true}""", error = "boom")
+            }
+        }
+        val engine = PeykBotRuntimeEngine(chatRepo, botManager, db.groupBotDao(), captureEval)
+
+        // Out-of-bounds option indices MUST be ignored
+        engine.onPollVote(groupId, "p_v2", "me", "مالک", optionIndex = -1, isRemoteEvent = false)
+        engine.onPollVote(groupId, "p_v2", "me", "مالک", optionIndex = 5, isRemoteEvent = false)
+        assertEquals(0, seenEvents.size)
+
+        // Valid owner vote passes senderIsAdmin=true and pollOptionCount=2, and storage is NOT overwritten on error
+        engine.onPollVote(groupId, "p_v2", "me", "مالک", optionIndex = 1, isRemoteEvent = false)
+        assertEquals(1, seenEvents.size)
+        assertTrue(seenEvents[0].getBoolean("senderIsAdmin"))
+        assertEquals(2, seenEvents[0].getInt("pollOptionCount"))
+        assertEquals("{}", db.groupBotDao().getGroupBot(groupId, pollBot.botId)?.storageJson)
+
+        // 4. BotAiPromptBuilder generates complete, leak-free prompt synced with live constants
+        val prompt = BotAiPromptBuilder.buildSpecializedPrompt("مسابقه فوتبال گروهی")
+        assertTrue(prompt.contains("مسابقه فوتبال گروهی"))
+        assertTrue(prompt.contains("Host-Authoritative P2P"))
+        assertTrue(prompt.contains("Transactional Rollback"))
+        assertTrue(prompt.contains("pollOptionCount"))
+        assertTrue(prompt.contains("senderIsAdmin"))
+        assertTrue(prompt.contains("PeykBot.onEvent"))
+        assertFalse(prompt.contains("${'$'}BOT_MAX_"))
+        assertFalse(prompt.contains("${'$'}{"))
+        assertTrue(PeykBotStandardSpec.AI_PROMPT_TEMPLATE.contains("manifest.json"))
+        assertTrue(BotAiPromptBuilder.minimalManifestTemplate.contains("\"schemaVersion\": 1"))
     }
 
     private fun writeZip(target: File, entries: Map<String, ByteArray>): File {

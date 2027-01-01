@@ -54,9 +54,15 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.bots.BotAiPromptBuilder
 import com.example.bots.BotCategory
 import com.example.bots.BotPermission
 import com.example.data.local.PeerChatEntity
@@ -215,12 +222,12 @@ internal fun BotSandboxBanner() {
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "اجرای ایزوله، آفلاین و بدون اینترنت",
+                    text = "اجرای ایزوله، آفلاین و میزبان‌محور",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "ربات‌ها فقط با مجوزهایی که برای هر گروه تایید می‌کنید اجرا می‌شوند.",
+                    text = "بدون اینترنت و فقط با مجوزهای تاییدشده هر گروه • رول‌بک خودکار حافظه در صورت خطا",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -446,17 +453,22 @@ internal fun InstalledBotCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AiBotCreatorSheetContent(
     accent: Color,
     onAccent: Color,
-    onCopyPrompt: () -> Unit,
+    onCopyPrompt: (userIdea: String) -> Unit,
+    onCopyManifestTemplate: () -> Unit,
     onShareSampleTemplate: () -> Unit,
     onImportPackage: () -> Unit
 ) {
+    var ideaText by remember { mutableStateOf("") }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .imePadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 10.dp),
@@ -487,39 +499,56 @@ internal fun AiBotCreatorSheetContent(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "با ChatGPT، Claude یا Gemini ربات گروهی اختصاصی بسازید",
+                    text = "پرامپت دقیق معماری پیک برای ChatGPT، Claude یا Gemini",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        OutlinedTextField(
+            value = ideaText,
+            onValueChange = { if (it.length <= 240) ideaText = it },
+            label = { Text("ایده ربات دلخواه شما (اختیاری)") },
+            placeholder = { Text("مثلاً: ربات ضدهرزنامه با ۳ اخطار و بی‌صدا کردن") },
+            minLines = 2,
+            maxLines = 4,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("bots_ai_idea_input")
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "ایده‌های آماده (برای انتخاب سریع لمس کنید)",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = "۱. پرامپت استاندارد را کپی کرده و ایده ربات (مثلاً ضدهرزنامه، مسابقه هوش، امتیازدهی یا قرعه‌کشی) را به هوش مصنوعی بدهید.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = "۲. خروجی شامل manifest.json و bot.js را به شکل ZIP با پسوند .peykbot یا .zip ذخیره کنید.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = "۳. فایل را در پیک وارد کنید، مجوزهای دلخواه را تایید نمایید و به هر گروه اضافه کنید.",
-                    style = MaterialTheme.typography.bodySmall
-                )
+                BotAiPromptBuilder.quickIdeaPresets.forEach { preset ->
+                    SuggestionChip(
+                        onClick = { ideaText = preset },
+                        label = {
+                            Text(
+                                text = preset,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    )
+                }
             }
         }
 
         Button(
-            onClick = onCopyPrompt,
+            onClick = { onCopyPrompt(ideaText) },
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = accent,
@@ -532,7 +561,55 @@ internal fun AiBotCreatorSheetContent(
         ) {
             Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("کپی پرامپت استاندارد ساخت ربات", fontWeight = FontWeight.Bold)
+            Text(
+                text = if (ideaText.isBlank()) "کپی پرامپت تخصصی ساخت ربات" else "کپی پرامپت اختصاصی برای این ایده",
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "راهنمای سریع ساخت و نصب:",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "۱. پرامپت تخصصی را کپی و به هوش مصنوعی بدهید (شامل ساختار دقیق manifest.json، رویدادها، API، سهمیه‌ها و مدل میزبان‌محور).",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = "۲. دو فایل manifest.json و bot.js را مستقیم در ریشه یک ZIP قرار داده و پسوند آن را .peykbot بگذارید.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = "۳. فایل را در پیک وارد کنید، مجوزهای دلخواه را تایید نمایید و به هر گروه اضافه کنید.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        OutlinedButton(
+            onClick = onCopyManifestTemplate,
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("bots_copy_manifest_template_button")
+        ) {
+            Icon(Icons.Filled.Terminal, contentDescription = null, modifier = Modifier.size(17.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("کپی قالب خام manifest.json", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
 
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -851,9 +928,16 @@ internal fun GroupBotManageDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "آمار اجرا: ${item.link.runCount} بار • حافظه: $storageBytes بایت",
+                            text = "آمار اجرا: ${item.link.runCount} بار • حافظه: $storageBytes بایت (سقف ۶۴KB)",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "شناسه هدف‌گیری دستور: \u200E/cmd@${item.bot.botId}\u200E",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         if (item.commands.isNotEmpty()) {
                             Row(

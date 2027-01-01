@@ -1,4 +1,4 @@
-/* PEYK AUTO | خودرویار پیک — Offline Vehicle & Oil-Change Logbook (v1.0.0) */
+/* PEYK AUTO | خودرویار پیک — Offline Vehicle & Oil-Change Logbook (v1.1.0) */
 /* Strictly uses window.PeykPlugin SDK v2 — Zero network, zero localStorage, zero inline handlers */
 
 (function () {
@@ -45,7 +45,8 @@
       oil: false,
       odom: false,
       backup: false,
-      sync: false
+      sync: false,
+      confirm: false
     },
     toastTimer: null
   };
@@ -634,7 +635,9 @@
       moon.classList.toggle('hidden', mode === 'dark');
     }
     document.querySelectorAll('#theme-segmented .seg-btn').forEach(function (btn) {
-      btn.classList.toggle('active', btn.getAttribute('data-theme-pref') === state.prefs.themePref);
+      const isActive = btn.getAttribute('data-theme-pref') === state.prefs.themePref;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
     });
   }
 
@@ -691,7 +694,9 @@
       sec.classList.toggle('active', sec.id === 'view-' + tabName);
     });
     document.querySelectorAll('.nav-item').forEach(function (btn) {
-      btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
+      const isActive = btn.getAttribute('data-tab') === tabName;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-current', isActive ? 'page' : 'false');
     });
     const main = byId('main-content');
     if (main) main.scrollTop = 0;
@@ -809,7 +814,7 @@
     // Metrics
     if (info.lastOil) {
       byId('hero-last-oil-date').textContent = formatJalali(info.lastOil.date);
-      byId('hero-last-oil-km').textContent = formatIntFa(info.lastOil.odometer) + ' کم • ' + info.lastOil.viscosity;
+      byId('hero-last-oil-km').textContent = formatIntFa(info.lastOil.odometer) + ' کم • \u2066' + info.lastOil.viscosity + '\u2069';
     } else {
       byId('hero-last-oil-date').textContent = 'ثبت نشده';
       byId('hero-last-oil-km').textContent = '—';
@@ -1081,6 +1086,10 @@
             statusLbl = 'سررسید گذشته';
             statusCls = 'status-overdue';
             subText = 'سررسید: ' + formatJalali(evalInfo.nextDateIso, true) + ' — سرویس جدید ثبت کنید.';
+          } else if (localRem && localRem.status === 'local_only') {
+            statusLbl = 'فقط داخل افزونه';
+            statusCls = 'status-soon';
+            subText = 'سررسید: ' + formatJalali(evalInfo.nextDateIso, true) + (localRem.error ? (' — ' + localRem.error) : '');
           } else {
             statusLbl = 'در انتظار همگام‌سازی';
             statusCls = 'status-soon';
@@ -1302,6 +1311,10 @@
       state.vehicles = state.vehicles.filter(function (v) { return v.id !== vehicleId; });
       state.oilChanges = state.oilChanges.filter(function (o) { return o.vehicleId !== vehicleId; });
       state.reminders = state.reminders.filter(function (r) { return r.vehicleId !== vehicleId; });
+      const editingOilId = byId('oil-edit-id').value;
+      if (editingOilId && !state.oilChanges.some(function (o) { return o.id === editingOilId; })) {
+        resetOilForm('');
+      }
       ensureSelectedVehicle();
       await savePrefs();
       await refreshNativeTasks();
@@ -1386,6 +1399,7 @@
     byId('oil-brand').value = '';
     byId('oil-type').value = 'تمام سینتتیک';
     byId('oil-viscosity').value = '';
+    syncViscosityChips('');
     byId('oil-liters').value = '';
     byId('oil-filter-changed').checked = true;
     byId('oil-filter-label').textContent = 'بله، تعویض شد';
@@ -1397,6 +1411,13 @@
     byId('oil-notes').value = '';
     updateDateJalaliPreview('oil-date', 'oil-date-jalali');
     updateOilCostPreview();
+  }
+
+  function syncViscosityChips(val) {
+    const clean = String(val || '').trim().toUpperCase();
+    document.querySelectorAll('#viscosity-chips .chip-btn').forEach(function (c) {
+      c.classList.toggle('active', String(c.getAttribute('data-viscosity') || '').toUpperCase() === clean);
+    });
   }
 
   function startEditOil(oilId) {
@@ -1417,6 +1438,7 @@
     byId('oil-brand').value = rec.oilBrand || '';
     byId('oil-type').value = rec.oilType || 'تمام سینتتیک';
     byId('oil-viscosity').value = rec.viscosity || '';
+    syncViscosityChips(rec.viscosity || '');
     byId('oil-liters').value = rec.liters ? String(rec.liters) : '';
     const fc = rec.filterChanged !== false;
     byId('oil-filter-changed').checked = fc;
@@ -1510,12 +1532,15 @@
         state.oilChanges.push(record);
       }
 
-      // Keep vehicle odometer up-to-date if oil change reading is higher
+      // Keep vehicle odometer up-to-date if oil change reading is higher without regressing a newer reading date
       let activeVeh = veh;
       if (odometer > (veh.currentKm || 0)) {
+        const nextOdomDate = (!veh.odometerUpdatedAt || dateIso >= veh.odometerUpdatedAt)
+          ? dateIso
+          : veh.odometerUpdatedAt;
         activeVeh = Object.assign({}, veh, {
           currentKm: odometer,
-          odometerUpdatedAt: dateIso,
+          odometerUpdatedAt: nextOdomDate,
           updatedAt: now
         });
         await requireSdk().storage.set(COL.VEHICLES, activeVeh.id, activeVeh);
@@ -1525,6 +1550,14 @@
 
       state.prefs.selectedVehicleId = activeVeh.id;
       await savePrefs();
+
+      // If oil change moved to another vehicle during edit, re-sync the previous vehicle's reminder too
+      if (existing && existing.vehicleId && existing.vehicleId !== activeVeh.id) {
+        const prevVeh = state.vehicles.find(function (v) { return v.id === existing.vehicleId; });
+        if (prevVeh) {
+          await syncReminderForVehicle(prevVeh);
+        }
+      }
 
       // Re-evaluate and reschedule native reminder (cancel old first)
       await syncReminderForVehicle(activeVeh);
@@ -1562,6 +1595,9 @@
       if (!rec) return;
       await requireSdk().storage.delete(COL.OIL, oilId);
       state.oilChanges = state.oilChanges.filter(function (o) { return o.id !== oilId; });
+      if (byId('oil-edit-id').value === oilId) {
+        resetOilForm(rec.vehicleId);
+      }
       const veh = state.vehicles.find(function (v) { return v.id === rec.vehicleId; });
       if (veh) {
         await syncReminderForVehicle(veh);
@@ -1583,11 +1619,15 @@
       const api = requireSdk();
       const backup = await api.storage.exportBackup();
       const jsonText = backup && typeof backup.json === 'string' ? backup.json : JSON.stringify(backup);
-      await api.files.exportText('peyk_auto_backup.json', jsonText, 'application/json');
-      state.prefs.lastBackupAt = Date.now();
-      await savePrefs();
-      renderSettings();
-      showToast('فایل پشتیبان با موفقیت خروجی گرفته شد.', 'success');
+      const exportRes = await api.files.exportText('peyk_auto_backup.json', jsonText, 'application/json');
+      if (exportRes && exportRes.saved) {
+        state.prefs.lastBackupAt = Date.now();
+        await savePrefs();
+        renderSettings();
+        showToast('فایل پشتیبان با موفقیت خروجی گرفته شد.', 'success');
+      } else if (!exportRes || !exportRes.cancelled) {
+        showToast('ذخیره فایل پشتیبان انجام نشد.', 'error');
+      }
     } catch (err) {
       showToast(err && err.message ? err.message : 'خطا در تهیه فایل پشتیبان.', 'error');
     } finally {
@@ -1617,8 +1657,11 @@
     let vehCount = 0;
     let oilCount = 0;
     parsed.records.forEach(function (r) {
-      if (r && r.collection === COL.VEHICLES) vehCount += 1;
-      if (r && r.collection === COL.OIL) oilCount += 1;
+      if (!r || typeof r !== 'object' || typeof r.collection !== 'string' || typeof r.recordId !== 'string') {
+        throw new Error('ساختار یکی از رکوردهای فایل پشتیبان نامعتبر است.');
+      }
+      if (r.collection === COL.VEHICLES) vehCount += 1;
+      if (r.collection === COL.OIL) oilCount += 1;
     });
     return { cleanJson: clean, vehCount: vehCount, oilCount: oilCount, recordCount: parsed.records.length };
   }
@@ -1760,6 +1803,9 @@
     byId('odom-date').addEventListener('change', function () {
       updateDateJalaliPreview('odom-date', 'odom-date-jalali');
     });
+    byId('odom-date').addEventListener('input', function () {
+      updateDateJalaliPreview('odom-date', 'odom-date-jalali');
+    });
     byId('modal-odometer').addEventListener('click', function (e) {
       if (e.target === byId('modal-odometer')) closeOdometerModal();
     });
@@ -1773,6 +1819,9 @@
     byId('oil-date').addEventListener('change', function () {
       updateDateJalaliPreview('oil-date', 'oil-date-jalali');
     });
+    byId('oil-date').addEventListener('input', function () {
+      updateDateJalaliPreview('oil-date', 'oil-date-jalali');
+    });
     byId('oil-vehicle').addEventListener('change', function () {
       if (!byId('oil-edit-id').value) {
         const veh = state.vehicles.find(function (v) { return v.id === byId('oil-vehicle').value; });
@@ -1784,12 +1833,14 @@
       byId('oil-filter-label').textContent = checked ? 'بله، تعویض شد' : 'خیر';
       byId('oil-filter-brand-group').classList.toggle('hidden', !checked);
     });
+    byId('oil-viscosity').addEventListener('input', function (e) {
+      syncViscosityChips(e.target.value);
+    });
     document.querySelectorAll('#viscosity-chips .chip-btn').forEach(function (chip) {
       chip.addEventListener('click', function () {
-        byId('oil-viscosity').value = chip.getAttribute('data-viscosity');
-        document.querySelectorAll('#viscosity-chips .chip-btn').forEach(function (c) {
-          c.classList.toggle('active', c === chip);
-        });
+        const v = chip.getAttribute('data-viscosity');
+        byId('oil-viscosity').value = v;
+        syncViscosityChips(v);
       });
     });
     ['oil-cost', 'oil-filter-cost', 'oil-labor-cost'].forEach(function (id) {
@@ -1830,9 +1881,25 @@
       if (e.target === byId('modal-confirm')) closeConfirm();
     });
     byId('btn-confirm-ok').addEventListener('click', async function () {
+      if (state.busy.confirm) return;
       const fn = state.pendingConfirm;
       closeConfirm();
-      if (typeof fn === 'function') await fn();
+      if (typeof fn === 'function') {
+        state.busy.confirm = true;
+        try {
+          await fn();
+        } finally {
+          state.busy.confirm = false;
+        }
+      }
+    });
+
+    // Escape closes active modal overlay
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      if (!byId('modal-confirm').classList.contains('hidden')) closeConfirm();
+      else if (!byId('modal-odometer').classList.contains('hidden')) closeOdometerModal();
+      else if (!byId('modal-vehicle').classList.contains('hidden')) closeVehicleModal();
     });
   }
 

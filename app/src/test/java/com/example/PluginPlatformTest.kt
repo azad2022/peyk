@@ -378,9 +378,15 @@ class PluginPlatformTest {
         assertFalse(exportDenied["ok"]!!.jsonPrimitive.boolean)
         assertEquals("PERMISSION_DENIED", exportDenied["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
 
-        // With capabilities granted, calls succeed
+        // With capabilities granted explicitly in personal scope, calls succeed
+        val fullCaps = setOf(PluginCapability.STORAGE_PRIVATE, PluginCapability.FILES_EXPORT)
         val fullPlugin = restrictedPlugin.copy(
-            capabilitiesCsv = PluginPermissionManager.toCsv(listOf(PluginCapability.STORAGE_PRIVATE, PluginCapability.FILES_EXPORT))
+            capabilitiesCsv = PluginPermissionManager.toCsv(fullCaps)
+        )
+        permissionManager.setScopeGrant(
+            fullPlugin.pluginId,
+            PeykPluginConstants.PERSONAL_SCOPE_KEY,
+            fullCaps
         )
         val fullDispatcher = PluginBridgeDispatcher(fullPlugin, permissionManager, storageRepo, fakeHostDelegate())
         val setOkRaw = fullDispatcher.handleRequest(
@@ -463,7 +469,8 @@ class PluginPlatformTest {
                 checksumSha256 = "abc123",
                 capabilitiesCsv = "storage.private,files.export",
                 isOfficial = true,
-                isTrusted = true
+                isTrusted = true,
+                trustTier = com.example.plugins.PluginTrustTier.OFFICIAL.id
             ),
             storageRecordCount = 3,
             storageSizeBytes = 2048L
@@ -489,7 +496,7 @@ class PluginPlatformTest {
         }
         composeRule.onNodeWithText("افزونه‌ها").assertIsDisplayed()
         composeRule.onNodeWithText("مدیریت ساختمان").assertIsDisplayed()
-        composeRule.onNodeWithText("رسمی پیک").assertIsDisplayed()
+        composeRule.onNodeWithText("رسمی و تأییدشده").assertIsDisplayed()
         composeRule.onNodeWithText("۳ رکورد").assertIsDisplayed()
         composeRule.onNodeWithTag("plugin_launch_ir.peyk.building").performClick()
         assertEquals("ir.peyk.building", launchedId)
@@ -602,6 +609,11 @@ class PluginPlatformTest {
             checksumSha256 = "abc",
             capabilitiesCsv = PluginPermissionManager.toCsv(listOf(PluginCapability.FILES_EXPORT))
         )
+        permissionManager.setScopeGrant(
+            plugin.pluginId,
+            PeykPluginConstants.PERSONAL_SCOPE_KEY,
+            setOf(PluginCapability.FILES_EXPORT)
+        )
         val dispatcher = PluginBridgeDispatcher(plugin, permissionManager, storageRepo, delegate)
         val res = dispatcher.handleRequest(
             """{"id":"1","method":"files.export","params":{"fileName":"..hidden_report.csv","mimeType":"text/csv\r\ninjected","content":"a,b"}}"""
@@ -650,7 +662,7 @@ class PluginPlatformTest {
         val defaultPrompt = com.example.plugins.PluginAiPromptBuilder.buildSpecializedPrompt()
         assertTrue(defaultPrompt.contains("ایده افزونه مورد نظر من"))
 
-        // Verify official building manager installs as v1.1.0 and preserves existing user storage
+        // Verify official building manager installs as v1.4.0 and preserves existing user storage
         storageRepo.setRecord(
             PeykPluginConstants.OFFICIAL_BUILDING_PLUGIN_ID,
             "buildings",
@@ -658,7 +670,7 @@ class PluginPlatformTest {
             buildJsonObject { put("name", "برج تست") }
         )
         val installed = packageManager.ensureOfficialBuildingPluginInstalled().getOrThrow()!!
-        assertEquals("1.1.0", installed.plugin.version)
+        assertEquals("1.4.0", installed.plugin.version)
         assertTrue(installed.plugin.isOfficial)
         val preserved = storageRepo.getRecord(
             PeykPluginConstants.OFFICIAL_BUILDING_PLUGIN_ID,

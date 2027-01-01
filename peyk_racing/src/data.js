@@ -5,6 +5,8 @@
  * Zero real-world trademarks; zero external network assets.
  */
 
+export const GAME_VERSION = '1.2.0';
+
 export const ENGINES = {
   i4_na: {
     id: 'i4_na',
@@ -573,41 +575,66 @@ export const CARS = [
 ];
 
 export const PAINTS = [
-  { id: 'silver', name: 'نقره‌ای آذرخش', hex: '#d8dee9', metalness: 0.85, roughness: 0.18 },
-  { id: 'amber', name: 'کهربایی متالیک', hex: '#f59e0b', metalness: 0.78, roughness: 0.22 },
-  { id: 'crimson', name: 'قرمز مسابقه‌ای', hex: '#dc2626', metalness: 0.70, roughness: 0.20 },
-  { id: 'cyan', name: 'فیروزه‌ای برقی', hex: '#06b6d4', metalness: 0.82, roughness: 0.19 },
-  { id: 'emerald', name: 'سبز زمردی', hex: '#10b981', metalness: 0.76, roughness: 0.22 },
-  { id: 'cobalt', name: 'آبی کبالت', hex: '#2563eb', metalness: 0.78, roughness: 0.21 },
-  { id: 'orange', name: 'نارنجی سیمرغ', hex: '#f97316', metalness: 0.72, roughness: 0.22 },
-  { id: 'obsidian', name: 'مشکی کربن', hex: '#1f2937', metalness: 0.88, roughness: 0.16 },
-  { id: 'pearl', name: 'سفید صدفی', hex: '#f1f5f9', metalness: 0.45, roughness: 0.15 },
-  { id: 'violet', name: 'بنفش نیمه‌شب', hex: '#7c3aed', metalness: 0.82, roughness: 0.20 }
+  { id: 'silver', name: 'نقره‌ای آذرخش', hex: '#d8dee9', metalness: 0.85, roughness: 0.18, cost: 0 },
+  { id: 'amber', name: 'کهربایی متالیک', hex: '#f59e0b', metalness: 0.78, roughness: 0.22, cost: 0 },
+  { id: 'crimson', name: 'قرمز مسابقه‌ای', hex: '#dc2626', metalness: 0.70, roughness: 0.20, cost: 0 },
+  { id: 'cyan', name: 'فیروزه‌ای برقی', hex: '#06b6d4', metalness: 0.82, roughness: 0.19, cost: 250 },
+  { id: 'emerald', name: 'سبز زمردی', hex: '#10b981', metalness: 0.76, roughness: 0.22, cost: 250 },
+  { id: 'cobalt', name: 'آبی کبالت', hex: '#2563eb', metalness: 0.78, roughness: 0.21, cost: 200 },
+  { id: 'orange', name: 'نارنجی سیمرغ', hex: '#f97316', metalness: 0.72, roughness: 0.22, cost: 300 },
+  { id: 'obsidian', name: 'مشکی کربن', hex: '#1f2937', metalness: 0.88, roughness: 0.16, cost: 400 },
+  { id: 'pearl', name: 'سفید صدفی', hex: '#f1f5f9', metalness: 0.45, roughness: 0.15, cost: 350 },
+  { id: 'violet', name: 'بنفش نیمه‌شب', hex: '#7c3aed', metalness: 0.82, roughness: 0.20, cost: 450 }
 ];
 
 export const RIMS = [
-  { id: 'sport_5', name: 'اسپرت ۵ پره', spokes: 5, dish: false, color: '#cbd5e1' },
-  { id: 'multi_spoke', name: 'مولتی‌اسپوک ۱۲ پره', spokes: 12, dish: false, color: '#e2e8f0' },
-  { id: 'twin_y', name: 'دوقلو Y مسابقه‌ای', spokes: 10, dish: false, color: '#94a3b8' },
-  { id: 'rally_dish', name: 'رالی دیسکی سفید', spokes: 6, dish: true, color: '#f8fafc' },
-  { id: 'aero_blade', name: 'توربین کربن آئرو', spokes: 8, dish: true, color: '#334155' }
+  { id: 'sport_5', name: 'اسپرت ۵ پره', spokes: 5, dish: false, color: '#cbd5e1', cost: 0 },
+  { id: 'rally_dish', name: 'رالی دیسکی سفید', spokes: 6, dish: true, color: '#f8fafc', cost: 0 },
+  { id: 'multi_spoke', name: 'مولتی‌اسپوک ۱۲ پره', spokes: 12, dish: false, color: '#e2e8f0', cost: 300 },
+  { id: 'twin_y', name: 'دوقلو Y مسابقه‌ای', spokes: 10, dish: false, color: '#94a3b8', cost: 450 },
+  { id: 'aero_blade', name: 'توربین کربن آئرو', spokes: 8, dish: true, color: '#334155', cost: 650 }
 ];
 
+export const CAR_COSTS = {
+  city_sport: 0,
+  turbo_hatch: 0,
+  rally_awd: 0,
+  gt_coupe: 900,
+  muscle_v8: 1100,
+  supercar: 1800,
+  ev_hyper: 2400,
+  hypercar: 2800
+};
+
+export const ENGINE_COSTS = {
+  i4_na: 0,
+  i4_turbo: 0,
+  v6_na: 450,
+  v6_tt: 900,
+  v8_na: 800,
+  v8_sc: 1300,
+  v12_na: 1650,
+  ev_dual: 0
+};
+
 export const WEATHERS = [
-  { id: 'sunny', name: 'آفتابی', gripMul: 1.00, fogDensity: 0.0014, rainIntensity: 0, ambientInt: 0.95, sunInt: 2.35, sunColor: 0xfff5e0, skyTop: 0x1e5ca8, skyMid: 0x5c9ce6, skyBot: 0xd9ecff, fogColor: 0xb7d4f0, lightsOnAuto: false },
-  { id: 'cloudy', name: 'ابری', gripMul: 0.96, fogDensity: 0.0024, rainIntensity: 0, ambientInt: 1.05, sunInt: 1.15, sunColor: 0xe2e8f0, skyTop: 0x4b5563, skyMid: 0x7c8a99, skyBot: 0xb9c3ce, fogColor: 0x9aa6b2, lightsOnAuto: false },
-  { id: 'rain', name: 'بارانی', gripMul: 0.72, fogDensity: 0.0038, rainIntensity: 1.0, ambientInt: 0.78, sunInt: 0.75, sunColor: 0xcbd5e1, skyTop: 0x1f2b38, skyMid: 0x3b4a5a, skyBot: 0x6c7c8c, fogColor: 0x4e5f70, lightsOnAuto: true },
-  { id: 'sunset', name: 'غروب', gripMul: 0.98, fogDensity: 0.0020, rainIntensity: 0, ambientInt: 0.80, sunInt: 2.05, sunColor: 0xff8c42, skyTop: 0x1b1f4b, skyMid: 0xc44d58, skyBot: 0xffb366, fogColor: 0xc97b63, lightsOnAuto: true },
-  { id: 'night', name: 'شب', gripMul: 0.94, fogDensity: 0.0028, rainIntensity: 0, ambientInt: 0.36, sunInt: 0.42, sunColor: 0x9bb8ff, skyTop: 0x040712, skyMid: 0x0a1329, skyBot: 0x172540, fogColor: 0x0a1326, lightsOnAuto: true }
+  { id: 'sunny', name: 'آفتابی', gripMul: 1.00, fogDensity: 0.00125, rainIntensity: 0, ambientInt: 0.98, sunInt: 2.38, sunColor: 0xfff5e0, skyTop: 0x1a56a6, skyMid: 0x5c9ce6, skyBot: 0xd9ecff, fogColor: 0xb7d4f0, lightsOnAuto: false },
+  { id: 'cloudy', name: 'ابری', gripMul: 0.96, fogDensity: 0.0021, rainIntensity: 0, ambientInt: 1.08, sunInt: 1.15, sunColor: 0xe2e8f0, skyTop: 0x4b5563, skyMid: 0x7c8a99, skyBot: 0xb9c3ce, fogColor: 0x9aa6b2, lightsOnAuto: false },
+  { id: 'rain', name: 'بارانی', gripMul: 0.74, fogDensity: 0.0033, rainIntensity: 1.0, ambientInt: 0.80, sunInt: 0.75, sunColor: 0xcbd5e1, skyTop: 0x1f2b38, skyMid: 0x3b4a5a, skyBot: 0x6c7c8c, fogColor: 0x4e5f70, lightsOnAuto: true },
+  { id: 'sunset', name: 'غروب', gripMul: 0.98, fogDensity: 0.0018, rainIntensity: 0, ambientInt: 0.84, sunInt: 2.08, sunColor: 0xff8c42, skyTop: 0x1b1f4b, skyMid: 0xc44d58, skyBot: 0xffb366, fogColor: 0xc97b63, lightsOnAuto: true },
+  { id: 'night', name: 'شب', gripMul: 0.94, fogDensity: 0.0023, rainIntensity: 0, ambientInt: 0.42, sunInt: 0.48, sunColor: 0x9bb8ff, skyTop: 0x040712, skyMid: 0x0a1329, skyBot: 0x172540, fogColor: 0x0a1326, lightsOnAuto: true }
 ];
 
 export const TRACKS = [
   {
     id: 'mountain',
     name: 'جاده کوهستانی البرز',
-    subtitle: 'پیچ‌های متوالی، تونل سنگی، پل معلق و ارتفاعات',
+    subtitle: 'پیچ‌های متوالی، تونل سنگی، پل معلق، روستا و قله‌های برفی',
     roadWidth: 13.5,
     shoulderWidth: 2.8,
+    laneCount: 2,
+    medianWidth: 0,
+    medianOpenings: [],
     surface: 'asphalt',
     baseGrip: 1.00,
     offroadGrip: 0.62,
@@ -635,9 +662,12 @@ export const TRACKS = [
   {
     id: 'coastal',
     name: 'مسیر ساحلی خلیج',
-    subtitle: 'سرعت بالا کنار دریا، پل‌های ساحلی و نخلستان',
+    subtitle: 'سرعت بالا کنار دریای مواج، پل ساحلی، نخلستان و بندر',
     roadWidth: 15.0,
     shoulderWidth: 3.2,
+    laneCount: 2,
+    medianWidth: 0,
+    medianOpenings: [],
     surface: 'asphalt',
     baseGrip: 1.02,
     offroadGrip: 0.56,
@@ -664,10 +694,20 @@ export const TRACKS = [
   },
   {
     id: 'city_night',
-    name: 'مدار شهری شبانه',
-    subtitle: 'آسمان‌خراش‌ها، تابلوهای نورانی، تونل و انعکاس آسفالت',
-    roadWidth: 14.5,
-    shoulderWidth: 2.2,
+    name: 'بلوار شهری شبانه',
+    subtitle: 'بلوار ۴ خطه با رفوژ وسط، فروشگاه‌ها، تونل و برج مخابراتی',
+    roadWidth: 20.0,
+    shoulderWidth: 2.8,
+    laneCount: 4,
+    medianWidth: 2.4,
+    // Safe open plazas / crosswalk turnarounds (no median barrier there)
+    medianOpenings: [
+      [0.92, 1.0],
+      [0.0, 0.05],
+      [0.24, 0.28],
+      [0.50, 0.65], // open through tunnel approach & tunnel
+      [0.76, 0.80]
+    ],
     surface: 'wet_asphalt',
     baseGrip: 0.94,
     offroadGrip: 0.72,
@@ -696,12 +736,15 @@ export const TRACKS = [
   {
     id: 'desert_rally',
     name: 'رالی بیابانی لوت',
-    subtitle: 'جاده خاکی و شنی، تپه‌ماهورها و گردوغبار سنگین',
+    subtitle: 'کلوت‌ها، تپه‌های شنی، مسیر خاکی و گردوغبار غلیظ',
     roadWidth: 16.0,
     shoulderWidth: 4.5,
+    laneCount: 2,
+    medianWidth: 0,
+    medianOpenings: [],
     surface: 'dirt',
-    baseGrip: 0.76,
-    offroadGrip: 0.52,
+    baseGrip: 0.78,
+    offroadGrip: 0.54,
     defaultWeather: 'sunny',
     defaultLaps: 2,
     themeColor: '#f59e0b',
@@ -723,6 +766,17 @@ export const TRACKS = [
       [-70, 0, 30]
     ]
   }
+];
+
+export const CAREER_EVENTS = [
+  { id: 'c1', title: 'گرم‌کردن در البرز', trackId: 'mountain', weatherId: 'sunny', laps: 1, difficulty: 'easy', targetTimeSec: 58, rewardCoins: 280, desc: '۱ دور روان در جاده کوهستانی البرز' },
+  { id: 'c2', title: 'غروب خلیج', trackId: 'coastal', weatherId: 'sunset', laps: 2, difficulty: 'easy', targetTimeSec: 112, rewardCoins: 360, desc: 'مسابقه سریع کنار دریای خلیج' },
+  { id: 'c3', title: 'شب‌های بلوار', trackId: 'city_night', weatherId: 'night', laps: 2, difficulty: 'medium', targetTimeSec: 108, rewardCoins: 460, desc: 'مراقب رفوژ وسط بلوار در شب باشید' },
+  { id: 'c4', title: 'طوفان کلوت‌های لوت', trackId: 'desert_rally', weatherId: 'sunny', laps: 2, difficulty: 'medium', targetTimeSec: 118, rewardCoins: 520, desc: 'رالی خاکی با دریفت و کنترل دقیق' },
+  { id: 'c5', title: 'باران در گردنه', trackId: 'mountain', weatherId: 'rain', laps: 2, difficulty: 'medium', targetTimeSec: 126, rewardCoins: 620, desc: 'آسفالت خیس و چسبندگی پایین‌تر' },
+  { id: 'c6', title: 'سرعت مطلق بندر', trackId: 'coastal', weatherId: 'cloudy', laps: 3, difficulty: 'pro', targetTimeSec: 158, rewardCoins: 780, desc: 'رقابت ۳ دور حرفه‌ای در مسیر ساحلی' },
+  { id: 'c7', title: 'دربی نیمه‌شب پایتخت', trackId: 'city_night', weatherId: 'rain', laps: 3, difficulty: 'pro', targetTimeSec: 162, rewardCoins: 920, desc: 'مسابقه بارانی در بلوار ۴ خطه شب' },
+  { id: 'c8', title: 'قهرمانی رالی لوت', trackId: 'desert_rally', weatherId: 'sunset', laps: 3, difficulty: 'pro', targetTimeSec: 170, rewardCoins: 1200, desc: 'فینال بزرگ رالی بیابانی لوت' }
 ];
 
 export const AI_DIFFICULTIES = [

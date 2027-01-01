@@ -763,6 +763,7 @@ button, input, select, textarea {
   margin: 0;
   font-size: 16.5px;
   font-weight: 800;
+  overflow-wrap: anywhere;
 }
 
 .vehicle-card-sub {
@@ -824,6 +825,7 @@ button, input, select, textarea {
   margin: 0;
   font-size: 15px;
   font-weight: 800;
+  overflow-wrap: anywhere;
 }
 
 .history-date {
@@ -864,6 +866,7 @@ button, input, select, textarea {
   color: var(--text-muted);
   border-right: 3px solid var(--accent);
   padding-right: 8px;
+  overflow-wrap: anywhere;
 }
 
 .filter-card {
@@ -929,7 +932,7 @@ button, input, select, textarea {
 
 .input {
   width: 100%;
-  min-height: 44px;
+  min-height: 48px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
@@ -980,8 +983,8 @@ button, input, select, textarea {
 }
 
 .chip-btn {
-  min-height: 36px;
-  padding: 4px 11px;
+  min-height: 48px;
+  padding: 6px 13px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface-alt);
@@ -1003,7 +1006,7 @@ button, input, select, textarea {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 44px;
+  min-height: 48px;
   cursor: pointer;
   user-select: none;
 }
@@ -1077,7 +1080,7 @@ button, input, select, textarea {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 46px;
+  min-height: 48px;
   padding: 0 16px;
   border-radius: var(--radius-md);
   border: 1px solid transparent;
@@ -1101,13 +1104,13 @@ button, input, select, textarea {
 }
 
 .btn-compact {
-  min-height: 44px;
+  min-height: 48px;
   padding: 0 14px;
   font-size: 13px;
 }
 
 .btn-sm {
-  min-height: 44px;
+  min-height: 48px;
   padding: 0 12px;
   font-size: 12.5px;
   border-radius: var(--radius-sm);
@@ -1145,8 +1148,8 @@ button, input, select, textarea {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 40px;
-  padding: 0 12px;
+  min-height: 48px;
+  padding: 0 14px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface-alt);
@@ -1162,14 +1165,14 @@ button, input, select, textarea {
   color: var(--accent);
   font-weight: 700;
   font-size: 13px;
-  min-height: 40px;
-  padding: 0 6px;
+  min-height: 48px;
+  padding: 0 8px;
   cursor: pointer;
 }
 
 .icon-btn {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--surface-alt);
@@ -1200,7 +1203,7 @@ button, input, select, textarea {
 }
 
 .seg-btn {
-  min-height: 42px;
+  min-height: 48px;
   border: none;
   border-radius: 10px;
   background: transparent;
@@ -1236,6 +1239,7 @@ button, input, select, textarea {
 .reminder-item-title {
   font-size: 13px;
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 .reminder-item-sub {

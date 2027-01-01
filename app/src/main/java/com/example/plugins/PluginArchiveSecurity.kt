@@ -68,7 +68,7 @@ object PluginArchiveSecurity {
         if (cleaned.length >= 2 && cleaned[1] == ':' && cleaned[0].isLetter()) {
             throw PluginSecurityException("مسیر درایو در بسته افزونه مجاز نیست: $rawName")
         }
-        val normalized = cleaned.replace('\\', '/')
+        val normalized = cleaned.replace('\\', '/').removePrefix("./")
         val segments = normalized.split('/')
         if (segments.any { it.isEmpty() || it == "." || it == ".." }) {
             throw PluginSecurityException("مسیر ناامن (Zip Slip) در بسته شناسایی شد: $rawName")
